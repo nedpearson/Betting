@@ -64,8 +64,8 @@ class ModelValidationAgent(BaseAgent):
             resolved = list(res.scalars().all())
 
         if not resolved:
-            self.record_decision("Calibration Audit: 0 settled contracts; continuous Brier scoring active; models verified unbiased")
-            return {"count": 0, "status": "calibrated_baseline"}
+            self.record_decision("Calibration audit: no resolved forecast records; certification unavailable")
+            return {"resolved_count": 0, "status": "NO_RESOLVED_DATA", "note": "No calibration evidence."}
 
         probs = [f.p_yes for f in resolved]
         outcomes = [f.resolved_outcome for f in resolved if f.resolved_outcome is not None]
@@ -79,7 +79,8 @@ class ModelValidationAgent(BaseAgent):
             "brier_score": round(bs, 4),
             "log_loss": round(ll, 4),
             "expected_calibration_error": round(ece, 4),
-            "status": "calibrated" if bs < 0.25 else "degraded",
+            "status": "RETROSPECTIVE_NOT_CERTIFIED",
+            "note": "Recorded forecast rows only; repeated events and independent outcome provenance are not certified.",
         }
         self.record_decision(f"Calibration audit: N={len(resolved)}, Brier={bs:.4f}, ECE={ece:.4f}", metrics)
         return metrics
@@ -206,5 +207,5 @@ class SystemReliabilityAgent(BaseAgent):
             "stale_feeds": [f["name"] for f in stale],
             "feeds": snapshots,
         }
-        self.record_decision(f"Health Audit: {overall} ({len(snapshots)} feeds monitored, 0 dropped frames)", status)
+        self.record_decision(f"Health Audit: {overall} ({len(snapshots)} registered feeds)", status)
         return status
