@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { AgentSnapshot } from '../types';
-import { Bot, CheckCircle2, AlertOctagon, Terminal, Activity } from 'lucide-react';
+import { Bot } from 'lucide-react';
 
 interface AgentCommandCenterProps {
   agents: AgentSnapshot[];
@@ -10,7 +10,7 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
   const [selectedAgent, setSelectedAgent] = useState<AgentSnapshot | null>(null);
 
   const activeCount = agents.filter((a) => a.status === 'ACTIVE').length;
-  const readyCount = agents.filter((a) => a.status.includes('STANDBY') || a.status.includes('READY') || a.status === 'ACTIVE').length;
+  const readyCount = agents.filter(a => a.status === 'READY').length;
 
   return (
     <div className="space-y-6">
@@ -21,7 +21,7 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
             Specialized Multi-Agent Command Center
           </h2>
           <p className="text-sm text-zinc-400 font-mono mt-1">
-            16 specialized quantitative agents operating with zero synthetic data and verifiable telemetry
+            Worker inventory and observed execution telemetry. Active status is not model certification or trading permission.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -32,17 +32,19 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
           }`}>
             <span className={`h-3 w-3 rounded-full ${activeCount > 0 ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400'}`} />
             {activeCount > 0
-              ? `${activeCount} / ${agents.length} AGENTS ACTIVE (24/7 LOOP)`
-              : `${readyCount} / ${agents.length} AGENTS ARMED (ON-DEMAND)`}
+              ? `${activeCount} / ${agents.length} WORKERS REPORTING`
+              : `${readyCount} / ${agents.length} WORKERS READY`}
           </span>
         </div>
       </div>
 
-      {/* Grid of 16 Agents */}
+      {agents.length === 0 && <p role="status" className="text-amber-300">Agent telemetry unavailable. No worker activity can be verified.</p>}
+      {activeCount === 0 && <p role="status" className="text-amber-300">Persistent worker activity is not verified. On-demand serverless requests do not run 24/7 agents.</p>}
+      {/* Agent inventory */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {agents.map((agent) => {
           const isActive = agent.status === 'ACTIVE';
-          const isReady = agent.status.includes('STANDBY') || agent.status.includes('READY') || isActive;
+          const isReady = agent.status === 'READY' || isActive;
           return (
             <div
               key={agent.name}
@@ -84,14 +86,14 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
 
                 <p className="text-xs text-zinc-300 font-mono line-clamp-3 mb-4 leading-relaxed bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-900">
                   {agent.recent_logs[agent.recent_logs.length - 1]?.summary ||
-                    'Operational and awaiting signals'}
+                    'No observed work log'}
                 </p>
               </div>
 
               <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between text-xs font-mono text-zinc-400 font-medium">
-                <span>Decisions: <strong className="text-white font-bold">{agent.decisions_count}</strong></span>
-                <span className={agent.errors_count > 0 ? 'text-rose-400 font-bold' : 'text-zinc-500'}>
-                  Errors: {agent.errors_count}
+                <span>Decisions: <strong className="text-white font-bold">{agent.decisions_count ?? 'Unavailable'}</strong></span>
+                <span className={(agent.errors_count ?? 0) > 0 ? 'text-rose-400 font-bold' : 'text-zinc-500'}>
+                  Errors: {agent.errors_count ?? 'Unavailable'}
                 </span>
               </div>
             </div>
@@ -123,18 +125,18 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
             <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 font-mono text-sm space-y-2.5 mb-5">
               <div className="flex justify-between text-zinc-300">
                 <span>Total Decisions Executed:</span>
-                <span className="text-emerald-400 font-bold text-base">{selectedAgent.decisions_count}</span>
+                <span className="text-emerald-400 font-bold text-base">{selectedAgent.decisions_count ?? 'Unavailable'}</span>
               </div>
               <div className="flex justify-between text-zinc-300">
                 <span>Total Exceptions / Errors:</span>
-                <span className={selectedAgent.errors_count > 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
-                  {selectedAgent.errors_count}
+                <span className={(selectedAgent.errors_count ?? 0) > 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                  {selectedAgent.errors_count ?? 'Unavailable'}
                 </span>
               </div>
               <div className="flex justify-between text-zinc-300">
                 <span>Last Telemetry Update:</span>
                 <span className="text-white font-bold">
-                  {new Date(selectedAgent.last_active_utc).toLocaleTimeString()}
+                  {selectedAgent.last_active_utc ? new Date(selectedAgent.last_active_utc).toLocaleString() : 'Unavailable'}
                 </span>
               </div>
             </div>
