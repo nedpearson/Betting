@@ -1,3 +1,4 @@
+import { attachAccountAudit } from './_account_audit.js';
 import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
 
@@ -71,7 +72,7 @@ const ROSTER = [
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'GET') return res.status(405).json({error:'Method not allowed'});
-  const worker = await researchTelemetry(); if(worker) return res.status(200).json({count:worker.agents.length,agents:worker.agents,operational_mode:worker.operational_mode});
+  const worker = await researchTelemetry(); if(worker) return res.status(200).json({count:worker.agents.length,agents:await attachAccountAudit(worker.agents),operational_mode:worker.operational_mode});
   const backend = await tryProxyToBackend('/api/agents');
   if (backend.proxied && Array.isArray(backend.data?.agents) && backend.data.agents.length) {
     const now = Date.now();

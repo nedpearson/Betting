@@ -11,6 +11,7 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
 
   const activeCount = agents.filter((a) => a.status === 'ACTIVE').length;
   const readyCount = agents.filter(a => a.status === 'READY').length;
+  const checkedCount=agents.filter(a=>a.status==='READ_ONLY_CHECKED').length;
 
   return (
     <div className="space-y-6">
@@ -40,6 +41,7 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
 
       {agents.length === 0 && <p role="status" className="text-amber-300">Agent telemetry unavailable. No worker activity can be verified.</p>}
       {activeCount === 0 && <p role="status" className="text-amber-300">Persistent worker activity is not verified. On-demand serverless requests do not run 24/7 agents.</p>}
+      {checkedCount > 0 && <p className="text-cyan-300 text-sm">{checkedCount} additional on-demand account audits verified. Read-only checks do not arm risk controls or order execution.</p>}
       {/* Agent inventory */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {agents.map((agent) => {
