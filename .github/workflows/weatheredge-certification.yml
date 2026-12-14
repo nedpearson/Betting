@@ -59,4 +59,4 @@ jobs:
             sleep 1
           done
           curl -fsS "$TEST_BASE_URL/" > /dev/null
-          npx playwright test tests/weatheredge.spec.ts --retries=0
+          npx playwright test tests/weatheredge.spec.ts tests/telemetry.spec.ts --retries=0
