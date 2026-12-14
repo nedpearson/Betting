@@ -1,7 +1,9 @@
+import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
 export default async function handler(req:any,res:any){
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
+  const worker = await researchTelemetry(); if(worker) return res.status(200).json(worker.calibration);
   const backend=await tryProxyToBackend('/api/calibration');
   if(backend.proxied&&backend.data&&typeof backend.data.resolved_count==='number'){
     return res.status(200).json({...backend.data,status:'RETROSPECTIVE_NOT_CERTIFIED'});

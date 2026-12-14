@@ -1,0 +1,3 @@
+﻿# Persistent research worker
+A bounded, read-only telemetry service. It polls public Kalshi status and NYC market metadata, Coinbase reference prices, and four NWS stations. It reports actual work cycles for seven monitoring/audit roles; other agents remain explicitly unconfigured or gated. No trading credentials, orders, recommendations, portfolio balances, or licensed minuteTemp data enter the service. No independent probability certification is claimed.
+Only /healthz is unauthenticated; /api/telemetry requires a server-side shared secret. Use BOI_TELEMETRY_URL and BOI_TELEMETRY_TOKEN in the protected frontend, never VITE_ variables. Stale workers are rejected. Counts and history are in-memory and reset on restart. This is not the full legacy execution backend.

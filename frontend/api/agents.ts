@@ -1,3 +1,4 @@
+import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
 
 // Inventory only. An installed definition is not an observed worker.
@@ -70,6 +71,7 @@ const ROSTER = [
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'GET') return res.status(405).json({error:'Method not allowed'});
+  const worker = await researchTelemetry(); if(worker) return res.status(200).json({count:worker.agents.length,agents:worker.agents,operational_mode:worker.operational_mode});
   const backend = await tryProxyToBackend('/api/agents');
   if (backend.proxied && Array.isArray(backend.data?.agents) && backend.data.agents.length) {
     const now = Date.now();
@@ -79,7 +81,7 @@ export default async function handler(req: any, res: any) {
     });
     return res.status(200).json({count:agents.length, agents, operational_mode:'persistent_backend'});
   }
-  const agents = ROSTER.map(a => ({...a,status:backend.configured?'BACKEND_UNREACHABLE':'WORKER_NOT_CONFIGURED',
+  const agents = ROSTER.map(a => ({...a,status:(backend.configured||process.env.BOI_TELEMETRY_URL)?'BACKEND_UNREACHABLE':'WORKER_NOT_CONFIGURED',
     last_active_utc:null, decisions_count:null, errors_count:null, last_error:null, recent_logs:[]}));
   return res.status(200).json({count:agents.length,agents,operational_mode:'inventory_only'});
 }
