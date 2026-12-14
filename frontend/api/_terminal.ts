@@ -77,7 +77,7 @@ export async function terminal(req:any,res:any){
       });return res.status(200).json(result);
     }
     if(view==='station'){
-      const key=req.query?.city??'nyc';if(typeof key!=='string'||!Object.hasOwn(STATIONS,key))return res.status(400).json({error:'Unknown city'});
+      const key=req.query?.city??'nyc';if(typeof key!=='string'||!Object.prototype.hasOwnProperty.call(STATIONS,key))return res.status(400).json({error:'Unknown city'});
       const city=STATIONS[key as keyof typeof STATIONS];
       const result=await cached('station:'+key,30000,async()=>{
         const [o,f,m]=await Promise.allSettled([get('https://api.weather.gov/stations/'+city.station+'/observations/latest'),get('https://api.weather.gov/gridpoints/'+city.grid+'/forecast/hourly'),get(BASE+'/markets?series_ticker='+city.series+'&status=open&limit=100')]);
