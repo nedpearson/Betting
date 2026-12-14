@@ -28,6 +28,12 @@ export const WeatherEdgeWorkspace: React.FC<Props> = ({ markets }) => {
         <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">
           Independent weather probability calibration is not certified. Weather recommendations are withheld in Betting OS until an independent validation gate passes. Market quotes are not forecast probabilities.
         </div>
+        <div className="mt-4 rounded-xl border border-sky-500/25 bg-sky-500/5 p-4">
+          <h4 className="font-bold text-white">minuteTemp evidence &amp; independent accuracy</h4>
+          <p className="mt-2 text-sm text-zinc-300">The private subscriber workspace compares day-ahead forecast history against quality-screened NOAA observations in four cities. Missing dates, conflicting observations, and incomplete coverage are shown explicitly.</p>
+          <a href="https://weatheredge.bridgebox.ai/#mt-audit" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-sky-500/40 px-3 py-2 text-sm font-bold text-sky-200">Open minuteTemp accuracy audit <ExternalLink className="w-4 h-4" /></a>
+          <p className="mt-2 text-xs text-zinc-400">Historical temperature error is not a calibrated contract probability. Provider data remains within the private WeatherEdge service.</p>
+        </div>
         <p className="mt-3 flex gap-2 text-xs text-zinc-400">
           <ShieldCheck className="w-4 h-4 shrink-0" /> Separate authorization required. No API keys, provider observations, or proprietary models are shared with this application.
         </p>
