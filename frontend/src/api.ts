@@ -11,7 +11,7 @@ import type {
 const BASE = '';
 
 async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, {
+  const response = await fetch(url, {
     ...init,
     cache: 'no-store',
     headers: {
@@ -20,6 +20,8 @@ async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> 
       ...(init?.headers || {}),
     },
   });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
 }
 
 export async function fetchBestTrade(): Promise<BestTradeResponse> {
@@ -49,7 +51,8 @@ export async function fetchMarketDetail(ticker: string): Promise<any> {
 export async function fetchAgents(): Promise<AgentSnapshot[]> {
   const res = await fetchNoCache(`${BASE}/api/agents?_t=${Date.now()}`);
   const data = await res.json();
-  return data.agents || [];
+  if (!Array.isArray(data.agents)) throw new Error('Invalid agent telemetry');
+  return data.agents;
 }
 
 export async function fetchPortfolio(): Promise<PortfolioSummary> {
@@ -60,7 +63,8 @@ export async function fetchPortfolio(): Promise<PortfolioSummary> {
 export async function fetchHealth(): Promise<FeedHealth[]> {
   const res = await fetchNoCache(`${BASE}/api/health?_t=${Date.now()}`);
   const data = await res.json();
-  return data.feeds || [];
+  if (!Array.isArray(data.feeds)) throw new Error('Invalid feed telemetry');
+  return data.feeds;
 }
 
 export async function fetchCalibration(): Promise<CalibrationReport> {
