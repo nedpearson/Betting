@@ -31,8 +31,8 @@ export async function review(req:any,res:any){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  const host=req.headers?.host,origin=req.headers?.origin;
  if(typeof host!=='string'||origin!=='https://'+host||!(host==='betting.bridgebox.ai'||host==='betting-bridgebox.vercel.app'||/^betting-bridgebox-[a-z0-9-]+-pearsonprojects\.vercel\.app$/.test(host)))return res.status(403).json({error:'Origin denied'});
- // The replacement sensitive key was saved under this name; never read it into logs.
- const key=(process.env.BridgeBoxEvidenceReview||process.env.OPENAI_API_KEY||'').trim();
+ // Canonical production credential only; never read it into logs.
+ const key=(process.env.OPENAI_API_KEY||'').trim();
  if(!key||process.env.BOI_AI_REVIEW_ENABLED!=='true')return res.status(503).json({error:'AI review is not configured'});
  const items=reviewInput(req.body);if(!items)return res.status(400).json({error:'Provide 1 to 20 public excerpts of at most 1800 characters each'});
  try{
