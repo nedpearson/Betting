@@ -22,12 +22,12 @@ test('telemetry never invents worker activity or calibrated outcomes; stale sour
   await tab('AI Agents Command Center','AI Agents');
   await expect(page.getByText('WORKER_NOT_CONFIGURED',{exact:true})).toBeVisible();
   await expect(page.getByText(/Persistent worker activity is not verified/)).toBeVisible();
-  await tab('Data Feeds & Connectivity','Feeds');
+  await tab('Data Feeds & Connectivity','Data Feeds');
   const registry=page.getByRole('region',{name:'External feed registry'});
   await expect(registry.getByText('Fixture aged observation')).toBeVisible();
   await expect(registry.getByText('STALE',{exact:true})).toBeVisible();
   await expect(registry.getByText('Not certified as settlement source.',{exact:false})).toBeVisible();
-  await tab('Model Accuracy & Brier Score','Calibration');
+  await tab('Model Accuracy & Brier Score','Model Accuracy');
   await expect(page.getByText('Independent model certification not established.')).toBeVisible();
   await expect(page.getByRole('region',{name:'Model calibration'}).getByText('Unavailable',{exact:true})).toHaveCount(4);
 });
