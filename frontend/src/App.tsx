@@ -799,7 +799,7 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'agents' && (
-          <AgentCommandCenter agents={agents} />
+          <AgentCommandCenter agents={agents} onOpenWeather={() => {setActiveTab("domains"); setTimeout(() => document.getElementById("mt-audit")?.scrollIntoView({behavior:"smooth"}), 100);}} />
         )}
 
         {activeTab === 'portfolio' && (

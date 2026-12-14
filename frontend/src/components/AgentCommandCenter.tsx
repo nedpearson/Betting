@@ -4,14 +4,16 @@ import { Bot } from 'lucide-react';
 
 interface AgentCommandCenterProps {
   agents: AgentSnapshot[];
+  onOpenWeather?: () => void;
 }
 
-export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }) => {
+export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents, onOpenWeather }) => {
   const [selectedAgent, setSelectedAgent] = useState<AgentSnapshot | null>(null);
 
   const activeCount = agents.filter((a) => a.status === 'ACTIVE').length;
   const readyCount = agents.filter(a => a.status === 'READY').length;
   const checkedCount=agents.filter(a=>a.status==='READ_ONLY_CHECKED').length;
+  const gateCount=agents.filter(a=>['RESEARCH_GATE','EXECUTION_DISABLED'].includes(a.status)&&a.last_active_utc&&a.recent_logs.length>0).length;
 
   return (
     <div className="space-y-6">
@@ -42,11 +44,12 @@ export const AgentCommandCenter: React.FC<AgentCommandCenterProps> = ({ agents }
       {agents.length === 0 && <p role="status" className="text-amber-300">Agent telemetry unavailable. No worker activity can be verified.</p>}
       {activeCount === 0 && <p role="status" className="text-amber-300">Persistent worker activity is not verified. On-demand serverless requests do not run 24/7 agents.</p>}
       {checkedCount > 0 && <p className="text-cyan-300 text-sm">{checkedCount} additional on-demand account audits verified. Read-only checks do not arm risk controls or order execution.</p>}
+      {gateCount>0&&<p className="text-amber-200 text-sm">{gateCount} validation / execution policy audits reporting. These are operational checks, not model certification.</p>}
       {agents.some(a=>a.status==='RESEARCH_GATE') && (
         <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5" aria-label="Research validation gates">
           <h3 className="text-lg font-bold text-white">Research validation gates</h3>
           <p className="mt-2 text-sm text-zinc-300">Forecast, expected-value and investment coordination modules require independent probability evidence, not simply a connected weather feed. Account audits are read-only; real-money execution remains disabled.</p>
-          <a href="https://weatheredge.bridgebox.ai/#mt-audit" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-sky-500/40 px-3 py-2 text-sm font-bold text-sky-200">Review private minuteTemp / NOAA accuracy audit</a>
+          <button type="button" onClick={onOpenWeather} className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-sky-500/40 px-3 py-2 text-sm font-bold text-sky-200">Review minuteTemp / NOAA accuracy audit</button>
           <p className="mt-2 text-xs text-zinc-400">Unresolved settlement discrepancies and incomplete holdout evidence must not be treated as a passed certification.</p>
         </section>
       )}

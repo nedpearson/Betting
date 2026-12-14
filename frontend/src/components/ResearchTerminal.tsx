@@ -1,6 +1,7 @@
+import { MinuteTempPanel } from './MinuteTempPanel';
 import { DiscussionDesk } from './DiscussionDesk';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {CloudSun,BookOpen,Layers,RefreshCw,ShieldCheck,ExternalLink} from 'lucide-react';
+import {CloudSun,BookOpen,Layers,RefreshCw} from 'lucide-react';
 const CITIES=[['nyc','New York'],['chi','Chicago'],['mia','Miami'],['lax','Los Angeles']];
 const field='w-full min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100';
 const card='rounded-2xl border border-slate-800 bg-slate-950/75 p-4 sm:p-5';
@@ -96,7 +97,7 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
     </div>
     {mode==='Advanced'&&obs&&<p className="mt-3 text-xs text-slate-400">Original measurement: {obs.original_c} °C · QC {obs.quality} · forecast source NWS gridpoint guidance.</p>}
    </div>
-   <div className={card}><h3 className="flex items-center gap-2 font-bold text-lg"><ShieldCheck className="text-cyan-300 w-5 h-5"/>Private minuteTemp workspace</h3><p className="mt-2 text-sm text-slate-300">Subscriber-only live observations, model comparisons, historical day-ahead accuracy and NOAA cross-checks remain in WeatherEdge. Select the same city inside WeatherEdge. No licensed data is copied into this dashboard.</p><div className="flex flex-wrap gap-3 mt-3"><a className={action} href='https://weatheredge.bridgebox.ai/' target="_blank" rel="noopener noreferrer">Open private WeatherEdge <ExternalLink className="inline w-4 h-4"/></a><a className={action} href='https://weatheredge.bridgebox.ai/#mt-audit' target="_blank" rel="noopener noreferrer">Accuracy audit</a></div></div>
+   <MinuteTempPanel key={city} city={city} />
    <Contracts rows={data?.contracts||[]} mode={mode}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
   </>:<>
    <section className={card}><button className={action} disabled={busy} onClick={()=>loadEvents(false)}>{loaded?'Refresh event catalog':'Load exchange event catalog'}</button><p className="mt-2 text-xs text-slate-400">Categories come from loaded exchange event metadata, not a fixed list. Coverage is page-limited and excludes unqueried event types. {catalogStamp?'Last page retrieved '+catalogStamp:''}</p>

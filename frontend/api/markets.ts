@@ -1,3 +1,4 @@
+import { weatherBridge } from './_weatheredge.js';
 import { review } from './_evidence_review.js';
 import { discussion } from './_discussion.js';
 import { terminal } from './_terminal.js';
@@ -171,6 +172,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 
+  if(req.query?.view==="weatheredge")return weatherBridge(req,res);
   if(req.query?.view==="evidence_review")return review(req,res);
   if(req.query?.view==="discussion")return discussion(req,res);
   if(req.query?.view)return terminal(req,res);

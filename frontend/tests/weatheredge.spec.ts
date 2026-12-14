@@ -3,8 +3,15 @@ test.use({serviceWorkers:'block'});
 test('weather-first homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url());
-    if(route.request().method()!=='GET')throw Error('Unexpected write request');
+    if(route.request().method()!=='GET' && !(url.pathname==='/api/markets'&&url.searchParams.get('view')==='weatheredge'&&url.searchParams.get('action')==='ticket'))throw Error('Unexpected write request');
     const now=new Date().toISOString(),view=url.searchParams.get('view');
+    if(url.pathname==='/api/markets'&&view==='weatheredge'){
+      const station=url.searchParams.get('city')==='chi'?'KMDW':'KNYC';
+      const action=url.searchParams.get('action');
+      if(action==='ticket')return route.fulfill({status:502,json:{error:'Fixture stream unavailable'}});
+      if(action==='audit')return route.fulfill({json:{station,status:'RETROSPECTIVE_NOT_CERTIFIED',independent_observation_days:10,noaa_station:'FIXTURE',start:'2026-12-01',end:'2026-12-10',models:[{model:'Fixture audit',matched_days:10,provider_days:10,mae_f:1.2,bias_f:0,conflicting_rows:0}]}});
+      return route.fulfill({json:{station,state:'personal_research',retrieved:now,errors:[],observation:{temperature_f:52,time:now,day:'2026-12-14',high_f:55,low_f:45},models:[{id:'Fixture forecast model',sample_low_f:45,sample_high_f:55,points:12,fetched:now}],scores:[],events:[],reports:[]}});
+    }
     if(url.pathname==='/api/markets'&&view==='station'){
       const key=url.searchParams.get('city');
       return route.fulfill({json:{city:{key,station:key==='chi'?'KMDW':'KNYC'},observation:{time:now,temperature_f:50,original_c:10,quality:'V'},forecast:[{time:now,temperature_f:52}],forecast_updated:now,retrieved:now,errors:[],contracts:[{ticker:'FIXTURE',title:'Fixture temperature contract',yes_bid:'0.21',yes_ask:null,rules_primary:'Fixture settlement rule',status:'active'}]}});
@@ -28,7 +35,11 @@ test('weather-first homepage, source evidence, depth modes and paginated discove
   await expect(home.getByText('50.0 °F',{exact:true})).toBeVisible();
   await home.getByRole('combobox',{name:'City',exact:true}).selectOption('chi');
   await expect(home.getByText('KMDW',{exact:true})).toBeVisible();
-  await expect(home.getByRole('link',{name:'Open private WeatherEdge'})).toHaveAttribute('href','https://weatheredge.bridgebox.ai/');
+  const privatePanel=home.getByRole('region',{name:'minuteTemp weather intelligence'});
+  await expect(privatePanel.getByText('Fixture forecast model',{exact:true})).toBeVisible();
+  await privatePanel.getByRole('button',{name:'Run 30-day accuracy audit'}).click();
+  await expect(privatePanel.getByText(/Fixture audit/)).toBeVisible();
+  await expect(home.locator('a[href*=weatheredge]')).toHaveCount(0);
   await home.getByRole('combobox',{name:'Research depth',exact:true}).selectOption('Advanced');
   await expect(home.getByText(/Original measurement: 10/)).toBeVisible();
   await home.getByText('Fixture temperature contract',{exact:false}).click();
