@@ -44,9 +44,9 @@ export interface AgentSnapshot {
   name: string;
   role: string;
   status: string;
-  last_active_utc: string;
-  decisions_count: number;
-  errors_count: number;
+  last_active_utc: string | null;
+  decisions_count: number | null;
+  errors_count: number | null;
   last_error?: string | null;
   recent_logs: Array<{
     ts: string;
@@ -65,7 +65,9 @@ export interface FeedHealth {
   stale_after_sec: number;
   last_update_utc: string | null;
   latency_ms_p50: number | null;
-  reliability: number;
+  reliability: number | null;
+  last_source_ts?: string | null;
+  probe_latency_ms?: number | null;
   messages_total: number;
   errors_total: number;
   last_error: string | null;
@@ -132,9 +134,10 @@ export interface PortfolioSummary {
 }
 
 export interface CalibrationReport {
-  resolved_count: number;
-  brier_score?: number;
-  log_loss?: number;
-  expected_calibration_error?: number;
+  resolved_count: number | null;
+  note?: string;
+  brier_score?: number | null;
+  log_loss?: number | null;
+  expected_calibration_error?: number | null;
   status: string;
 }
