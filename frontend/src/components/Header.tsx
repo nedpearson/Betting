@@ -47,10 +47,10 @@ export const Header: React.FC<HeaderProps> = ({
   isKalshiConnected = false,
   isHalted = false,
   onResumeTrading,
-  dataFreshness = 'LIVE',
-  lastDataAgeSec = 2,
+  dataFreshness = 'UNVERIFIED',
+  lastDataAgeSec = 0,
 }) => {
-  const healthyFeeds = feeds.filter((f) => f.state === 'CONNECTED' || f.state === 'DEGRADED').length;
+  const healthyFeeds = feeds.filter((f) => f.state === 'CONNECTED').length;
   const availableCash = portfolio ? parseFloat(portfolio.available_cash).toFixed(2) : '--.--';
 
   const [uiScale, setUiScale] = useState<'normal' | 'large' | 'xlarge' | 'jumbo'>('large');
@@ -119,7 +119,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-2.5 sm:gap-4">
           <div
             className={`flex items-center gap-2 px-2.5 py-1.5 rounded-full border transition ${badge.badgeClass}`}
-            title={`Authoritative data freshness: ${dataFreshness} (last verified ${lastDataAgeSec}s ago)`}
+            title={`Authoritative data freshness: ${dataFreshness} (${dataFreshness === 'UNVERIFIED' ? 'source time unavailable' : 'last verified ' + lastDataAgeSec + 's ago'})`}
           >
             <div className={`h-2.5 w-2.5 rounded-full ${badge.dotClass}`} />
             <span className="font-mono text-[11px] sm:text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
