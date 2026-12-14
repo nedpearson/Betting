@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 test.use({serviceWorkers:'block'});
-test('weather-first homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
+test('market homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url());
     if(route.request().method()!=='GET' && !(url.pathname==='/api/markets'&&url.searchParams.get('view')==='weatheredge'&&url.searchParams.get('action')==='ticket'))throw Error('Unexpected write request');
@@ -22,7 +22,7 @@ test('weather-first homepage, source evidence, depth modes and paginated discove
     }
     if(url.pathname==='/api/markets'&&view==='contracts')return route.fulfill({json:{contracts:[{ticker:'FIXTURE-2',title:'Fixture event contract',status:'active',yes_bid:'0.2',yes_ask:null,rules_primary:'Fixture contract rule'}],cursor:'',retrieved:now}});
     const data:Record<string,unknown>={
-      '/api/best_trade':{available:false,status:'NO QUALIFIED TRADE AVAILABLE'},'/api/opportunities':{opportunities:[]},'/api/markets':{markets:[]},
+      '/api/best_trade':{available:false,status:'NO QUALIFIED TRADE AVAILABLE'},'/api/opportunities':{opportunities:[]},'/api/markets':{markets:[{ticker:'FIXTURE-MARKET',title:'Fixture overview market',category:'Climate and Weather',status:'active',yes_bid:'0.40',yes_ask:'0.44',is_stale:false}]},
       '/api/agents':{agents:[]},'/api/portfolio':null,'/api/health':{feeds:[]},'/api/calibration':null,'/api/kill_switch':{is_halted:true},'/api/settings/kalshi':{connected:false}
     };
     if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
@@ -30,6 +30,10 @@ test('weather-first homepage, source evidence, depth modes and paginated discove
   });
   await page.route('https://weatheredge.bridgebox.ai/**',route=>route.abort());
   await page.goto('/');
+  const overview=page.getByRole('region',{name:'Market overview'});
+  await expect(overview.getByText('Fixture overview market',{exact:true})).toBeVisible();
+  await expect(overview.getByText('42.0%',{exact:true})).toBeVisible();
+  await overview.getByRole('button',{name:'Open integrated weather intelligence'}).click();
   const home=page.getByRole('region',{name:'BridgeBox Weather Terminal'});
   await expect(home).toBeVisible();
   await expect(home.getByText('50.0 °F',{exact:true})).toBeVisible();

@@ -1,7 +1,7 @@
 import { tryProxyToBackend } from './_backend.js';
 import { getKalshiCredentials, kalshiRequest } from './_kalshi.js';
 
-let lastKnownPortfolio: any = null;
+
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -16,25 +16,7 @@ export default async function handler(req: any, res: any) {
   }
 
   const creds = getKalshiCredentials(req);
-  if (!creds) {
-    if (lastKnownPortfolio) {
-      return res.status(200).json(lastKnownPortfolio);
-    }
-    return res.status(200).json({
-      starting_bankroll: '0.00',
-      available_cash: '0.00',
-      total_equity: '0.00',
-      total_open_risk: '0.00',
-      unrealized_pnl: '0.00',
-      realized_pnl: '0.00',
-      total_fees: '0.00',
-      drawdown_pct: '0.00',
-      open_positions_count: 0,
-      positions: [],
-      status: 'unauthenticated',
-      message: 'Authenticate Kalshi credentials to view live account ledger.',
-    });
-  }
+  if (!creds) return res.status(503).json({status:'unauthenticated',error:'Account credentials unavailable'});
 
   const [balRes, posRes, ordersRes, fillsRes] = await Promise.all([
     kalshiRequest('GET', '/portfolio/balance', undefined, creds),
@@ -43,28 +25,7 @@ export default async function handler(req: any, res: any) {
     kalshiRequest('GET', '/portfolio/fills?limit=25', undefined, creds),
   ]);
 
-  if (!balRes.ok) {
-    if (lastKnownPortfolio) {
-      return res.status(200).json(lastKnownPortfolio);
-    }
-    return res.status(200).json({
-      starting_bankroll: '0.00',
-      available_cash: '0.00',
-      total_equity: '0.00',
-      total_open_risk: '0.00',
-      unrealized_pnl: '0.00',
-      realized_pnl: '0.00',
-      total_fees: '0.00',
-      drawdown_pct: '0.00',
-      open_positions_count: 0,
-      positions: [],
-      resting_orders: [],
-      orders: [],
-      recent_fills: [],
-      status: 'error',
-      error: balRes.error,
-    });
-  }
+  if (!balRes.ok || !posRes.ok || !ordersRes.ok || !fillsRes.ok) return res.status(503).json({status:'unavailable',error:'Account ledger could not be verified'});
 
   const balData = balRes.data || {};
   const cashDollars = parseFloat(balData.balance_dollars || (balData.balance ? (balData.balance / 100).toFixed(2) : '0.00'));
@@ -167,6 +128,6 @@ export default async function handler(req: any, res: any) {
     verified_at: new Date().toISOString(),
   };
 
-  lastKnownPortfolio = result;
+
   return res.status(200).json(result);
 }

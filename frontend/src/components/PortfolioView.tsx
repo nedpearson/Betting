@@ -33,7 +33,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   if (!portfolio) {
     return (
       <div className="bg-[#0e1417] border border-zinc-800 rounded-2xl p-8 text-center font-mono text-zinc-500">
-        Loading verified portfolio ledger...
+        Account ledger unavailable. Check authentication and refresh.
       </div>
     );
   }

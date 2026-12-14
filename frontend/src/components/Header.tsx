@@ -101,8 +101,8 @@ export const Header: React.FC<HeaderProps> = ({
         };
       default:
         return {
-          label: 'SYNCING',
-          sub: 'checking',
+          label: 'UNVERIFIED',
+          sub: 'source time unknown',
           dotClass: 'bg-zinc-500',
           badgeClass: 'bg-zinc-800 border-zinc-700 text-zinc-400',
         };
@@ -137,7 +137,7 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </h1>
             <p className="hidden xl:block text-[11px] text-zinc-400 font-medium">
-              Wall Street–Grade Quantitative Intelligence &amp; Execution for Kalshi
+              Market research &amp; account monitoring
             </p>
           </div>
         </div>

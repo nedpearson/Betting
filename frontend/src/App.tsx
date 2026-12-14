@@ -1,15 +1,10 @@
+import { MarketOverview } from './components/MarketOverview';
 import { ResearchTerminal } from './components/ResearchTerminal';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Header
 } from './components/Header';
 import type { FreshnessState } from './components/Header';
-import { 
-  BestTradeCard 
-} from './components/BestTradeCard';
-import { 
-  OpportunitiesTable 
-} from './components/OpportunitiesTable';
 import { 
   AgentCommandCenter 
 } from './components/AgentCommandCenter';
@@ -90,7 +85,7 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<MainTabType>('domains');
+  const [activeTab, setActiveTab] = useState<MainTabType>('decision');
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -228,14 +223,9 @@ export const App: React.FC = () => {
 
       if (bt.status === 'fulfilled') setBestTrade(bt.value);
       if (opps.status === 'fulfilled') setOpportunities(opps.value);
-      if (mkts.status === 'fulfilled') setMarkets(mkts.value);
+      setMarkets(prev => mkts.status === 'fulfilled' ? mkts.value : prev.map(m => ({...m,is_stale:true})));
       setAgents(agts.status === 'fulfilled' ? agts.value : []);
-      if (port.status === 'fulfilled' && port.value) {
-        const cashVal = parseFloat(port.value.available_cash || '0');
-        if (cashVal > 0 || !portfolio) {
-          setPortfolio(port.value);
-        }
-      }
+      setPortfolio(port.status === 'fulfilled' ? port.value : null);
       setFeeds(hlt.status === 'fulfilled' ? hlt.value : []);
       setCalibration(cal.status === 'fulfilled' ? cal.value : null);
       if (ks.status === 'fulfilled' && ks.value) {
@@ -251,7 +241,7 @@ export const App: React.FC = () => {
     } finally {
       setIsRefreshing(false);
     }
-  }, [portfolio]);
+  }, []);
 
   useEffect(() => {
     checkKalshiConnection();
@@ -606,7 +596,7 @@ export const App: React.FC = () => {
             }`}
           >
             <Compass className="w-5 h-5" />
-            <span>Legacy research</span>
+            <span>Markets</span>
             {opportunities.length > 0 && (
               <span className={`px-2 py-0.5 text-xs rounded-full font-black ${
                 activeTab === 'decision' ? 'bg-zinc-950 text-emerald-400' : 'bg-emerald-500 text-zinc-950'
@@ -714,70 +704,7 @@ export const App: React.FC = () => {
 
       {/* Main Workspace Body */}
       <main className="flex-1 p-3.5 sm:p-8 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
-        {activeTab === 'decision' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5">
-                  <Compass className="h-6 w-6 text-emerald-400" />
-                  Live Decision Desk &amp; Top Trade
-                </h2>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                  Continuously scans 1,000+ Kalshi markets for statistically defensible edges exceeding exchange fees and uncertainty bounds.
-                </p>
-              </div>
-
-              {!isKalshiConnected && (
-                <button
-                  onClick={() => setIsAccountModalOpen(true)}
-                  className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Key className="w-3.5 h-3.5" />
-                  <span>Link Kalshi Account</span>
-                </button>
-              )}
-            </div>
-
-            {/* Focal Point Decision Card with Multi-Trade Carousel & AI Thesis */}
-            <BestTradeCard
-              data={bestTrade}
-              opportunities={opportunities}
-              selectedIndex={selectedOppIndex}
-              onSelectIndex={setSelectedOppIndex}
-              markets={markets}
-              positions={portfolio?.positions || []}
-              onExecute={handleOpenTradeDrawer}
-              isExecuting={isExecuting}
-              onToggleWatchlist={toggleWatchlist}
-              isWatchlisted={bestTrade?.opportunity ? isWatchlisted(bestTrade.opportunity.ticker) : false}
-            />
-
-            {/* Candidate Leaderboard */}
-            <div className="space-y-2">
-              <OpportunitiesTable
-                opportunities={opportunities}
-                selectedTicker={opportunities[selectedOppIndex]?.ticker}
-                onViewThesis={(item: any) => {
-                  const idx = opportunities.findIndex((o) => o.ticker === item.ticker);
-                  if (idx >= 0) {
-                    setSelectedOppIndex(idx);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }
-                }}
-                onSelect={(opp: any) => {
-                  const item = opp.payload || opp;
-                  const idx = opportunities.findIndex((o) => o.ticker === item.ticker);
-                  if (idx >= 0) setSelectedOppIndex(idx);
-                  const isNo = (item.action === 'BUY_NO');
-                  const side: 'yes' | 'no' = isNo ? 'no' : 'yes';
-                  const contracts = parseInt(item.recommended_contracts) || 10;
-                  const price = parseFloat(item.entry_price || item.max_entry_price || '0.50');
-                  handleOpenTradeDrawer(item.ticker, side, contracts, price);
-                }}
-              />
-            </div>
-          </div>
-        )}
+        {activeTab === 'decision' && <MarketOverview markets={markets} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} /> }
 
         {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
 
