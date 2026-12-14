@@ -57,8 +57,8 @@ export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({
         },
         {
           id: 'domains',
-          label: 'Forensic Domain Intel',
-          desc: 'Weather ensembles, Sports drift diffusion, Crypto EWMA',
+          label: 'WeatherEdge & Domain Intel',
+          desc: 'Private weather research and other domain intelligence',
           icon: Globe,
           color: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
           action: () => navigateTo('domains'),

@@ -696,7 +696,7 @@ export const App: React.FC = () => {
             }`}
           >
             <Globe className="w-5 h-5" />
-            <span>Intel</span>
+            <span>WeatherEdge &amp; Intel</span>
           </button>
 
           <button
@@ -804,7 +804,7 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'domains' && (
-          <DomainViews />
+          <DomainViews markets={markets} onNavigateToCategory={(category) => { setSelectedMarketCategory(category); setActiveTab("markets"); }} />
         )}
 
         {activeTab === 'agents' && (

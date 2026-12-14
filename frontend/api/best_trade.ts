@@ -1,3 +1,4 @@
+import { isUncertifiedWeather } from '../src/weatheredge.js';
 import { tryProxyToBackend } from './_backend.js';
 import { evaluateLiveMarkets } from './_eval.js';
 
@@ -9,7 +10,7 @@ export default async function handler(req: any, res: any) {
 
   // 1. Try authoritative Python backend if connected and has active opportunity
   const backendRes = await tryProxyToBackend('/api/best_trade');
-  if (backendRes.proxied && backendRes.data && backendRes.data.available) {
+  if (backendRes.proxied && backendRes.data && backendRes.data.available && backendRes.data.opportunity && !isUncertifiedWeather(backendRes.data.opportunity)) {
     return res.status(200).json(backendRes.data);
   }
 

@@ -18,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, SecretStr
 from sqlalchemy import select
 
+from .weatheredge_boundary import is_uncertified_weather
 from .agents import AgentSystem
 from .config import Settings, get_settings
 from .db import Database, MarketRecord, OrderRecord, RecommendationRecord
@@ -77,7 +78,7 @@ def create_app(
     async def get_best_live_trade():
         """Prominently displays BEST LIVE TRADE RIGHT NOW or explains why NO QUALIFIED TRADE AVAILABLE."""
         best = agent_system.cio.best_live_opportunity
-        if best and best.status == "active":
+        if best and best.status == "active" and not is_uncertified_weather(best.payload):
             return {
                 "available": True,
                 "opportunity": best.payload,
@@ -96,7 +97,7 @@ def create_app(
     @app.get("/api/opportunities")
     async def get_opportunities():
         """Leaderboard of active trade candidates ranked by conservative ROI."""
-        recs = [r.payload for r in agent_system.cio.active_recommendations.values() if r.status == "active"]
+        recs = [r.payload for r in agent_system.cio.active_recommendations.values() if r.status == "active" and not is_uncertified_weather(r.payload)]
         recs.sort(key=lambda r: float(r.get("net_roi", 0)), reverse=True)
         return {"count": len(recs), "opportunities": recs}
 

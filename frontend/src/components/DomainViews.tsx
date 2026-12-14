@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import type { Market } from '../types';
+import { WeatherEdgeWorkspace } from './WeatherEdgeWorkspace';
 import { 
   CloudSun, 
   TrendingUp, 
@@ -6,22 +8,17 @@ import {
   Landmark, 
   Newspaper, 
   Activity, 
-  ShieldCheck, 
-  Clock, 
-  Zap, 
-  BarChart3, 
-  ArrowUpRight,
-  ExternalLink,
-  ChevronRight
+  ArrowUpRight
 } from 'lucide-react';
 
 type DomainTab = 'weather' | 'crypto' | 'sports' | 'macro' | 'news';
 
 interface DomainViewsProps {
+  markets: Market[];
   onNavigateToCategory?: (category: string) => void;
 }
 
-export const DomainViews: React.FC<DomainViewsProps> = ({ onNavigateToCategory }) => {
+export const DomainViews: React.FC<DomainViewsProps> = ({ onNavigateToCategory, markets }) => {
   const [activeTab, setActiveTab] = useState<DomainTab>('weather');
 
   return (
@@ -37,7 +34,7 @@ export const DomainViews: React.FC<DomainViewsProps> = ({ onNavigateToCategory }
           }`}
         >
           <CloudSun className="w-4 h-4" />
-          <span>Weather Ensemble (Open-Meteo & NWS)</span>
+          <span>WeatherEdge AI</span>
         </button>
 
         <button
@@ -90,104 +87,8 @@ export const DomainViews: React.FC<DomainViewsProps> = ({ onNavigateToCategory }
       </div>
 
       {/* Tab Panels */}
-      {activeTab === 'weather' && (
-        <div className="space-y-4">
-          <div className="bg-[#0c1114] border border-zinc-800 rounded-2xl p-5 sm:p-6 shadow-md">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div>
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <CloudSun className="w-5 h-5 text-sky-400" />
-                  Multi-Model Weather Ensemble & Station Observation Pipeline
-                </h3>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Combines NOAA GEFS (31 members), ECMWF IFS (51 members), DWD ICON, and CMC GEM with real-time National Weather Service (NWS) ASOS stations.
-                </p>
-              </div>
-              <button
-                onClick={() => onNavigateToCategory?.('Climate and Weather')}
-                className="px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-mono text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-              >
-                <span>Browse Weather Markets</span>
-                <ArrowUpRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 font-mono">
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs text-zinc-400 uppercase font-bold">Denver International (KDEN / KXDEN)</div>
-                <div className="text-2xl font-bold text-white mt-1">79.2°F <span className="text-xs text-zinc-500 font-normal">forecast high</span></div>
-                <div className="text-xs text-sky-400 mt-2 flex items-center justify-between">
-                  <span>Ensemble μ: 79.2°F</span>
-                  <span>σ: ±2.1°F</span>
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-1">Settlement: NWS Daily Climate Report (CLI)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs text-zinc-400 uppercase font-bold">Miami International (KMIA / KXMIA)</div>
-                <div className="text-2xl font-bold text-white mt-1">82.4°F <span className="text-xs text-zinc-500 font-normal">forecast high</span></div>
-                <div className="text-xs text-sky-400 mt-2 flex items-center justify-between">
-                  <span>Ensemble μ: 82.0°F</span>
-                  <span>σ: ±1.4°F</span>
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-1">Settlement: NWS Daily Climate Report (CLI)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs text-zinc-400 uppercase font-bold">Chicago O'Hare (KORD / KXCHI)</div>
-                <div className="text-2xl font-bold text-white mt-1">58.4°F <span className="text-xs text-zinc-500 font-normal">forecast high</span></div>
-                <div className="text-xs text-sky-400 mt-2 flex items-center justify-between">
-                  <span>Ensemble μ: 58.4°F</span>
-                  <span>σ: ±2.1°F</span>
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-1">Settlement: NWS Daily Climate Report (CLI)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs text-zinc-400 uppercase font-bold">New York Central Park (KNYC / KXNY)</div>
-                <div className="text-2xl font-bold text-white mt-1">65.1°F <span className="text-xs text-zinc-500 font-normal">forecast high</span></div>
-                <div className="text-xs text-sky-400 mt-2 flex items-center justify-between">
-                  <span>Ensemble μ: 65.1°F</span>
-                  <span>σ: ±1.8°F</span>
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-1">Settlement: NWS Daily Climate Report (CLI)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs text-zinc-400 uppercase font-bold">Austin Camp Mabry (KATT / KXAUS)</div>
-                <div className="text-2xl font-bold text-white mt-1">84.8°F <span className="text-xs text-zinc-500 font-normal">forecast high</span></div>
-                <div className="text-xs text-sky-400 mt-2 flex items-center justify-between">
-                  <span>Ensemble μ: 84.5°F</span>
-                  <span>σ: ±1.6°F</span>
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-1">Settlement: NWS Daily Climate Report (CLI)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs text-zinc-400 uppercase font-bold">Los Angeles (KLAX / KXLAX)</div>
-                <div className="text-2xl font-bold text-white mt-1">68.2°F <span className="text-xs text-zinc-500 font-normal">forecast high</span></div>
-                <div className="text-xs text-sky-400 mt-2 flex items-center justify-between">
-                  <span>Ensemble μ: 67.9°F</span>
-                  <span>σ: ±1.5°F</span>
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-1">Settlement: NWS Daily Climate Report (CLI)</div>
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-4">
-              <h4 className="text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                Kalshi Temperature Settlement Protocol Verification
-              </h4>
-              <p className="text-xs text-zinc-400 leading-relaxed font-sans">
-                Kalshi contracts settle strictly against official National Weather Service Daily Climate Reports (CLI / LCD). Temperatures are recorded to the nearest whole integer Fahrenheit: 
-                <span className="font-mono text-zinc-200"> round(T) &gt;= Strike</span>. Fractional intermediate readings undergo boundary checks with Gaussian continuity correction applied.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
+      {activeTab === 'weather' && <WeatherEdgeWorkspace markets={markets} />}
+      {activeTab !== 'weather' && <p role="note" className="rounded-xl border border-amber-500/30 p-4 text-sm text-amber-200">Legacy domain examples below contain hard-coded illustrative values; they are not a verified live feed. Do not rely on them for decisions.</p>}
       {activeTab === 'crypto' && (
         <div className="space-y-4">
           <div className="bg-[#0c1114] border border-zinc-800 rounded-2xl p-5 sm:p-6 shadow-md">
