@@ -239,6 +239,8 @@ def create_app(
     ):
         body = await request.json()
         ticker = body.get("ticker")
+        if is_uncertified_weather({"ticker": ticker}):
+            raise HTTPException(status_code=403, detail="Weather research is not independently certified")
         side = body.get("side")
         contracts = Decimal(str(body.get("contracts", "1")))
         limit_price = Decimal(str(body.get("limit_price", "0.50")))
