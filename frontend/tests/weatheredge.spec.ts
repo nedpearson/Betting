@@ -1,41 +1,50 @@
-import { test, expect } from '@playwright/test';
-
-test.use({ serviceWorkers: 'block' });
-test('WeatherEdge research workspace reuses existing market snapshot and preserves privacy', async ({ page, isMobile }) => {
-  await page.route('**/api/**', async route => {
-    const url = new URL(route.request().url());
-    if (route.request().method() !== 'GET') throw new Error('Unexpected write request');
-    const data: Record<string, unknown> = {
-      '/api/best_trade': { available: false, status: 'NO QUALIFIED TRADE AVAILABLE' },
-      '/api/opportunities': { opportunities: [] },
-      '/api/markets': { markets: [
-        { ticker: 'KXHIGHCHI-TEST', title: 'Fixture temperature contract', status: 'active', is_stale: true },
-        { ticker: 'KXBTC-TEST', title: 'Fixture crypto contract', status: 'active', is_stale: false }
-      ] },
-      '/api/agents': { agents: [] },
-      '/api/portfolio': null,
-      '/api/health': { feeds: [] },
-      '/api/calibration': null,
-      '/api/kill_switch': { is_halted: false },
-      '/api/settings/kalshi': { connected: false }
+import {test,expect} from '@playwright/test';
+test.use({serviceWorkers:'block'});
+test('weather-first homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
+  await page.route('**/api/**',async route=>{
+    const url=new URL(route.request().url());
+    if(route.request().method()!=='GET')throw Error('Unexpected write request');
+    const now=new Date().toISOString(),view=url.searchParams.get('view');
+    if(url.pathname==='/api/markets'&&view==='station'){
+      const key=url.searchParams.get('city');
+      return route.fulfill({json:{city:{key,station:key==='chi'?'KMDW':'KNYC'},observation:{time:now,temperature_f:50,original_c:10,quality:'V'},forecast:[{time:now,temperature_f:52}],forecast_updated:now,retrieved:now,errors:[],contracts:[{ticker:'FIXTURE',title:'Fixture temperature contract',yes_bid:'0.21',yes_ask:null,rules_primary:'Fixture settlement rule',status:'active'}]}});
+    }
+    if(url.pathname==='/api/markets'&&view==='catalog'){
+      const more=url.searchParams.get('cursor')==='page2';
+      return route.fulfill({json:{events:[{event_ticker:more?'KXSECOND-TEST':'KXFIRST-TEST',series_ticker:'KXFIRST',title:more?'Second fixture':'First fixture',category:more?'Science and Technology':'Climate and Weather'}],cursor:more?'':'page2',retrieved:now}});
+    }
+    if(url.pathname==='/api/markets'&&view==='contracts')return route.fulfill({json:{contracts:[{ticker:'FIXTURE-2',title:'Fixture event contract',status:'active',yes_bid:'0.2',yes_ask:null,rules_primary:'Fixture contract rule'}],cursor:'',retrieved:now}});
+    const data:Record<string,unknown>={
+      '/api/best_trade':{available:false,status:'NO QUALIFIED TRADE AVAILABLE'},'/api/opportunities':{opportunities:[]},'/api/markets':{markets:[]},
+      '/api/agents':{agents:[]},'/api/portfolio':null,'/api/health':{feeds:[]},'/api/calibration':null,'/api/kill_switch':{is_halted:true},'/api/settings/kalshi':{connected:false}
     };
-    if (url.pathname === '/api/stream') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': fixture\n\n' });
-    return route.fulfill({json: data[url.pathname] ?? {}});
+    if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
+    return route.fulfill({json:data[url.pathname]??{}});
   });
-  await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort());
+  await page.route('https://weatheredge.bridgebox.ai/**',route=>route.abort());
   await page.goto('/');
-  if (isMobile) {
-    await page.locator('nav').getByRole('button', {name:'More', exact:true}).click();
-    await page.getByText('WeatherEdge & Domain Intel', {exact:true}).click();
-  } else {
-    await page.getByRole('button', {name:'WeatherEdge & Intel', exact:true}).click();
-  }
-  const workspace = page.getByRole('region', {name:'WeatherEdge AI'});
-  await expect(workspace).toBeVisible();
-  await expect(workspace.getByRole('link', {name:'Open private WeatherEdge'})).toHaveAttribute('href','https://weatheredge.bridgebox.ai/');
-  await expect(workspace.getByText('Fixture temperature contract')).toBeVisible();
-  await expect(workspace.getByText('Fixture crypto contract')).toHaveCount(0);
-  await expect(workspace.getByText(/calibration is not certified/)).toBeVisible();
-  await expect(workspace.locator('iframe')).toHaveCount(0);
-  await expect(workspace.getByRole('button')).toHaveCount(0);
+  const home=page.getByRole('region',{name:'BridgeBox Weather Terminal'});
+  await expect(home).toBeVisible();
+  await expect(home.getByText('50.0 °F',{exact:true})).toBeVisible();
+  await home.getByRole('combobox',{name:'City',exact:true}).selectOption('chi');
+  await expect(home.getByText('KMDW',{exact:true})).toBeVisible();
+  await expect(home.getByRole('link',{name:'Open private WeatherEdge'})).toHaveAttribute('href','https://weatheredge.bridgebox.ai/');
+  await home.getByRole('combobox',{name:'Research depth',exact:true}).selectOption('Advanced');
+  await expect(home.getByText(/Original measurement: 10/)).toBeVisible();
+  await home.getByText('Fixture temperature contract',{exact:false}).click();
+  await expect(home.getByText('Fixture settlement rule')).toBeVisible();
+  await expect(home.getByText('YES ask',{exact:true}).locator('..')).toContainText('Unavailable');
+  await expect(home.locator('iframe')).toHaveCount(0);
+  if(isMobile)await page.locator('nav').getByRole('button',{name:'Discover',exact:true}).click();
+  else await page.getByRole('button',{name:/^Discover/}).click();
+  const discover=page.getByRole('region',{name:'BridgeBox Discover'});
+  await discover.getByRole('button',{name:'Load exchange event catalog'}).click();
+  await expect(discover.getByText('First fixture',{exact:true})).toBeVisible();
+  await discover.getByRole('button',{name:'Load next event page'}).click();
+  await expect(discover.getByText('Second fixture',{exact:true})).toBeVisible();
+  await discover.getByRole('combobox',{name:'Category',exact:true}).selectOption('Science and Technology');
+  await expect(discover.getByText('First fixture',{exact:true})).toHaveCount(0);
+  await discover.getByText('Second fixture',{exact:true}).click();
+  await discover.getByText('Fixture event contract',{exact:false}).click();
+  await expect(discover.getByText('Fixture contract rule')).toBeVisible();
 });

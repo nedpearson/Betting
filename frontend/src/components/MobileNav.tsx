@@ -26,20 +26,20 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   watchlistCount = 0,
   positionsCount = 0,
 }) => {
-  const isMoreActive = ['domains', 'agents', 'feeds', 'calibration'].includes(activeTab);
+  const isMoreActive = ['decision', 'agents', 'feeds', 'calibration'].includes(activeTab);
 
   const primaryTabs = [
     {
-      id: 'decision' as const,
-      label: 'Home',
+      id: 'domains' as const,
+      label: 'Weather',
       icon: Home,
-      badge: opportunitiesCount > 0 ? opportunitiesCount : null,
-      isActive: activeTab === 'decision',
-      action: () => onSelectTab('decision'),
+      badge: null,
+      isActive: activeTab === 'domains',
+      action: () => onSelectTab('domains'),
     },
     {
       id: 'markets' as const,
-      label: 'Markets',
+      label: 'Discover',
       icon: Layers,
       badge: null,
       isActive: activeTab === 'markets',

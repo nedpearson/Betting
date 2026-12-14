@@ -1,3 +1,4 @@
+import { ResearchTerminal } from './components/ResearchTerminal';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Header
@@ -9,12 +10,6 @@ import {
 import { 
   OpportunitiesTable 
 } from './components/OpportunitiesTable';
-import { 
-  MarketBrowser 
-} from './components/MarketBrowser';
-import { 
-  DomainViews 
-} from './components/DomainViews';
 import { 
   AgentCommandCenter 
 } from './components/AgentCommandCenter';
@@ -95,7 +90,7 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<MainTabType>('decision');
+  const [activeTab, setActiveTab] = useState<MainTabType>('domains');
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -127,7 +122,7 @@ export const App: React.FC = () => {
   });
 
   const [selectedOppIndex, setSelectedOppIndex] = useState<number>(0);
-  const [selectedMarketCategory, setSelectedMarketCategory] = useState<string>('ALL');
+
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'warn' | 'info' } | null>(null);
   const [orderReceipt, setOrderReceipt] = useState<{
     ticker: string;
@@ -611,7 +606,7 @@ export const App: React.FC = () => {
             }`}
           >
             <Compass className="w-5 h-5" />
-            <span>Top Trade</span>
+            <span>Legacy research</span>
             {opportunities.length > 0 && (
               <span className={`px-2 py-0.5 text-xs rounded-full font-black ${
                 activeTab === 'decision' ? 'bg-zinc-950 text-emerald-400' : 'bg-emerald-500 text-zinc-950'
@@ -630,7 +625,7 @@ export const App: React.FC = () => {
             }`}
           >
             <Layers className="w-5 h-5" />
-            <span>All Markets</span>
+            <span>Discover</span>
             <span className={`text-xs font-mono font-semibold ${
               activeTab === 'markets' ? 'text-zinc-900' : 'text-zinc-400'
             }`}>({markets.length})</span>
@@ -784,15 +779,7 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {activeTab === 'markets' && (
-          <MarketBrowser 
-            markets={markets} 
-            initialCategory={selectedMarketCategory}
-            positions={portfolio?.positions || []}
-            onExecuteTrade={handleOpenTradeDrawer}
-            availableCash={portfolio?.available_cash}
-          />
-        )}
+        {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
 
         {activeTab === 'watchlist' && (
           <WatchlistView
@@ -808,7 +795,7 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'domains' && (
-          <DomainViews markets={markets} onNavigateToCategory={(category) => { setSelectedMarketCategory(category); setActiveTab("markets"); }} />
+          <ResearchTerminal key="weather" initial="weather" />
         )}
 
         {activeTab === 'agents' && (

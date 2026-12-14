@@ -51,7 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
   lastDataAgeSec = 0,
 }) => {
   const healthyFeeds = feeds.filter((f) => f.state === 'CONNECTED').length;
-  const availableCash = portfolio ? parseFloat(portfolio.available_cash).toFixed(2) : '--.--';
+  const cash = portfolio?.available_cash; const availableCash = typeof cash === 'string' && cash.trim() !== '' && Number.isFinite(Number(cash)) ? '$' + Number(cash).toFixed(2) : 'Unavailable';
 
   const [uiScale, setUiScale] = useState<'normal' | 'large' | 'xlarge' | 'jumbo'>('large');
 
@@ -171,7 +171,7 @@ export const Header: React.FC<HeaderProps> = ({
                 Cash
               </span>
               <span className="text-xs sm:text-base font-black text-emerald-400 font-mono leading-tight">
-                ${availableCash}
+                {availableCash}
               </span>
             </div>
           </button>
