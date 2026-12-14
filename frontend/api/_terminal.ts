@@ -39,6 +39,16 @@ async function get(url:string){
   if(!r.ok)throw Error('Upstream HTTP '+r.status);
   return r.json();
 }
+async function discussionFor(office:string){
+ const listing=await get('https://api.weather.gov/products/types/AFD/locations/'+office);
+ const entries=Array.isArray(listing?.['@graph'])?listing['@graph']:[];
+ const id=entries[0]?.id;
+ if(typeof id!=='string'||! /^[a-f0-9-]{36}$/i.test(id))throw Error('Discussion missing');
+ const p=await get('https://api.weather.gov/products/'+id);
+ const issued=stamp(p?.issuanceTime);
+ if(!issued||Date.parse(issued)>Date.now()||typeof p.productText!=='string'||!p.productText.trim())throw Error('Invalid discussion');
+ return {office,id,issued,text:p.productText.slice(0,20000),source:'NWS Area Forecast Discussion'};
+}
 const cache=new Map<string,{at:number,data:any}>();
 const pending=new Map<string,Promise<any>>();
 async function cached(key:string,ttl:number,fn:()=>Promise<any>){
@@ -80,11 +90,11 @@ export async function terminal(req:any,res:any){
       const key=req.query?.city??'nyc';if(typeof key!=='string'||!Object.prototype.hasOwnProperty.call(STATIONS,key))return res.status(400).json({error:'Unknown city'});
       const city=STATIONS[key as keyof typeof STATIONS];
       const result=await cached('station:'+key,30000,async()=>{
-        const [o,f,m]=await Promise.allSettled([get('https://api.weather.gov/stations/'+city.station+'/observations/latest'),get('https://api.weather.gov/gridpoints/'+city.grid+'/forecast/hourly'),get(BASE+'/markets?series_ticker='+city.series+'&status=open&limit=100')]);
+        const [o,f,m,a]=await Promise.allSettled([get('https://api.weather.gov/stations/'+city.station+'/observations/latest'),get('https://api.weather.gov/gridpoints/'+city.grid+'/forecast/hourly'),get(BASE+'/markets?series_ticker='+city.series+'&status=open&limit=100'),discussionFor(city.grid.split('/')[0])]);
         const now=Date.now(),obs=o.status==='fulfilled'?stationObservation(o.value.properties,now):null;
         const forecast=f.status==='fulfilled'?hourlyPeriods(f.value,now):[];
         const contracts=m.status==='fulfilled'&&Array.isArray(m.value.markets)?m.value.markets.filter((v:any)=>typeof v.ticker==='string'&&v.ticker.startsWith(city.series+'-')).map((v:any)=>normalizeContract(v)).filter(Boolean):[];
-        return {city:{key,...city},observation:obs,forecast,forecast_updated:f.status==='fulfilled'?stamp(f.value?.properties?.updateTime):null,contracts,more_contracts:m.status==='fulfilled'&&!!m.value.cursor,errors:[!obs?'observation':null,!forecast.length?'forecast':null,m.status!=='fulfilled'||!Array.isArray(m.value?.markets)?'contracts':null].filter(Boolean),retrieved:new Date(now).toISOString()};
+        return {city:{key,...city},discussion:a.status==="fulfilled"?a.value:null,observation:obs,forecast,forecast_updated:f.status==='fulfilled'?stamp(f.value?.properties?.updateTime):null,contracts,more_contracts:m.status==='fulfilled'&&!!m.value.cursor,errors:[!obs?'observation':null,!forecast.length?'forecast':null,m.status!=='fulfilled'||!Array.isArray(m.value?.markets)?'contracts':null].filter(Boolean),retrieved:new Date(now).toISOString()};
       });return res.status(200).json(result);
     }
     return res.status(400).json({error:'Unknown research view'});

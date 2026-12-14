@@ -1,3 +1,4 @@
+import { discussion } from './_discussion.js';
 import { terminal } from './_terminal.js';
 import { tryProxyToBackend } from './_backend.js';
 
@@ -169,6 +170,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 
+  if(req.query?.view==="discussion")return discussion(req,res);
   if(req.query?.view)return terminal(req,res);
   const category = req.query?.category;
   const ticker = req.query?.ticker;

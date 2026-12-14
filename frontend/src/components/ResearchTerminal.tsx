@@ -1,3 +1,4 @@
+import { DiscussionDesk } from './DiscussionDesk';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {CloudSun,BookOpen,Layers,RefreshCw,ShieldCheck,ExternalLink} from 'lucide-react';
 const CITIES=[['nyc','New York'],['chi','Chicago'],['mia','Miami'],['lax','Los Angeles']];
@@ -89,6 +90,10 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
      <div className="rounded-2xl bg-slate-900 p-4"><p className="text-xs text-slate-400">Candidate station</p><strong className="text-xl">{data?.city?.station||'Unavailable'}</strong><p className="text-xs text-slate-400 mt-1">Settlement mapping not certified.</p></div>
     </div>
     {points.length>0&&<div className="mt-4"><h3 className="font-bold">NWS hourly temperature guidance</h3><p className="text-xs text-slate-400">Forecast update: {data.forecast_updated||'Unavailable'}</p><div className="mt-3 grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-2">{points.map((p:any,i:number)=><div className="rounded-lg bg-slate-900 p-2 text-center" key={p.time+i}><p className="text-xs text-slate-400">{new Date(p.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',timeZone:'UTC'})} UTC</p><p className="text-sm font-bold">{temp(p.temperature_f)}</p></div>)}</div></div>}
+    <div className="mt-4 rounded-xl border border-slate-800 p-3">
+      <h3 className="font-bold text-cyan-200">Official forecaster discussion (NWS)</h3>
+      {data?.discussion?<><p className="text-xs text-slate-400 mt-1">{data.discussion.office} · Issued {data.discussion.issued} · {age(data.discussion.issued,now)===null||age(data.discussion.issued,now)!>720?'STALE or timestamp unverified':'Within 12-hour review window'}</p><details className="mt-2"><summary className="cursor-pointer text-sm">Read meteorologist reasoning, model disagreement and forecast risks</summary><pre className="mt-2 whitespace-pre-wrap break-words max-h-96 overflow-auto text-xs text-slate-300">{data.discussion.text}</pre></details></>:<p className="text-sm text-slate-400">Official discussion unavailable.</p>}
+    </div>
     {mode==='Advanced'&&obs&&<p className="mt-3 text-xs text-slate-400">Original measurement: {obs.original_c} °C · QC {obs.quality} · forecast source NWS gridpoint guidance.</p>}
    </div>
    <div className={card}><h3 className="flex items-center gap-2 font-bold text-lg"><ShieldCheck className="text-cyan-300 w-5 h-5"/>Private minuteTemp workspace</h3><p className="mt-2 text-sm text-slate-300">Subscriber-only live observations, model comparisons, historical day-ahead accuracy and NOAA cross-checks remain in WeatherEdge. Select the same city inside WeatherEdge. No licensed data is copied into this dashboard.</p><div className="flex flex-wrap gap-3 mt-3"><a className={action} href='https://weatheredge.bridgebox.ai/' target="_blank" rel="noopener noreferrer">Open private WeatherEdge <ExternalLink className="inline w-4 h-4"/></a><a className={action} href='https://weatheredge.bridgebox.ai/#mt-audit' target="_blank" rel="noopener noreferrer">Accuracy audit</a></div></div>
@@ -101,6 +106,7 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
    {cursor&&<button disabled={busy} className={action+' mt-3'} onClick={()=>loadEvents(true)}>Load next event page</button>}</section>
    {selected&&<><p className="text-sm text-slate-400 break-all">Selected event: {selected}</p><Contracts rows={contracts} mode={mode}/>{contractCursor&&<button disabled={busy} className={action} onClick={()=>loadContracts(selected,true)}>Load next contract page</button>}</>}
   </>}
+  <DiscussionDesk />
   <Learning mode={mode}/>
  </section>
 }
