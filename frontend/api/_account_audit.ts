@@ -23,7 +23,7 @@ function reader():Read{
     const message=Buffer.from(ts+'GET/trade-api/v2'+path.split('?')[0]);
     const signature=key.asymmetricKeyType==='ed25519'?crypto.sign(null,message,key):crypto.sign('sha256',message,{key,padding:crypto.constants.RSA_PKCS1_PSS_PADDING,saltLength:crypto.constants.RSA_PSS_SALTLEN_DIGEST});
     const r=await fetch(BASE+path,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500),headers:{Accept:'application/json','KALSHI-ACCESS-KEY':keyId,'KALSHI-ACCESS-TIMESTAMP':ts,'KALSHI-ACCESS-SIGNATURE':signature.toString('base64')}});
-    if(!r.ok)throw Error('Account read unavailable (HTTP '+r.status+')');
+    if(!r.ok){const body=await r.json().catch(()=>null);throw Error(accountProviderCode(r.status,body?.error));}
     return r.json();
   }
 }
@@ -40,8 +40,27 @@ async function pages(read:Read,path:string,field:string){
   throw Error('Account snapshot truncated');
 }
 
+export function accountProviderCode(status:number,error:any):string{
+ const base='Account read unavailable (HTTP '+status+')';
+ if(status!==401)return base;
+ const headerCodes=['header_timestamp_expired','header_timestamp_is_invalid','signature_is_missing_from_headers','timestamp_is_missing_from_headers'];
+ if(headerCodes.includes(error?.code))return base+' '+error.code;
+ if(error?.code==='authentication_error'&&['INVALID_PARAMETER','NOT_FOUND','INCORRECT_API_KEY_SIGNATURE'].includes(error?.details))return base+' '+error.details;
+ return base;
+}
 export function accountFailure(error:unknown):string{
  const msg=error instanceof Error?error.message:'';
+ const reasons:Record<string,string>={
+  'header_timestamp_expired':'Kalshi request clock outside accepted time window.',
+  'header_timestamp_is_invalid':'Kalshi rejected request timestamp format.',
+  'signature_is_missing_from_headers':'Kalshi signature header missing.',
+  'timestamp_is_missing_from_headers':'Kalshi timestamp header missing.',
+  'INVALID_PARAMETER':'Kalshi rejected the API key ID format.',
+  'NOT_FOUND':'Kalshi key ID not found in production; check environment and revocation.',
+  'INCORRECT_API_KEY_SIGNATURE':'Kalshi signature mismatch; verify matching key ID and private key.'
+ };
+ const prefix='Account read unavailable (HTTP 401) ';
+ if(msg.startsWith(prefix)&&Object.prototype.hasOwnProperty.call(reasons,msg.slice(prefix.length)))return reasons[msg.slice(prefix.length)];
  const match=/^Account read unavailable \(HTTP (\d{3})\)$/.exec(msg);
  if(match){
   const status=Number(match[1]);
