@@ -39,6 +39,22 @@ async function pages(read:Read,path:string,field:string){
   }
   throw Error('Account snapshot truncated');
 }
+
+export function accountFailure(error:unknown):string{
+ const msg=error instanceof Error?error.message:'';
+ const match=/^Account read unavailable \(HTTP (\d{3})\)$/.exec(msg);
+ if(match){
+  const status=Number(match[1]);
+  if(status===401||status===403)return 'Kalshi account authorization rejected (HTTP '+status+'); check API key ID and matching private key.';
+  if(status===429)return 'Kalshi account read rate limited (HTTP 429).';
+  return 'Kalshi account read failed (HTTP '+status+').';
+ }
+ if(msg==='Account credentials unavailable')return 'Kalshi account credentials missing.';
+ if(msg==='Unsupported signing key'||/error:|DECODER|PEM routines/i.test(msg))return 'Kalshi signing key could not be loaded; check private key format.';
+ if(msg==='Account response schema incomplete'||msg==='Repeated pagination cursor'||msg==='Account snapshot truncated')return 'Kalshi account response incomplete; no exposure claim.';
+ return 'Kalshi account read unavailable; authorization or transport not verified.';
+}
+
 export async function inspectAccount(read:Read,now=Date.now()){
   const minTs=Math.floor((now-86400000)/1000);
   const [positionResult,fillResult]=await Promise.allSettled([
@@ -46,6 +62,8 @@ export async function inspectAccount(read:Read,now=Date.now()){
     pages(read,'/portfolio/fills?min_ts='+minTs+'&limit=100','fills')
   ]);
   const results=[{id:11,ok:false,summary:'Positions unavailable or incomplete; exposure cannot be verified.'},{id:14,ok:false,summary:'Recent fills unavailable or incomplete; behavioral history cannot be verified.'}];
+  if(positionResult.status==='rejected')results[0].summary=accountFailure(positionResult.reason);
+  if(fillResult.status==='rejected')results[1].summary=accountFailure(fillResult.reason);
   if(positionResult.status==='fulfilled'){
     const seen=new Set<string>(); let valid=true;
     for(const p of positionResult.value){
@@ -72,7 +90,7 @@ export async function accountAudit(){
   if(!pending)pending=(async()=>{
     let results:Awaited<ReturnType<typeof inspectAccount>>;
     try{results=await inspectAccount(reader())}
-    catch{results=[{id:11,ok:false,summary:'Read-only account connection unavailable.'},{id:14,ok:false,summary:'Read-only account connection unavailable.'}]}
+    catch(e){const summary=accountFailure(e);results=[{id:11,ok:false,summary},{id:14,ok:false,summary}]}
     return cached={at:Date.now(),results};
   })().finally(()=>{pending=null});
   return pending;

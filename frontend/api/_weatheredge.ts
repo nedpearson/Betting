@@ -34,3 +34,36 @@ export async function weatherBridge(req:any,res:any){
   return res.status(200).json(d);
  }catch{return res.status(502).json({error:'Private weather service unavailable'});}
 }
+
+export function observationHealth(d:any,now:number){
+ const o=d?.observation;
+ const time=typeof o?.time==='string'&&/(Z|[+-]\d\d:\d\d)$/.test(o.time)?Date.parse(o.time):NaN;
+ const age=Number.isFinite(time)&&time<=now?(now-time)/1000:null;
+ const valid=typeof o?.temperature_f==='number'&&Number.isFinite(o.temperature_f);
+ return {state:!valid||age===null?'DEGRADED':age>5400?'STALE':'CONNECTED',age_sec:age,last_source_ts:age===null?null:o.time,last_error:!valid?'Observation unavailable':age===null?'Source timestamp unavailable':null};
+}
+let healthCache:{at:number;row:any}|null=null;
+let healthPending:Promise<any>|null=null;
+export async function privateWeatherHealth(req:any){
+ const now=Date.now();
+ const base={name:'weather_minutetemp',description:'minuteTemp Central Park observation (private bridge)',transport:'protected_rest',stale_after_sec:5400,settlement_grade:false,licensing_note:'Subscriber-only REST observation probe. Browser WebSocket health is reported separately in the weather panel.',latency_ms_p50:null,reliability:null,messages_total:0,errors_total:0,last_update_utc:null,last_source_ts:null,age_sec:null,probe_latency_ms:null,last_error:null};
+ const token=req.headers?.['x-vercel-oidc-token'];
+ if(typeof token!=='string'||!token)return {...base,state:'NOT_CONFIGURED',last_error:'Production service identity unavailable'};
+ if(healthCache&&now-healthCache.at<60000){
+  const r=healthCache.row,age=r.last_source_ts?(now-Date.parse(r.last_source_ts))/1000:null;
+  return {...r,age_sec:age,state:r.state==='CONNECTED'&&age!==null&&age>5400?'STALE':r.state};
+ }
+ if(!healthPending)healthPending=(async()=>{
+  let row:any;
+  try{
+   const r=await fetch(BASE+'/api/minutetemp?city=nyc&action=snapshot',{headers:{Accept:'application/json','x-vercel-trusted-oidc-idp-token':token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+   if(!r.ok)throw Error('Private weather request failed');
+   const d=await r.json();
+   if(!validWeather(d,'snapshot','KNYC'))throw Error('Invalid snapshot');
+   const done=Date.now();
+   row={...base,...observationHealth(d,done),last_update_utc:new Date(done).toISOString(),probe_latency_ms:done-now,messages_total:1};
+  }catch{row={...base,state:'DISCONNECTED',last_error:'Private weather probe failed',errors_total:1,probe_latency_ms:Date.now()-now};}
+  healthCache={at:Date.now(),row};return row;
+ })().finally(()=>{healthPending=null});
+ return healthPending;
+}

@@ -1,3 +1,4 @@
+import { privateWeatherHealth } from './_weatheredge.js';
 import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
 
@@ -47,7 +48,7 @@ async function publicRegistry(){
 export default async function handler(req:any,res:any){
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
-  const worker = await researchTelemetry(); if(worker) return res.status(200).json({status:'research_telemetry',feeds:worker.feeds,worker_verified:true,utc_time:worker.last_cycle});
+  const [worker,weather]=await Promise.all([researchTelemetry(),privateWeatherHealth(req)]); if(worker) return res.status(200).json({status:'research_telemetry',feeds:[...worker.feeds.filter((f:any)=>f.name!=='weather_minutetemp'),weather],worker_verified:true,utc_time:worker.last_cycle});
   const backend=await tryProxyToBackend('/api/health');
   const rows=await publicRegistry();
   const merged=new Map(rows.map(f=>[f.name,{...f}]));
@@ -61,6 +62,7 @@ export default async function handler(req:any,res:any){
       merged.set(f.name,{...f,state,age_sec:age,settlement_grade:false});
     }
   }
+  merged.set('weather_minutetemp',weather);
   const feeds=[...merged.values()].map(f=>{
     const age=sourceAge(f.last_source_ts,Date.now());
     return {...f,age_sec:age,state:f.state==='CONNECTED'&&age===null?'DEGRADED':f.state==='CONNECTED'&&age!==null&&age>f.stale_after_sec?'STALE':f.state};
