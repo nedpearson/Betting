@@ -78,6 +78,15 @@ export async function terminal(req:any,res:any){
       const result=await cached('events:'+cursor,60000,async()=>({...normalizeEvents(await get(BASE+'/events?'+q)),retrieved:new Date().toISOString()}));
       return res.status(200).json(result);
     }
+    if(view==='contract'){
+      const ticker=req.query?.ticker;if(!ticket(ticker))return res.status(400).json({error:'Invalid contract ticker'});
+      const result=await cached('contract:'+ticker,10000,async()=>{
+        const d=await get(BASE+'/markets/'+encodeURIComponent(ticker));
+        const contract=normalizeContract(d?.market);
+        if(!contract||contract.ticker!==ticker)throw Error('Contract mismatch');
+        return {contract,retrieved:new Date().toISOString()};
+      });return res.status(200).json(result);
+    }
     if(view==='contracts'){
       const event=req.query?.event;if(!ticket(event))return res.status(400).json({error:'Invalid event'});
       const q=new URLSearchParams({event_ticker:event,status:'open',limit:'100'});if(cursor)q.set('cursor',cursor);

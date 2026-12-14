@@ -24,6 +24,24 @@ async function read(path:string){
  if(!r.ok)throw Error('Source unavailable');
  return r.json();
 }
+export function comparisonCandidates(d:any){
+ if(!Array.isArray(d?.events))throw Error('Invalid public search response');
+ const seen=new Set<string>();
+ return d.events.filter((e:any)=>{
+  if(typeof e?.slug!=='string'||! /^[a-z0-9-]{1,160}$/.test(e.slug)||!plain(e.title,300)||e.closed!==false||e.active!==true||seen.has(e.slug))return false;
+  seen.add(e.slug);return true;
+ }).slice(0,10).map((e:any)=>({slug:e.slug,title:plain(e.title,300),end_date:date(e.endDate)}));
+}
+export async function discussionSearch(req:any,res:any){
+ if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
+ const query=req.query?.q;
+ if(typeof query!=='string'||query.trim().length<3||query.length>300)return res.status(400).json({error:'Invalid search'});
+ try{
+  const q=new URLSearchParams({q:query.trim(),limit_per_type:'10',search_profiles:'false',search_tags:'false'});
+  const events=comparisonCandidates(await read('/public-search?'+q));
+  return res.status(200).json({events,notice:'Search results are not verified equivalent contracts.'});
+ }catch{return res.status(502).json({error:'Public search unavailable'})}
+}
 let cache=new Map<string,{time:number;data:any}>();
 export async function discussion(req:any,res:any){
  if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});

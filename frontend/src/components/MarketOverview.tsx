@@ -1,11 +1,13 @@
 import React,{useMemo,useState} from 'react';
 import type {Market} from '../types';
 import {QuotePercentages} from './ContractReview';
+import {MarketReviewPanel} from './MarketReviewPanel';
 import {quoteNumber} from '../quoteMath';
 
 const cents=(x:unknown)=>{const n=quoteNumber(x);return n===null?'Unavailable':(n*100).toFixed(1)+'¢'};
 export function MarketOverview({markets,refreshing,onRefresh,onWeather}:{markets:Market[];refreshing:boolean;onRefresh:()=>void;onWeather:()=>void}){
  const [query,setQuery]=useState(''),[category,setCategory]=useState('ALL'),[limit,setLimit]=useState(24);
+ const [selected,setSelected]=useState<Market|null>(null);
  const categories=useMemo(()=>['ALL',...Array.from(new Set(markets.map(m=>m.category||'General'))).sort()],[markets]);
  const rows=markets.filter(m=>(category==='ALL'||(m.category||'General')===category)&&(m.title+' '+m.ticker+' '+(m.yes_sub_title||'')).toLowerCase().includes(query.trim().toLowerCase()));
  return <section aria-label="Market overview" className="space-y-5">
@@ -17,6 +19,7 @@ export function MarketOverview({markets,refreshing,onRefresh,onWeather}:{markets
    <button type="button" onClick={onWeather} className="min-h-11 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 text-sm text-sky-200">Open integrated weather intelligence</button>
    <p className="text-xs text-zinc-400">{rows.length} matching / {markets.length} tracked contracts. This is not the entire exchange catalog. Use Discover for additional event pages.</p>
   </div>
+  {selected&&<MarketReviewPanel key={selected.ticker} market={selected} onClose={()=>setSelected(null)}/>}
   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
    {rows.slice(0,limit).map(m=><article key={m.ticker} className="rounded-3xl bg-[#0c1114] border border-zinc-800 p-5 space-y-3">
     <div className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-emerald-300">{m.category||'General'}</span><span className="text-zinc-400">{m.is_stale?'STALE SNAPSHOT':'Quote source time unverified'}</span></div>
@@ -24,6 +27,7 @@ export function MarketOverview({markets,refreshing,onRefresh,onWeather}:{markets
     <QuotePercentages market={{ticker:m.ticker,yes_bid:m.yes_bid??undefined,yes_ask:m.yes_ask??undefined}}/>
     <div className="grid grid-cols-2 gap-2 text-sm"><div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3"><span className="block text-xs text-emerald-300">YES bid</span><strong>{cents(m.yes_bid)}</strong></div><div className="rounded-xl bg-zinc-900 border border-zinc-700 p-3"><span className="block text-xs text-zinc-300">YES ask</span><strong>{cents(m.yes_ask)}</strong></div></div>
     <p className="text-xs text-zinc-400 break-all">{m.ticker} · {m.status||'Unknown status'} · closes {m.close_time||'Unknown'}</p>
+    <button type="button" className="w-full min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-200 font-bold" onClick={()=>setSelected(m)}>Review contract &amp; evidence</button>
    </article>)}
   </div>
   {!rows.length&&<p role="status" className="rounded-xl border border-zinc-800 p-4 text-zinc-400">{refreshing?'Loading market snapshot…':markets.length?'No markets match this filter.':'Market snapshot unavailable. Refresh to retry.'}</p>}

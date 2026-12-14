@@ -24,3 +24,7 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# Local browser artifacts
+/test-results/
+/playwright-report/

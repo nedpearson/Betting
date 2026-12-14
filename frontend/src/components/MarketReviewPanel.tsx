@@ -1,0 +1,48 @@
+﻿import React,{useEffect,useRef,useState} from 'react';
+import type {Market} from '../types';
+import {ContractReview,QuotePercentages} from './ContractReview';
+import {MinuteTempPanel} from './MinuteTempPanel';
+import {DiscussionDesk} from './DiscussionDesk';
+import {weatherCityForTicker} from '../researchContext';
+import {isWeatherTicker} from '../weatheredge';
+
+export function MarketReviewPanel({market,onClose}:{market:Market;onClose:()=>void}){
+ const root=useRef<HTMLElement>(null);
+ const [detail,setDetail]=useState<any>(null),[nws,setNws]=useState<any>(null),[failed,setFailed]=useState(false),[nwsFailed,setNwsFailed]=useState(false);
+ const city=weatherCityForTicker(market.ticker);
+ const weather=isWeatherTicker(market.ticker)||/weather|climate/i.test(market.category||'');
+ useEffect(()=>{
+  const c=new AbortController();
+  root.current?.scrollIntoView({behavior:'smooth',block:'start'});
+  const get=async(params:Record<string,string>)=>{
+   const r=await fetch('/api/markets?'+new URLSearchParams(params),{cache:'no-store',signal:c.signal});
+   if(!r.ok)throw Error('Unavailable');return r.json();
+  };
+  void get({view:'contract',ticker:market.ticker}).then(d=>{
+   if(d?.contract?.ticker!==market.ticker)throw Error('Ticker mismatch');
+   if(!c.signal.aborted)setDetail(d);
+  }).catch(()=>{if(!c.signal.aborted)setFailed(true)});
+  if(city)void get({view:'station',city}).then(d=>{
+   if(d?.city?.key!==city)throw Error('Station mismatch');
+   if(!c.signal.aborted)setNws(d);
+  }).catch(()=>{if(!c.signal.aborted)setNwsFailed(true)});
+  return()=>c.abort();
+ },[market.ticker,city]);
+ const observation=nws?.observation;
+ return <section ref={root} aria-label="Contract research desk" className="scroll-mt-24 rounded-3xl border border-cyan-500/30 bg-[#0c1114] p-4 sm:p-6 space-y-4">
+  <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold text-cyan-300 uppercase">Selected contract · research and quote review</p><h2 className="text-xl font-black text-white mt-1 break-words">{market.title}</h2><p className="text-xs text-zinc-400">{market.ticker}</p></div><button type="button" onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2 text-sm">Close review</button></div>
+  {failed?<p role="alert" className="text-amber-200">Contract details unavailable. No prices or rules substituted.</p>:!detail?<p role="status" className="text-zinc-400">Checking exchange contract details…</p>:<>
+   <QuotePercentages market={detail.contract}/>
+   <p className="text-xs text-zinc-400">Snapshot retrieved {detail.retrieved}. Quote issuance time is unverified.</p>
+   <ContractReview market={detail.contract}/>
+   <details><summary className="font-bold cursor-pointer">Exact exchange settlement rules</summary><p className="mt-2 text-sm whitespace-pre-wrap text-slate-300">{detail.contract.rules_primary||'Primary rule unavailable'}</p><p className="mt-2 text-sm whitespace-pre-wrap text-slate-300">{detail.contract.rules_secondary||''}</p></details>
+  </>}
+  {weather&&<div className="space-y-3"><h3 className="text-lg font-bold text-cyan-200">WeatherEdge · primary weather evidence</h3><p className="text-sm text-slate-400">Private minuteTemp comes first. Public NWS evidence is a separate corroborating source. These observations are not a certified contract-specific forecast or settlement mapping.</p>
+   {city?<><MinuteTempPanel key={city} city={city}/><div className="rounded-xl border border-slate-800 p-4"><h4 className="font-bold">Independent NWS corroboration</h4>
+    {nwsFailed?<p className="text-amber-200 text-sm">NWS evidence unavailable.</p>:!nws?<p role="status" className="text-slate-400 text-sm">Checking public forecast evidence…</p>:<><p className="text-sm text-slate-300">{nws.city.station} · {typeof observation?.temperature_f==='number'?observation.temperature_f.toFixed(1)+' °F':'Observation unavailable'} · {observation?.time||'Timestamp unavailable'}</p><p className="text-xs text-slate-400">Forecast update: {nws.forecast_updated||'Unavailable'}</p>{nws.discussion?<details><summary className="cursor-pointer text-sm font-bold mt-2">Official forecast discussion · {nws.discussion.issued}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs mt-2">{nws.discussion.text}</pre></details>:<p className="text-sm text-slate-400">Official forecast discussion unavailable.</p>}</>}
+   </div></>:<p className="text-amber-200 text-sm">This contract has no supported minuteTemp city mapping. No unrelated station substituted.</p>}
+  </div>}
+  <DiscussionDesk key={market.ticker} contextTitle={market.title}/>
+ </section>
+}
+

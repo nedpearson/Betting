@@ -1,10 +1,17 @@
 import React,{useState} from 'react';
 const btn='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200';
 const input='w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm';
-export function DiscussionDesk(){
+export function DiscussionDesk({contextTitle=''}:{contextTitle?:string}={}){
  const [slug,setSlug]=useState(''),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [manual,setManual]=useState(''),[notes,setNotes]=useState<string[]>([]);
- async function load(){setReview(null);setBatch(0);setBusy(true);setData(null);setError('');try{const r=await fetch('/api/markets?view=discussion&slug='+encodeURIComponent(slug.trim()),{cache:'no-store'});if(!r.ok)throw Error('Discussion unavailable');const d=await r.json();if(!Array.isArray(d.comments)||!d.event)throw Error('Invalid discussion');setData(d)}catch{setError('Could not retrieve public comments. Verify the exact event slug.')}finally{setBusy(false)}}
+ const [query,setQuery]=useState(contextTitle.slice(0,300)),[matches,setMatches]=useState<any[]>([]),[searching,setSearching]=useState(false),[searched,setSearched]=useState(false),[searchError,setSearchError]=useState('');
+ async function findMatches(){
+  setSearching(true);setSearched(false);setSearchError('');setMatches([]);
+  try{const r=await fetch('/api/markets?'+new URLSearchParams({view:'discussion_search',q:query.trim()}),{cache:'no-store'});if(!r.ok)throw Error('Search unavailable');const d=await r.json();if(!Array.isArray(d.events))throw Error('Invalid results');setMatches(d.events);setSearched(true)}
+  catch{setSearchError('Public comparison search unavailable. Try the exact event slug or paste source excerpts.')}
+  finally{setSearching(false)}
+ }
+ async function load(selectedSlug=slug){setReview(null);setBatch(0);setBusy(true);setData(null);setError('');try{const r=await fetch('/api/markets?view=discussion&slug='+encodeURIComponent(selectedSlug.trim()),{cache:'no-store'});if(!r.ok)throw Error('Discussion unavailable');const d=await r.json();if(!Array.isArray(d.comments)||!d.event)throw Error('Invalid discussion');setData(d)}catch{setError('Could not retrieve public comments. Verify the exact event slug.')}finally{setBusy(false)}}
  function importNotes(){setReview(null);setBatch(0);const seen=new Set<string>();setNotes(manual.split(/\n\s*\n/).map(x=>x.trim()).filter(x=>{const k=x.toLowerCase().replace(/\s+/g,' ');if(!k||seen.has(k))return false;seen.add(k);return true}).slice(0,40))}
  const [review,setReview]=useState<any>(null),[reviewBusy,setReviewBusy]=useState(false),[reviewError,setReviewError]=useState(''),[batch,setBatch]=useState(0);
  const excerpts=(data?.comments||[]).map((c:any)=>c.body).concat(notes).filter((s:any)=>typeof s==='string'&&s.trim()).map((s:string)=>s.slice(0,1800));
@@ -23,8 +30,14 @@ export function DiscussionDesk(){
  <h3 className="text-lg font-bold text-white">Discussion evidence &amp; source quality</h3>
  <p className="text-sm text-slate-300">Research leads for any category. Comments do not change model probabilities unless claims are independently corroborated and their incremental forecasting value is validated. Likes, popularity and self-reported expertise are not proof.</p>
  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-200">Comment probability weight: 0 until validated. No AI credibility or trading score is inferred from an anonymous account.</div>
+ {contextTitle&&<p className="text-xs text-cyan-200">Research context: {contextTitle}</p>}
+ <label className="block text-sm">Find public comparison events<input className={input+' mt-1'} maxLength={300} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search event title or topic"/></label>
+ <button type="button" className={btn} disabled={searching||query.trim().length<3} onClick={findMatches}>{searching?'Searching...':'Search public discussions'}</button>
+ {searchError&&<p role="alert" className="text-amber-200">{searchError}</p>}
+ {searched&&<p className="text-xs text-slate-400">{matches.length} open comparison candidates. Confirm the event, dates and settlement definitions yourself; matches are not established.</p>}
+ {matches.map(m=><button type="button" className="block text-left w-full rounded-lg bg-slate-900 p-3 text-sm" disabled={busy} key={m.slug} onClick={()=>{setSlug(m.slug);void load(m.slug)}}>{m.title}<span className="block text-xs text-slate-400">{m.end_date||'End date unavailable'} - Load comments</span></button>)}
  <label className="block text-sm">Public comparison-event slug<input className={input+' mt-1'} value={slug} onChange={e=>setSlug(e.target.value)} placeholder="Exact Polymarket event slug"/></label>
- <button className={btn} disabled={busy||!slug.trim()} onClick={load}>{busy?'Loading comments…':'Load public discussion'}</button>
+ <button className={btn} disabled={busy||!slug.trim()} onClick={()=>load()}>{busy?'Loading comments…':'Load public discussion'}</button>
  {error&&<p role="alert" className="text-amber-200">{error}</p>}
  {data&&<div className="space-y-2"><h4 className="font-bold">{data.event.title}</h4><p className="text-xs text-slate-400">Compare event definitions manually; not assumed equivalent. Retrieved {data.retrieved}. {data.comments.length} distinct comments; {data.excluded} excluded. {data.possibly_truncated?'First page only.':''}</p><details><summary className="cursor-pointer text-sm">Comparison event description</summary><p className="whitespace-pre-wrap text-sm text-slate-300">{data.event.description||'Unavailable'}</p></details>
  <div className="max-h-96 overflow-auto space-y-2">{data.comments.map((c:any)=><article key={c.id} className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-cyan-300">{c.classification.replaceAll('_',' ')} · {c.created}</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.body}</p><p className="mt-2 text-xs text-slate-400">{c.flags.join(' · ')||'No evidence of corroboration.'}</p></article>)}</div>{!data.comments.length&&<p>No eligible comments returned.</p>}</div>}

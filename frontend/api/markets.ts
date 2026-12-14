@@ -1,6 +1,6 @@
 import { weatherBridge } from './_weatheredge.js';
 import { review } from './_evidence_review.js';
-import { discussion } from './_discussion.js';
+import { discussion, discussionSearch } from './_discussion.js';
 import { terminal } from './_terminal.js';
 import { tryProxyToBackend } from './_backend.js';
 
@@ -174,6 +174,7 @@ export default async function handler(req: any, res: any) {
 
   if(req.query?.view==="weatheredge")return weatherBridge(req,res);
   if(req.query?.view==="evidence_review")return review(req,res);
+  if(req.query?.view==="discussion_search")return discussionSearch(req,res);
   if(req.query?.view==="discussion")return discussion(req,res);
   if(req.query?.view)return terminal(req,res);
   const category = req.query?.category;

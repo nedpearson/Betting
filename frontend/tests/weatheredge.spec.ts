@@ -16,6 +16,9 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
       const key=url.searchParams.get('city');
       return route.fulfill({json:{city:{key,station:key==='chi'?'KMDW':'KNYC'},observation:{time:now,temperature_f:50,original_c:10,quality:'V'},forecast:[{time:now,temperature_f:52}],forecast_updated:now,retrieved:now,errors:[],contracts:[{ticker:'FIXTURE',title:'Fixture temperature contract',yes_bid:'0.21',yes_ask:null,no_ask:'0.79',rules_primary:'Fixture settlement rule',status:'active'}]}});
     }
+    if(url.pathname==='/api/markets'&&view==='contract')return route.fulfill({json:{contract:{ticker:url.searchParams.get('ticker'),title:'Fixture overview market',status:'active',yes_bid:'0.40',yes_ask:'0.44',no_ask:'0.60',rules_primary:'Fixture detail rule'},retrieved:now}});
+    if(url.pathname==='/api/markets'&&view==='discussion_search')return route.fulfill({json:{events:[{slug:'fixture-public',title:'Fixture public comparison',end_date:'2026-12-15T12:00:00Z'}]}});
+    if(url.pathname==='/api/markets'&&view==='discussion')return route.fulfill({json:{event:{title:'Fixture public comparison',description:'Fixture only'},comments:[],excluded:0,retrieved:now}});
     if(url.pathname==='/api/markets'&&view==='catalog'){
       const more=url.searchParams.get('cursor')==='page2';
       return route.fulfill({json:{events:[{event_ticker:more?'KXSECOND-TEST':'KXFIRST-TEST',series_ticker:'KXFIRST',title:more?'Second fixture':'First fixture',category:more?'Science and Technology':'Climate and Weather'}],cursor:more?'':'page2',retrieved:now}});
@@ -33,6 +36,13 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
   const overview=page.getByRole('region',{name:'Market overview'});
   await expect(overview.getByText('Fixture overview market',{exact:true})).toBeVisible();
   await expect(overview.getByText('42.0%',{exact:true})).toBeVisible();
+  await overview.getByRole('button',{name:'Review contract & evidence'}).click();
+  const desk=overview.getByRole('region',{name:'Contract research desk'});
+  await expect(desk.getByRole('region',{name:'Contract review'})).toBeVisible();
+  await desk.getByRole('button',{name:'Search public discussions'}).click();
+  await desk.getByRole('button',{name:/Fixture public comparison/}).click();
+  await expect(desk.getByText('No eligible comments returned.')).toBeVisible();
+  await desk.getByRole('button',{name:'Close review'}).click();
   await overview.getByRole('button',{name:'Open integrated weather intelligence'}).click();
   const home=page.getByRole('region',{name:'BridgeBox Weather Terminal'});
   await expect(home).toBeVisible();

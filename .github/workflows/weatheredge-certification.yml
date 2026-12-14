@@ -42,7 +42,7 @@ jobs:
       - run: python -m unittest -v test_worker test_additional_feeds
         working-directory: research-worker
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     defaults:
       run:
