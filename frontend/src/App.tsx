@@ -146,7 +146,7 @@ export const App: React.FC = () => {
 
   // Truthful data freshness and connectivity monitoring
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const [lastDataReceivedAt, setLastDataReceivedAt] = useState<number>(Date.now());
+  const [lastDataReceivedAt, setLastDataReceivedAt] = useState<number>(0);
   const [lastDataAgeSec, setLastDataAgeSec] = useState<number>(0);
 
   const showToast = (text: string, type: 'success' | 'warn' | 'info' = 'info') => {
@@ -194,6 +194,7 @@ export const App: React.FC = () => {
 
   const dataFreshness: FreshnessState = !isOnline
     ? 'OFFLINE'
+    : !lastDataReceivedAt ? 'UNVERIFIED'
     : lastDataAgeSec < 15
     ? 'LIVE'
     : lastDataAgeSec < 60
@@ -233,20 +234,23 @@ export const App: React.FC = () => {
       if (bt.status === 'fulfilled') setBestTrade(bt.value);
       if (opps.status === 'fulfilled') setOpportunities(opps.value);
       if (mkts.status === 'fulfilled') setMarkets(mkts.value);
-      if (agts.status === 'fulfilled') setAgents(agts.value);
+      setAgents(agts.status === 'fulfilled' ? agts.value : []);
       if (port.status === 'fulfilled' && port.value) {
         const cashVal = parseFloat(port.value.available_cash || '0');
         if (cashVal > 0 || !portfolio) {
           setPortfolio(port.value);
         }
       }
-      if (hlt.status === 'fulfilled') setFeeds(hlt.value);
-      if (cal.status === 'fulfilled') setCalibration(cal.value);
+      setFeeds(hlt.status === 'fulfilled' ? hlt.value : []);
+      setCalibration(cal.status === 'fulfilled' ? cal.value : null);
       if (ks.status === 'fulfilled' && ks.value) {
         setIsHalted(Boolean(ks.value.is_halted || ks.value.status === 'HALTED'));
       }
 
-      setLastDataReceivedAt(Date.now());
+      if (hlt.status === 'fulfilled') {
+        const sourceTimes = hlt.value.filter(f => f.name === 'kalshi_rest' && f.state === 'CONNECTED' && f.last_source_ts).map(f => Date.parse(f.last_source_ts!)).filter(t => Number.isFinite(t) && t <= Date.now());
+        setLastDataReceivedAt(sourceTimes.length ? Math.max(...sourceTimes) : 0);
+      } else { setLastDataReceivedAt(0); }
     } catch (err) {
       console.error('Error refreshing data', err);
     } finally {
@@ -829,7 +833,7 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'calibration' && (
-          <CalibrationView data={calibration} />
+          <CalibrationView report={calibration} />
         )}
       </main>
     </div>
