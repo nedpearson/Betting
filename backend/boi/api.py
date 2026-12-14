@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import secrets
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -26,6 +28,7 @@ from .events import EventBus
 from .kalshi.auth import KalshiSigner
 from .money import D
 
+logger = logging.getLogger(__name__)
 security_bearer = HTTPBearer(auto_error=False)
 
 
@@ -52,9 +55,9 @@ def create_app(
     )
 
     def verify_admin(creds: HTTPAuthorizationCredentials = Security(security_bearer)) -> bool:
-        if not cfg.admin_token:
-            return True
-        if not creds or creds.credentials != cfg.admin_token.get_secret_value():
+        if not cfg.admin_token or not cfg.admin_token.get_secret_value().strip():
+            raise HTTPException(status_code=503, detail="Admin authorization is not configured")
+        if not creds or not secrets.compare_digest(creds.credentials.encode(), cfg.admin_token.get_secret_value().encode()):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin token")
         return True
 
@@ -237,7 +240,13 @@ def create_app(
         request: Request,
         _auth: bool = Depends(verify_admin),
     ):
+        if cfg.execution_mode.value == "live":
+            raise HTTPException(status_code=403, detail="Live execution is disabled in the research release")
+        if agent_system.risk_manager.is_halted:
+            raise HTTPException(status_code=403, detail="Central risk halt is active")
         body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid order parameters")
         ticker = body.get("ticker")
         if is_uncertified_weather({"ticker": ticker}):
             raise HTTPException(status_code=403, detail="Weather research is not independently certified")
@@ -334,7 +343,7 @@ def create_app(
         }
 
     @app.post("/api/settings/kalshi")
-    async def configure_kalshi(request: Request):
+    async def configure_kalshi(request: Request, _auth: bool = Depends(verify_admin)):
         """Verify and dynamically bind Kalshi API credentials."""
         body = await request.json()
         key_id = (body.get("key_id") or "").strip()
