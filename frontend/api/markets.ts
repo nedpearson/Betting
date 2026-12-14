@@ -157,7 +157,9 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
   if (formatted.length >= 100 || !marketsCache) {
     marketsCache = { ts: now, markets: formatted };
   }
-  return formatted.length >= 100 ? formatted : (marketsCache?.markets || formatted);
+  // Never return a prior cached snapshot as freshly verified after a partial or failed refresh.
+  if (formatted.length >= 100 || !marketsCache) return formatted;
+  return marketsCache.markets.map(m => ({...m, is_stale: true}));
 }
 
 export default async function handler(req: any, res: any) {
