@@ -56,7 +56,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: node --test test-weatheredge-boundary.mjs test-account-audit.mjs test-terminal.mjs test-pwa-update.mjs test-discussion.mjs test-evidence-review.mjs test-weatheredge-proxy.mjs test-agent-checks.mjs
+      - run: node --test test-weatheredge-boundary.mjs test-account-audit.mjs test-terminal.mjs test-pwa-update.mjs test-discussion.mjs test-evidence-review.mjs test-weatheredge-proxy.mjs test-agent-checks.mjs test-quote-math.mjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Isolated browser certification

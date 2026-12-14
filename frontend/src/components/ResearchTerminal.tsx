@@ -1,3 +1,4 @@
+import { ContractReview, QuotePercentages } from './ContractReview';
 import { MinuteTempPanel } from './MinuteTempPanel';
 import { DiscussionDesk } from './DiscussionDesk';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
@@ -23,10 +24,11 @@ function Contracts({rows,mode}:{rows:Contract[];mode:Mode}){
   <p className="mt-1 text-sm text-slate-400">Exchange snapshots, not independently estimated probabilities. Quote time and execution availability are unverified.</p>
   <input className={field+' mt-3'} aria-label="Filter contracts" placeholder="Filter by title or ticker" value={search} onChange={e=>setSearch(e.target.value)}/>
   <p className="my-2 text-xs text-slate-400">{filtered.length} of {rows.length} returned contracts</p>
-  {filtered.map(m=><details className="border-t border-slate-800 py-3" key={m.ticker}><summary className="cursor-pointer break-words font-medium text-white">{m.title} <span className="text-xs text-slate-400">{m.yes_sub_title}</span></summary>
+  {filtered.map(m=><details className="border-t border-slate-800 py-3" key={m.ticker}><summary className="cursor-pointer break-words font-medium text-white">{m.title} <span className="text-xs text-slate-400">{m.yes_sub_title}</span><QuotePercentages market={m} /></summary>
     <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">{[['YES bid',m.yes_bid],['YES ask',m.yes_ask],['NO bid',m.no_bid],['NO ask',m.no_ask]].map(([k,v])=><div className="rounded-lg bg-slate-900 p-2" key={k}><p className="text-xs text-slate-400">{k}</p>{price(v)}</div>)}</div>
     <p className="mt-2 text-xs text-slate-400 break-all">{m.ticker} · {m.status||'Status unknown'} · closes {m.close_time||'Unknown'}</p>
     {mode!=='Beginner'&&<p className="mt-2 text-sm text-slate-300">Quoted spread {price(m.spread)} · volume {m.volume??'Unavailable'} · open interest {m.open_interest??'Unavailable'} · YES displayed bid/ask size {m.yes_bid_size??'Unavailable'} / {m.yes_ask_size??'Unavailable'}</p>}
+    <ContractReview market={m} />
     <h4 className="mt-3 text-sm font-bold">Exchange settlement rule</h4><p className="whitespace-pre-wrap break-words text-sm text-slate-300">{m.rules_primary||'Rule unavailable.'}</p>
     {m.rules_secondary&&<p className="mt-2 whitespace-pre-wrap text-sm text-slate-300">{m.rules_secondary}</p>}
     {mode==='Advanced'&&<p className="mt-2 text-xs text-slate-400">Market metadata updated {m.metadata_updated||'Unavailable'}; this is not a quote timestamp.</p>}
@@ -97,8 +99,8 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
     </div>
     {mode==='Advanced'&&obs&&<p className="mt-3 text-xs text-slate-400">Original measurement: {obs.original_c} °C · QC {obs.quality} · forecast source NWS gridpoint guidance.</p>}
    </div>
-   <MinuteTempPanel key={city} city={city} />
-   <Contracts rows={data?.contracts||[]} mode={mode}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
+   <Contracts rows={data?.contracts||[]} mode={mode}/>
+   <MinuteTempPanel key={city} city={city} />{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
   </>:<>
    <section className={card}><button className={action} disabled={busy} onClick={()=>loadEvents(false)}>{loaded?'Refresh event catalog':'Load exchange event catalog'}</button><p className="mt-2 text-xs text-slate-400">Categories come from loaded exchange event metadata, not a fixed list. Coverage is page-limited and excludes unqueried event types. {catalogStamp?'Last page retrieved '+catalogStamp:''}</p>
    <div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-xs">Category<select className={field+' mt-1'} aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-xs">Search loaded events<input className={field+' mt-1'} value={query} onChange={e=>setQuery(e.target.value)}/></label></div>

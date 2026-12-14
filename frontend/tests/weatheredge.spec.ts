@@ -14,7 +14,7 @@ test('weather-first homepage, source evidence, depth modes and paginated discove
     }
     if(url.pathname==='/api/markets'&&view==='station'){
       const key=url.searchParams.get('city');
-      return route.fulfill({json:{city:{key,station:key==='chi'?'KMDW':'KNYC'},observation:{time:now,temperature_f:50,original_c:10,quality:'V'},forecast:[{time:now,temperature_f:52}],forecast_updated:now,retrieved:now,errors:[],contracts:[{ticker:'FIXTURE',title:'Fixture temperature contract',yes_bid:'0.21',yes_ask:null,rules_primary:'Fixture settlement rule',status:'active'}]}});
+      return route.fulfill({json:{city:{key,station:key==='chi'?'KMDW':'KNYC'},observation:{time:now,temperature_f:50,original_c:10,quality:'V'},forecast:[{time:now,temperature_f:52}],forecast_updated:now,retrieved:now,errors:[],contracts:[{ticker:'FIXTURE',title:'Fixture temperature contract',yes_bid:'0.21',yes_ask:null,no_ask:'0.79',rules_primary:'Fixture settlement rule',status:'active'}]}});
     }
     if(url.pathname==='/api/markets'&&view==='catalog'){
       const more=url.searchParams.get('cursor')==='page2';
@@ -45,6 +45,12 @@ test('weather-first homepage, source evidence, depth modes and paginated discove
   await home.getByText('Fixture temperature contract',{exact:false}).click();
   await expect(home.getByText('Fixture settlement rule')).toBeVisible();
   await expect(home.getByText('YES ask',{exact:true}).locator('..')).toContainText('Unavailable');
+  const review=home.getByRole('region',{name:'Contract review'});
+  await expect(review.getByRole('button',{name:/Review YES/})).toBeDisabled();
+  await review.getByRole('button',{name:/Review NO/}).click();
+  await review.getByLabel('Example contract quantity').fill('2');
+  await expect(review.locator('[aria-label="Illustrative payout calculation"]')).toContainText('1.58');
+  await expect(review.getByText(/Live order submission is disabled/)).toBeVisible();
   await expect(home.locator('iframe')).toHaveCount(0);
   if(isMobile)await page.locator('nav').getByRole('button',{name:'Discover',exact:true}).click();
   else await page.getByRole('button',{name:/^Discover/}).click();
