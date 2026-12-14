@@ -1,124 +1,67 @@
 import { tryProxyToBackend } from './_backend.js';
 
-interface PingResult {
-  ok: boolean;
-  latency: number;
-  error: string | null;
+type Probe = {name:string; description:string; ttl:number; url?:string; extract?:(data:any)=>{valid:boolean; ts?:string}; note:string; transport?:string};
+const registry: Probe[] = [
+  {name:'kalshi_rest',description:'Kalshi exchange status (connectivity only)',ttl:60,url:'https://api.elections.kalshi.com/trade-api/v2/exchange/status',extract:d=>({valid:typeof d?.exchange_active==='boolean'}),note:'Exchange status is not a quote timestamp.'},
+  {name:'crypto_coinbase',description:'Coinbase BTC spot ticker',ttl:30,url:'https://api.exchange.coinbase.com/products/BTC-USD/ticker',extract:d=>({valid:typeof d?.price==='string'&&Number.isFinite(Number(d.price))&&Number(d.price)>0,ts:d?.time}),note:'Public spot reference; not independently verified for settlement.'},
+  {name:'weather_noaa',description:'NWS Central Park station observation',ttl:5400,url:'https://api.weather.gov/stations/KNYC/observations/latest',extract:d=>({valid:typeof d?.properties?.temperature?.value==='number'&&d.properties.temperature.unitCode==='wmoUnit:degC',ts:d?.properties?.timestamp}),note:'Observation only; contract settlement source must be checked.'},
+  {name:'weather_openmeteo',description:'Open-Meteo forecast API',ttl:1800,url:'https://api.open-meteo.com/v1/forecast?latitude=40.78&longitude=-73.97&hourly=temperature_2m&forecast_days=1',extract:d=>({valid:Array.isArray(d?.hourly?.time)&&d.hourly.time.length>0&&Array.isArray(d?.hourly?.temperature_2m)}),note:'Forecast valid times do not establish model issuance freshness.'},
+  {name:'weather_minutetemp',description:'minuteTemp (private WeatherEdge workspace)',ttl:90,note:'Separate protected service; not probed by Betting OS. No licensed data copied.'},
+  {name:'kalshi_ws',description:'Kalshi streaming book worker',ttl:15,note:'Requires persistent worker telemetry.',transport:'ws'},
+  {name:'economic_fred',description:'FRED economic indicators',ttl:86400,note:'Requires verified configured data source and publication schedule.'},
+  {name:'sports_live',description:'Sports event feed',ttl:60,note:'No independently verified active ingestion.'},
+  {name:'news_verified',description:'Verified news feed',ttl:300,note:'No independently verified active ingestion.'}
+];
+export function sourceAge(ts:unknown, now:number):number|null {
+  if(typeof ts!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(ts))return null;
+  const age=(now-Date.parse(ts))/1000;
+  return Number.isFinite(age)&&age>=0?age:null;
 }
-
-async function pingUrl(url: string, headers: Record<string, string> = {}): Promise<PingResult> {
-  const start = Date.now();
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
-    const resp = await fetch(url, { headers, signal: controller.signal });
-    clearTimeout(timeout);
-    return {
-      ok: resp.ok,
-      latency: Date.now() - start,
-      error: resp.ok ? null : `HTTP ${resp.status}`,
-    };
-  } catch (err: any) {
-    return {
-      ok: false,
-      latency: Date.now() - start,
-      error: err.message || 'Request failed',
-    };
-  }
+export function classify(ok:boolean, age:number|null, ttl:number):string {
+  return !ok?'DISCONNECTED':age===null?'DEGRADED':age>ttl?'STALE':'CONNECTED';
 }
-
-export default async function handler(req: any, res: any) {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
-  res.setHeader('Surrogate-Control', 'no-store');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-
-  // 1. Try authoritative Python backend
-  const backendRes = await tryProxyToBackend('/api/health');
-  if (backendRes.proxied && backendRes.data) {
-    return res.status(200).json(backendRes.data);
+async function check(p:Probe){
+  const row={name:p.name,description:p.description,transport:p.transport??'rest_probe',stale_after_sec:p.ttl,licensing_note:p.note,settlement_grade:false,
+    state:'NOT_CONFIGURED',age_sec:null as number|null,last_update_utc:null as string|null,last_source_ts:null as string|null,latency_ms_p50:null,
+    probe_latency_ms:null as number|null,reliability:null,messages_total:0,errors_total:0,last_error:null as string|null};
+  if(!p.url||!p.extract)return row;
+  const start=Date.now();
+  try{
+    const res=await fetch(p.url,{headers:{'User-Agent':'BettingIntelligenceOS research telemetry','Accept':'application/json'},signal:AbortSignal.timeout(4500),redirect:'error',cache:'no-store'});
+    if(!res.ok)throw Error('HTTP '+res.status);
+    const evidence=p.extract(await res.json());
+    if(!evidence.valid)throw Error('Invalid provider payload');
+    const now=Date.now(), age=sourceAge(evidence.ts,now);
+    return {...row,state:classify(true,age,p.ttl),age_sec:age,last_update_utc:new Date(now).toISOString(),last_source_ts:age===null?null:evidence.ts??null,
+      probe_latency_ms:now-start,messages_total:1,last_error:age===null?'Source timestamp unavailable; freshness not verified':null};
+  }catch(e){return {...row,state:'DISCONNECTED',probe_latency_ms:Date.now()-start,errors_total:1,last_error:e instanceof Error&&/^HTTP \d+$/.test(e.message)?e.message:'Provider probe failed'}}
+}
+let cached:{at:number;feeds:Awaited<ReturnType<typeof check>>[]}|null=null;
+let pending:Promise<Awaited<ReturnType<typeof check>>[]>|null=null;
+async function publicRegistry(){
+  if(cached&&Date.now()-cached.at<15000)return cached.feeds;
+  if(!pending)pending=Promise.all(registry.map(check)).then(feeds=>{cached={at:Date.now(),feeds};return feeds}).finally(()=>{pending=null});
+  return pending;
+}
+export default async function handler(req:any,res:any){
+  res.setHeader('Cache-Control','private, no-store');
+  if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
+  const backend=await tryProxyToBackend('/api/health');
+  const rows=await publicRegistry();
+  const merged=new Map(rows.map(f=>[f.name,{...f}]));
+  if(backend.proxied&&Array.isArray(backend.data?.feeds)){
+    for(const f of backend.data.feeds){
+      if(typeof f?.name!=='string')continue;
+      const age=sourceAge(f.last_source_ts,Date.now());
+      // A worker heartbeat or a completed HTTP request is not a source timestamp.
+      const state=f.state==='NOT_CONFIGURED'||f.state==='DISCONNECTED'?f.state:
+        f.state==='STALE'||(age!==null&&age>Number(f.stale_after_sec))?'STALE':age===null||f.state==='DEGRADED'?'DEGRADED':'CONNECTED';
+      merged.set(f.name,{...f,state,age_sec:age,settlement_grade:false});
+    }
   }
-
-  // 2. Measure genuine live latencies to external providers
-  const [kalshiPing, coinbasePing, weatherPing, noaaPing] = await Promise.all([
-    pingUrl('https://api.elections.kalshi.com/trade-api/v2/exchange/status'),
-    pingUrl('https://api.exchange.coinbase.com/products/BTC-USD/ticker'),
-    pingUrl('https://api.open-meteo.com/v1/forecast?latitude=34.05&longitude=-118.24&current_weather=true'),
-    pingUrl('https://api.weather.gov/', { 'User-Agent': 'BettingIntelligenceOS/1.0' }),
-  ]);
-
-  const nowIso = new Date().toISOString();
-
-  const feeds = [
-    {
-      name: 'kalshi_rest',
-      description: 'Kalshi Production REST API',
-      state: kalshiPing.ok ? 'CONNECTED' : 'DISCONNECTED',
-      transport: 'rest',
-      age_sec: 0.1,
-      stale_after_sec: 60.0,
-      last_update_utc: nowIso,
-      latency_ms_p50: kalshiPing.latency,
-      reliability: kalshiPing.ok ? 1.0 : 0.0,
-      messages_total: 1,
-      errors_total: kalshiPing.ok ? 0 : 1,
-      last_error: kalshiPing.error,
-      licensing_note: 'CFTC-regulated exchange official API',
-      settlement_grade: true,
-    },
-    {
-      name: 'crypto_coinbase',
-      description: 'Coinbase Exchange Spot Market Data',
-      state: coinbasePing.ok ? 'CONNECTED' : 'DISCONNECTED',
-      transport: 'rest_poll',
-      age_sec: 0.1,
-      stale_after_sec: 30.0,
-      last_update_utc: nowIso,
-      latency_ms_p50: coinbasePing.latency,
-      reliability: coinbasePing.ok ? 1.0 : 0.0,
-      messages_total: 1,
-      errors_total: coinbasePing.ok ? 0 : 1,
-      last_error: coinbasePing.error,
-      licensing_note: 'Coinbase Public Market Data API (proxy for CF Benchmarks)',
-      settlement_grade: false,
-    },
-    {
-      name: 'weather_openmeteo',
-      description: 'Open-Meteo Ensemble Weather API',
-      state: weatherPing.ok ? 'CONNECTED' : 'DISCONNECTED',
-      transport: 'rest_poll',
-      age_sec: 0.1,
-      stale_after_sec: 1800.0,
-      last_update_utc: nowIso,
-      latency_ms_p50: weatherPing.latency,
-      reliability: weatherPing.ok ? 1.0 : 0.0,
-      messages_total: 1,
-      errors_total: weatherPing.ok ? 0 : 1,
-      last_error: weatherPing.error,
-      licensing_note: 'Open-Meteo open weather models',
-      settlement_grade: false,
-    },
-    {
-      name: 'weather_noaa',
-      description: 'NOAA / National Weather Service API',
-      state: noaaPing.ok ? 'CONNECTED' : 'DISCONNECTED',
-      transport: 'rest_poll',
-      age_sec: 0.1,
-      stale_after_sec: 1800.0,
-      last_update_utc: nowIso,
-      latency_ms_p50: noaaPing.latency,
-      reliability: noaaPing.ok ? 1.0 : 0.0,
-      messages_total: 1,
-      errors_total: noaaPing.ok ? 0 : 1,
-      last_error: noaaPing.error,
-      licensing_note: 'US National Weather Service public domain',
-      settlement_grade: true,
-    },
-  ];
-
-  return res.status(200).json({
-    status: kalshiPing.ok ? 'online' : 'degraded',
-    utc_time: nowIso,
-    feeds,
+  const feeds=[...merged.values()].map(f=>{
+    const age=sourceAge(f.last_source_ts,Date.now());
+    return {...f,age_sec:age,state:f.state==='CONNECTED'&&age===null?'DEGRADED':f.state==='CONNECTED'&&age!==null&&age>f.stale_after_sec?'STALE':f.state};
   });
+  return res.status(200).json({status:'research_telemetry',utc_time:new Date().toISOString(),feeds,worker_verified:backend.proxied&&Array.isArray(backend.data?.feeds)});
 }
