@@ -1,0 +1,62 @@
+name: WeatherEdge integration certification
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [integration/weatheredge-research]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      BOI_MODE: intelligence
+      BOI_LIVE_TRADING_ARMED: "false"
+      BOI_LIVE_EXECUTION_CONFIRMED: ""
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e . pytest pytest-asyncio
+      - run: python -m compileall -q boi
+      - run: python -m pytest tests --ignore=tests/test_live_kalshi.py -m "not live"
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: node --test test-weatheredge-boundary.mjs
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Isolated browser certification
+        env:
+          TEST_BASE_URL: http://127.0.0.1:4179
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4179 --strictPort > /tmp/boi-preview.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS "$TEST_BASE_URL/" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "$TEST_BASE_URL/" > /dev/null
+          npx playwright test tests/weatheredge.spec.ts --retries=0
