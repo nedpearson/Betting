@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, math, os, secrets, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import quote
@@ -12,9 +12,9 @@ UTC=timezone.utc
 BASE="https://external-api.kalshi.com/trade-api/v2"
 ROSTER=[
 ("MarketDiscovery","Public contract inventory"),("LiveMarketMonitor","Exchange transport and source timestamps"),
-("SportsIntelligence","Independent sports feed"),("CryptoIntelligence","Coinbase reference-feed monitoring"),
-("EconomicIntelligence","Independent economics feed"),("WeatherIntelligence","NWS station observations"),
-("NewsVerification","Independent news feed"),("QuantitativeForecasting","Independent forecast validation"),
+("SportsIntelligence","NHL scoreboard monitoring (research only)"),("CryptoIntelligence","Coinbase reference-feed monitoring"),
+("EconomicIntelligence","BLS CPI release monitoring"),("WeatherIntelligence","NWS station observations"),
+("NewsVerification","Official NWS alert provenance"),("QuantitativeForecasting","Independent forecast validation"),
 ("MarketMicrostructure","Public quote schema audit"),("ExpectedValueAnalyst","Research-only; uncertified models"),
 ("PortfolioRiskManager","Account risk service not connected"),("TradeExecutionAdvisor","Live execution disabled"),
 ("ModelValidation","Calibration evidence availability"),("BehavioralRisk","Account risk service not connected"),
@@ -76,6 +76,45 @@ def nws(d):
     p=d["properties"]; v=p["temperature"]
     if v.get("unitCode")!="wmoUnit:degC" or not isinstance(v.get("value"),(int,float)) or not math.isfinite(v["value"]):raise ValueError("temperature")
     return p.get("timestamp"),"Station observation schema valid"
+def sports(d):
+    # NHL scoreboard is a date-scoped public snapshot, not a timestamped live event stream.
+    games=d.get("games")
+    if not isinstance(d.get("currentDate"),str) or not isinstance(games,list):raise ValueError("scoreboard")
+    datetime.fromisoformat(d["currentDate"])
+    if any(not isinstance(g,dict) or not isinstance(g.get("id"),int) or not isinstance(g.get("gameState"),str) for g in games):raise ValueError("game schema")
+    return None,f"NHL scoreboard date {d['currentDate']}: {len(games)} games. Source update timestamp unavailable."
+def economy(d):
+    if d.get("status")!="REQUEST_SUCCEEDED":raise ValueError("BLS request")
+    series=d["Results"]["series"]
+    if len(series)!=1 or series[0]["seriesID"]!="CUUR0000SA0":raise ValueError("BLS series")
+    rows=[]
+    for item in series[0]["data"]:
+        period=item.get("period","")
+        if len(period)==3 and period.startswith("M") and period[1:].isdigit() and 1<=int(period[1:])<=12:
+            if item.get("value") in ("-", None):continue
+            value=float(item["value"])
+            if not math.isfinite(value):raise ValueError("invalid CPI")
+            rows.append((int(item["year"]),int(period[1:])))
+    if not rows:raise ValueError("no CPI observations")
+    year,month=max(rows)
+    return None,f"BLS CPI-U latest observation period: {year:04d}-{month:02d}. Publication timestamp not supplied."
+def official_alerts(d):
+    rows=d.get("features")
+    if not isinstance(rows,list):raise ValueError("alert schema")
+    stamps=[]
+    for item in rows:
+        props=item["properties"]
+        if not isinstance(props.get("id"),str) or not isinstance(props.get("senderName"),str):raise ValueError("alert provenance")
+        t=timestamp(props.get("sent"))
+        if t is None or t>time.time():raise ValueError("alert timestamp")
+        stamps.append(t)
+    # An old active warning or an empty alert list is not an ingestion failure.
+    return None,f"NWS Louisiana active-alert collection: {len(rows)} records; latest issued {iso(max(stamps)) if stamps else 'none'}. No collection update timestamp."
+SLOW_PROBES=[
+    (300,"sports_nhl","NHL scoreboard",300,"https://api-web.nhle.com/v1/score/",sports),
+    (21600,"economic_bls","BLS CPI-U",2678400,"https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0",economy),
+    (120,"news_nws_alerts","NWS Louisiana official alerts",300,"https://api.weather.gov/alerts/active?area=LA",official_alerts)
+]
 PROBES=[
 ("kalshi_rest","Kalshi exchange status",60,BASE+"/exchange/status",exchange),
 ("kalshi_market_snapshot","Kalshi public market snapshot",60,BASE+"/markets?series_ticker=KXHIGHNY&status=open&limit=50",markets),
@@ -84,9 +123,7 @@ PROBES=[
 UNCONFIGURED=[
 ("weather_minutetemp","minuteTemp private WeatherEdge workspace","Separate protected service; no licensed data forwarded.",90),
 ("kalshi_ws","Kalshi streaming","No authenticated streaming feed connected.",15),
-("economic_fred","FRED","No independent economics feed configured.",86400),
-("sports_live","Sports","No independent sports provider configured.",60),
-("news_verified","News","No verified news ingestion configured.",300),
+("economic_fred","FRED","FRED API not configured; BLS CPI monitored separately.",86400),
 ("weather_openmeteo","Open-Meteo","Model issue-time provenance not connected to this worker.",1800)]
 class Registry:
     def __init__(self):
@@ -106,6 +143,11 @@ class Registry:
             for i,key in [(0,"kalshi_market_snapshot"),(1,"kalshi_rest"),(3,"crypto_coinbase"),(8,"kalshi_market_snapshot")]:
                 r=by.get(key)
                 if r:self.record(i,"ACTIVE" if r["ok"] else "DEGRADED",r["summary"] or r["last_error"],not r["ok"])
+            # Slow sources record work only when a new probe completes, never on cached cycles.
+            slow_roles={"sports_nhl":2,"economic_bls":4,"news_nws_alerts":6}
+            for r in results:
+                if r["name"] in slow_roles:
+                    self.record(slow_roles[r["name"]],"ACTIVE" if r["ok"] else "DEGRADED",r["summary"] or r["last_error"],not r["ok"])
             weather=[r for k,r in by.items() if k.startswith("nws_")]
             fresh=sum(classify(r["ok"],r["last_source_ts"],r["stale_after_sec"],time.time())=="CONNECTED" for r in weather)
             self.record(5,"ACTIVE" if fresh else "DEGRADED",f"{fresh}/{len(weather)} station observations within source-age thresholds")
@@ -133,7 +175,9 @@ class Registry:
                     "last_active_utc":None,"decisions_count":None,"errors_count":None,"recent_logs":[]}
                 if a:
                     row.update({**a,"recent_logs":list(a["recent_logs"])})
-                    if cycle_stale:row["status"]="STALE"
+                    deadlines={2:360,4:21720,6:180}
+                    last=age_of(row["last_active_utc"],now)
+                    if cycle_stale or last is None or last>deadlines.get(i,120):row["status"]="STALE"
                 elif i in (7,9,11,15):row["status"]="RESEARCH_GATE"
                 agents.append(row)
             return {"agents":agents,"feeds":feeds,"last_cycle":iso(self.last_cycle) if self.last_cycle else None,
@@ -141,9 +185,19 @@ class Registry:
                 "calibration":{"status":"EVIDENCE_UNAVAILABLE","resolved_count":None,"note":"Independent forecast certification not established. Historical observations alone are insufficient."}}
 REG=Registry()
 def loop():
+    last_slow={}
     while True:
         try:
-            with ThreadPoolExecutor(max_workers=4) as pool: results=list(pool.map(lambda p:probe(*p),PROBES))
+            now=time.monotonic()
+            batch=list(PROBES); due=[]
+            for cadence,name,desc,ttl,url,parse in SLOW_PROBES:
+                if name not in last_slow or now-last_slow[name]>=cadence:
+                    if name=="sports_nhl":
+                        # Dated endpoint avoids redirect; use a UTC date, clearly reported by provider.
+                        url+=datetime.now(UTC).date().isoformat()
+                    batch.append((name,desc,ttl,url,parse));due.append(name)
+            with ThreadPoolExecutor(max_workers=4) as pool: results=list(pool.map(lambda p:probe(*p),batch))
+            for name in due:last_slow[name]=time.monotonic()
             REG.update(results)
         except Exception:
             pass
