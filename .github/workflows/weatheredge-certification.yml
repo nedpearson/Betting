@@ -25,9 +25,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e . pytest pytest-asyncio
-      - run: python -m compileall -q boi
-      - run: python -m pytest tests --ignore=tests/test_live_kalshi.py -m "not live"
+      - run: python -m pip install uv==0.10.6
+      - run: uv sync --locked --python 3.12
+      - run: uv run --locked python -m compileall -q boi
+      - run: uv run --locked python -m pytest tests --ignore=tests/test_live_kalshi.py -m "not live" -W error::starlette.exceptions.StarletteDeprecationWarning
   research_worker:
     runs-on: ubuntu-latest
     timeout-minutes: 5
