@@ -1,4 +1,42 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+// Fixture-based UI checks exercise research-only behavior without contacting
+// financial APIs or depending on live market availability.
+test.use({ serviceWorkers: 'block' });
+
+async function fixture(page: Page, detailUnavailable = false) {
+  const writes: string[] = [];
+  const market = { ticker: 'FIXTURE-RESEARCH', title: 'Fixture research contract',
+    category: 'General', status: 'active', yes_bid: '0.40', yes_ask: '0.44', is_stale: true };
+  await page.route('**/api/**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() !== 'GET') {
+      writes.push(req.method() + ' ' + url.pathname);
+      return route.fulfill({ status: 403, json: { error: 'Test blocks writes' } });
+    }
+    if (url.pathname === '/api/stream')
+      return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
+    if (url.pathname === '/api/markets' && url.searchParams.get('view') === 'contract') {
+      if (detailUnavailable) return route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
+      return route.fulfill({ json: { contract: { ...market, rules_primary: 'Fixture settlement rule' },
+        retrieved: new Date().toISOString() } });
+    }
+    const data: Record<string, unknown> = {
+      '/api/markets': { markets: [market] },
+      '/api/opportunities': { opportunities: [] },
+      '/api/best_trade': { available: false, status: 'NO QUALIFIED TRADE AVAILABLE' },
+      '/api/agents': { agents: [] },
+      '/api/portfolio': null,
+      '/api/health': { feeds: [] },
+      '/api/calibration': null,
+      '/api/kill_switch': { is_halted: true },
+      '/api/settings/kalshi': { connected: false }
+    };
+    return route.fulfill({ json: data[url.pathname] ?? {} });
+  });
+  return writes;
+}
 
 test.describe('Mobile-First & PWA Verification Suite', () => {
   test('PWA manifest exists and is valid', async ({ request, baseURL }) => {
@@ -16,11 +54,16 @@ test.describe('Mobile-First & PWA Verification Suite', () => {
     const res = await request.get(`${baseURL}/sw.js`);
     expect(res.status()).toBe(200);
     const body = await res.text();
-    expect(body).toContain('CACHE_NAME');
+    expect(res.headers()['content-type']).toMatch(/javascript|ecmascript/i);
+    expect(body).toContain('no-store');
+    expect(body).toContain('clients.claim');
+    expect(body).toContain('caches.delete');
+    expect(body).not.toContain('caches.put');
     expect(body).toContain('skipWaiting');
   });
 
   test('Truthful data freshness badge and branding render correctly', async ({ page }) => {
+    await fixture(page);
     await page.goto('/');
     await expect(page).toHaveTitle(/Betting Intelligence OS/);
 
@@ -28,80 +71,69 @@ test.describe('Mobile-First & PWA Verification Suite', () => {
     const header = page.locator('header');
     await expect(header).toBeVisible();
 
-    // Check that freshness text is rendered (LIVE, DELAYED, STALE, or SYNCING)
-    const freshnessText = page.locator('header').getByText(/(LIVE|DELAYED|STALE|SYNCING|OFFLINE)/);
-    await expect(freshnessText.first()).toBeVisible();
+    // Missing source time must remain explicitly unverified.
+    await expect(header.getByText('UNVERIFIED', { exact: true })).toBeVisible();
   });
 
-  test('Mobile navigation displays 5 primary tabs and More sheet', async ({ page, isMobile }) => {
+  test('Navigation opens current sections and mobile More menu', async ({ page, isMobile }) => {
+    const writes = await fixture(page);
     await page.goto('/');
-
+    const overview = page.getByRole('region', { name: 'Market overview' });
+    await expect(overview).toBeVisible();
     if (isMobile) {
-      const nav = page.locator('nav.sm\\:hidden');
-      await expect(nav).toBeVisible();
-
-      // Verify all 5 mobile navigation items
-      await expect(nav.getByText('Home')).toBeVisible();
-      await expect(nav.getByText('Markets')).toBeVisible();
-      await expect(nav.getByText('Watchlist')).toBeVisible();
-      await expect(nav.getByText('Portfolio')).toBeVisible();
-      await expect(nav.getByText('More')).toBeVisible();
-
-      // Test Watchlist navigation
-      await nav.getByText('Watchlist').click();
-      await expect(page.getByText('Personal Market Watchlist')).toBeVisible();
-
-      // Test More drawer navigation
-      await nav.getByText('More').click();
-      await expect(page.getByText('All Analytical Features')).toBeVisible();
-      await expect(page.getByText('AI Agents Command Center')).toBeVisible();
-      await expect(page.getByText('Model Accuracy & Brier Score')).toBeVisible();
-      await expect(page.getByText('Data Feeds & Connectivity')).toBeVisible();
-
-      // Close More drawer
-      await page.locator('button:has-text("Dismiss"), button:has-text("✕"), button:has(.lucide-x)').first().click();
+      const nav = page.getByRole('navigation');
+      await expect(nav.getByRole('button')).toHaveCount(5);
+      for (const name of [/^Markets$/, /^Discover$/, /Watchlist$/, /Portfolio$/, /^More$/])
+        await expect(nav.getByRole('button', { name })).toBeVisible();
+      await nav.getByRole('button', { name: /Watchlist$/ }).click();
+      await expect(page.getByRole('heading', { name: 'Personal Market Watchlist' })).toBeVisible();
+      await nav.getByRole('button', { name: 'More', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'All Analytical Features' })).toBeVisible();
+      for (const label of ['AI Agents Command Center', 'Model Accuracy & Brier Score', 'Data Feeds & Connectivity'])
+        await expect(page.getByRole('button', { name: new RegExp(label) })).toBeVisible();
+      await page.getByRole('button', { name: /Data Feeds & Connectivity/ }).click();
+      await expect(page.getByRole('heading', { name: 'All Analytical Features' })).toHaveCount(0);
+      await nav.getByRole('button', { name: 'Discover', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'BridgeBox Discover' })).toBeVisible();
+      await nav.getByRole('button', { name: 'Markets', exact: true }).click();
+    } else {
+      await page.getByRole('button', { name: /^Discover/ }).click();
+      await expect(page.getByRole('region', { name: 'BridgeBox Discover' })).toBeVisible();
+      await page.getByRole('button', { name: 'Markets', exact: true }).click();
     }
+    await expect(overview).toBeVisible();
+    expect(writes).toEqual([]);
   });
 
-  test('Best Trade card displays 3 primary actions and analysis toggle', async ({ page }) => {
+  test('Research card opens fixture contract evidence without trade recommendations', async ({ page }) => {
+    const writes = await fixture(page);
     await page.goto('/');
-
-    // Best Trade card should be visible on Decision Desk
-    const bestTradeCard = page.locator('.border-emerald-500\\/60').first();
-    await expect(bestTradeCard).toBeVisible();
-
-    // 3 Primary Actions
-    const analysisBtn = bestTradeCard.getByRole('button', { name: /Complete Analysis|Hide Analysis/i });
-    await expect(analysisBtn).toBeVisible();
-
-    const previewBtn = bestTradeCard.getByRole('button', { name: /Preview/i });
-    await expect(previewBtn).toBeVisible();
-
-    const kalshiLink = bestTradeCard.getByRole('link', { name: /View on Kalshi/i });
-    await expect(kalshiLink).toBeVisible();
-    await expect(kalshiLink).toHaveAttribute('href', /kalshi\.com\/markets/);
-
-    // Expand Complete Analysis
-    await analysisBtn.click();
-    await expect(bestTradeCard.getByText(/Quantitative Thesis & Edge Breakdown/i)).toBeVisible();
+    const overview = page.getByRole('region', { name: 'Market overview' });
+    await expect(overview.getByText(/No independently certified forecast/)).toBeVisible();
+    const card = overview.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Fixture research contract' }) });
+    await expect(card.getByText('STALE SNAPSHOT', { exact: true })).toBeVisible();
+    await expect(card.getByText('Exchange midpoint, not AI forecast')).toBeVisible();
+    await card.getByRole('button', { name: 'Review contract & evidence' }).click();
+    const desk = overview.getByRole('region', { name: 'Contract research desk' });
+    await expect(desk.getByRole('region', { name: 'Contract review' })).toBeVisible();
+    await expect(desk.getByText(/Live order submission is disabled/)).toBeVisible();
+    await desk.getByText('Exact exchange settlement rules', { exact: true }).click();
+    await expect(desk.getByText('Fixture settlement rule', { exact: true })).toBeVisible();
+    await desk.getByRole('button', { name: 'Close review' }).click();
+    await expect(desk).toHaveCount(0);
+    expect(writes).toEqual([]);
   });
 
-  test('Trade drawer opens with dollar sizing and financial economics', async ({ page }) => {
+  test('Unavailable contract evidence fails closed without preview or order controls', async ({ page }) => {
+    const writes = await fixture(page, true);
     await page.goto('/');
-
-    // Click Preview on best trade card
-    const previewBtn = page.getByRole('button', { name: /Preview/i }).first();
-    await previewBtn.click();
-
-    // Trade drawer should appear as bottom sheet
-    const drawer = page.locator('form');
-    await expect(drawer).toBeVisible();
-    await expect(page.getByText('CHOOSE OUTCOME')).toBeVisible();
-    await expect(page.getByText('Actual Amount to Bet ($)')).toBeVisible();
-    await expect(page.getByText('Financial Economics')).toBeVisible();
-    await expect(page.getByText('Total Capital Committed')).toBeVisible();
-
-    // Close drawer
-    await page.locator('button:has(.lucide-x)').first().click();
+    const overview = page.getByRole('region', { name: 'Market overview' });
+    await expect(overview.getByText(/Live purchases are unavailable/)).toBeVisible();
+    await overview.getByRole('button', { name: 'Review contract & evidence' }).click();
+    const desk = overview.getByRole('region', { name: 'Contract research desk' });
+    await expect(desk.getByRole('alert')).toContainText('Contract details unavailable. No prices or rules substituted.');
+    await expect(desk.getByRole('region', { name: 'Contract review' })).toHaveCount(0);
+    await expect(desk.getByRole('button', { name: /Preview|Place order|Buy now/i })).toHaveCount(0);
+    expect(writes).toEqual([]);
   });
 });
