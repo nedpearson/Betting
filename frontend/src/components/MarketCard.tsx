@@ -12,6 +12,12 @@ interface Props {
   onReview: () => void;
 }
 
+function fetchedLabel(fetchedAt?: string | null): string {
+  const t = typeof fetchedAt === 'string' ? Date.parse(fetchedAt) : NaN;
+  if (!Number.isFinite(t)) return 'Quote time unverified · check latest price';
+  return `Price fetched ${new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · confirm on Kalshi`;
+}
+
 export function MarketCard({ market, opportunity, saved, saving, onToggle, onReview }: Props) {
   const model = eligibleModelReview(market, opportunity);
   const status = marketStatus(market);
@@ -37,7 +43,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
       <span className="flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" /><span>Closes {closeLabel(market.close_time)}</span></span>
       <span>{status}</span>
     </div>
-    <p className={`mb-4 text-xs ${market.is_stale ? 'text-amber-300' : 'text-zinc-500'}`}>{market.is_stale ? 'Stale snapshot · check latest price' : 'Quote time unverified · check latest price'}</p>
+    <p className={`mb-4 text-xs ${market.is_stale ? 'text-amber-300' : 'text-zinc-500'}`}>{market.is_stale ? 'Stale snapshot · check latest price' : fetchedLabel(market.fetched_at)}</p>
     <div className="mt-auto grid grid-cols-2 gap-2 border-t border-zinc-800 pt-4">
       <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-emerald-400 px-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-300">Review bet</button>
       {destination ? <a href={destination} target="_blank" rel="noopener noreferrer" title="Opens the Kalshi series. Confirm the date and exact contract there." className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-zinc-700 px-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">Open in Kalshi<ArrowUpRight className="h-4 w-4 shrink-0" /></a>

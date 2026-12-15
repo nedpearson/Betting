@@ -70,10 +70,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         }
       }
 
-      if (portRes.ok) {
-        const pData = await portRes.json();
-        setPortfolioData(pData);
-      }
+      // Keep failure details too, so the modal can explain why cash is unavailable.
+      const pData = await portRes.json().catch(() => null);
+      if (pData) setPortfolioData(pData);
     } catch (e) {
       // Backend status call failed
     } finally {
@@ -275,7 +274,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {cashDisplay}
                   </div>
                   <span className="text-[10px] text-zinc-500 font-mono mt-1 block">
-                    {cashDisplay === 'Unavailable' ? 'Exchange balance could not be verified' : 'Exchange-reported account balance'}
+                    {cashDisplay === 'Unavailable' ? (typeof portfolioData?.error === 'string' ? portfolioData.error : 'Exchange balance could not be verified') : 'Exchange-reported account balance'}
                   </span>
                 </div>
                 <button

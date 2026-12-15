@@ -97,6 +97,7 @@ const TARGET_CHUNKS = [
 
 async function fetchLiveKalshiMarkets(): Promise<any[]> {
   const now = Date.now();
+  const fetchedAt = new Date(now).toISOString();
   if (marketsCache && now - marketsCache.ts < 45000 && marketsCache.markets.length > 200) {
     return marketsCache.markets;
   }
@@ -162,6 +163,9 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
       event_ticker: typeof m.event_ticker === 'string' ? m.event_ticker : null,
       spread,
       is_stale: false,
+      // When this server pulled the quote from Kalshi. Kalshi's REST market list
+      // does not report when each quote was issued, so this is a fetch time.
+      fetched_at: fetchedAt,
     };
   });
 

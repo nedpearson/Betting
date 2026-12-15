@@ -21,14 +21,15 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ portfolio, onRefresh, isRefreshing, onOpenAccount, dataFreshness = 'UNVERIFIED', lastDataAgeSec = 0 }) => {
-  const balance = portfolioMoney(portfolio?.available_cash);
+  const portfolioStatus = (portfolio as { status?: unknown } | null | undefined)?.status;
+  const balance = portfolioStatus === 'unauthenticated' ? 'Not connected' : portfolioMoney(portfolio?.available_cash);
   useEffect(() => {
     try {
       const saved = localStorage.getItem('boi_ui_scale');
       if (saved && ['normal', 'large', 'xlarge', 'jumbo'].includes(saved)) document.documentElement.setAttribute('data-ui-scale', saved);
     } catch { /* The default scale works when browser storage is unavailable. */ }
   }, []);
-  const status = dataFreshness === 'UNVERIFIED' ? 'Quote time unverified' : dataFreshness === 'LIVE' ? `Source updated ${lastDataAgeSec}s ago` : dataFreshness === 'OFFLINE' ? 'Offline' : `${dataFreshness === 'STALE' ? 'Stale' : 'Delayed'} data · ${lastDataAgeSec}s`;
+  const status = dataFreshness === 'UNVERIFIED' ? 'Quote time unverified' : dataFreshness === 'LIVE' ? `Prices fetched ${lastDataAgeSec}s ago` : dataFreshness === 'OFFLINE' ? 'Offline' : `Prices fetched ${lastDataAgeSec < 120 ? lastDataAgeSec + 's' : Math.floor(lastDataAgeSec / 60) + 'm'} ago${dataFreshness === 'STALE' ? ' · stale' : ''}`;
   const dot = dataFreshness === 'LIVE' ? 'bg-emerald-400' : dataFreshness === 'UNVERIFIED' ? 'bg-zinc-500' : dataFreshness === 'OFFLINE' ? 'bg-rose-400' : 'bg-amber-400';
 
   return <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-[#0b1114]/95 px-4 backdrop-blur-xl sm:px-6">
