@@ -13,6 +13,13 @@ function envHalted(): boolean {
   return String(process.env.BOI_TRADING_HALTED || '').toLowerCase() === 'true';
 }
 
+// The backend's POST responses carry only `status`; derive the boolean so the UI
+// never reads a confirmed halt as "not halted".
+function normalizeBackend(data: any) {
+  const halted = typeof data?.is_halted === 'boolean' ? data.is_halted : data?.status === 'HALTED';
+  return { ...data, is_halted: halted, execution_available: true };
+}
+
 function standaloneStatus() {
   const halted = envHalted();
   return {
@@ -35,7 +42,7 @@ export default async function handler(req: any, res: any) {
 
   if (req.method === 'GET') {
     const proxied = await tryProxyToBackend('/api/kill_switch');
-    if (proxied.proxied && proxied.data) return res.status(200).json({ ...proxied.data, execution_available: true });
+    if (proxied.proxied && proxied.data) return res.status(200).json(normalizeBackend(proxied.data));
     if (proxied.configured) {
       // Backend configured but unreachable: fail safe and report halted.
       return res.status(200).json({ status: 'HALTED', is_halted: true, execution_available: false,
@@ -52,7 +59,7 @@ export default async function handler(req: any, res: any) {
       method: 'POST',
       headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
     });
-    if (proxied.proxied && proxied.data) return res.status(200).json({ ...proxied.data, execution_available: true });
+    if (proxied.proxied && proxied.data) return res.status(200).json(normalizeBackend(proxied.data));
     if (proxied.configured) {
       const why = proxied.status === 401 || proxied.status === 403 ? ' BOI_ADMIN_TOKEN is missing or does not match the risk service.'
         : proxied.status === 503 ? ' The risk service has no admin token configured.' : '';
