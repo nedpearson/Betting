@@ -1,6 +1,6 @@
 import {
   authConfigured, authProvider, clearSessionCookies, errorMessage,
-  requestOriginAllowed, requireAuth, setSessionCookies,
+  requestOriginAllowed, requireAuth, revokeSession, setSessionCookies,
 } from './_auth.js';
 
 const PUBLIC_URL = process.env.BOI_PUBLIC_URL || 'https://betting.bridgebox.ai';
@@ -34,6 +34,7 @@ export default async function handler(req: any, res: any) {
   const body = bodyOf(req);
   const action = String(body.action || '');
   if (action === 'logout') {
+    await revokeSession(req);
     clearSessionCookies(res);
     return res.status(200).json({ success: true });
   }
