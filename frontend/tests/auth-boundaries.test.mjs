@@ -48,10 +48,13 @@ test('browser app is gated before mounting any private data components', () => {
   assert.match(read('src/components/Header.tsx'), /Sign out/);
 });
 
-test('local watchlists never use a single shared browser-wide key', () => {
+test('watchlists are server-persisted and require an authenticated owner row', () => {
   const source = read('src/hooks/useWatchlist.ts');
-  assert.match(source, /boi_user_watchlist:/);
+  const backend = read('api/watchlist.ts');
+  assert.match(source, /\/api\/watchlist/);
   assert.match(source, /user\?\.id/);
+  assert.match(backend, /user_id: user\.id/);
+  assert.match(backend, /await requireAuth\(req, res\)/);
   assert.doesNotMatch(source, /KXHIGHDEN-26OCT23/);
 });
 
