@@ -19,7 +19,6 @@ const authenticatedEndpoints = [
   'api/markets.ts',
   'api/opportunities.ts',
   'api/stream.ts',
-  'api/watchlist.ts',
 ];
 
 test('all private exchange endpoints require verified owner role', () => {
@@ -50,11 +49,12 @@ test('browser app is gated before mounting any private data components', () => {
 
 test('watchlists are server-persisted and require an authenticated owner row', () => {
   const source = read('src/hooks/useWatchlist.ts');
-  const backend = read('api/watchlist.ts');
-  assert.match(source, /\/api\/watchlist/);
+  const backend = read('api/_watchlist.ts');
+  assert.match(source, /\/api\/auth\?resource=watchlist/);
   assert.match(source, /user\?\.id/);
   assert.match(backend, /user_id: user\.id/);
   assert.match(backend, /await requireAuth\(req, res\)/);
+  assert.match(read('api/auth.ts'), /handleWatchlist\(req, res\)/);
   assert.doesNotMatch(source, /KXHIGHDEN-26OCT23/);
 });
 
