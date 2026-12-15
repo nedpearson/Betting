@@ -8,7 +8,7 @@
 - Only the user whose immutable Supabase Auth **user ID** matches `BOI_OWNER_USER_ID` can access the existing Kalshi portfolio, API-key settings, emergency trading controls, or order-submission endpoints.
 - Visitor accounts NEVER receive or use the site's owner Kalshi credentials.
 - Owner trading additionally requires `BOI_MODE=live` and the explicit confirmation flag. These flags should remain disabled while opening registrations.
-- Personal watchlists are currently isolated in local browser storage by authenticated user ID. Cross-device syncing and per-user Kalshi account connections are **not implemented**; do not market them as active.
+- Personal watchlists use a dedicated Supabase `public.user_watchlists` table, enforced by `auth.uid()` Row Level Security, and sync across devices for each authenticated user. Per-user Kalshi account connections are **not implemented**; do not market them as active.
 
 ## Configure a dedicated Supabase Auth project
 
@@ -38,7 +38,7 @@ Public sharing URLs:
 
 - Unauthenticated browser: login page only, API returns 401.
 - New verified account: read-only research; owner account and money controls are inaccessible.
-- User B cannot see or mutate User A's local watchlist on a shared browser profile.
+- User B cannot see or mutate User A's server-backed watchlist; API authorization and database RLS must both prevent cross-user access.
 - Owner account: private portfolio visible after matching `BOI_OWNER_USER_ID`.
 - Unverified signup: cannot access any protected API.
 - Password reset: validated provider email link, password update succeeds.
