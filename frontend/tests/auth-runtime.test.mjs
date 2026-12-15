@@ -201,3 +201,13 @@ test('watchlist writes derive user ID from verified session, not client body', a
   assert.equal(res.statusCode, 200);
   assert.deepEqual(body, { user_id: 'uuid-viewer-001', ticker: 'KXTEST-ABC' });
 });
+
+test('public signup rejects missing adult declaration before calling the provider', async () => {
+  globalThis.fetch = async () => { throw new Error('Provider should not be contacted'); };
+  const res = response();
+  await authRoute.default(request('POST', '', {
+    action: 'signup', email: 'valid@example.com', password: 'long-enough-password',
+  }), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error, /at least 18/i);
+});
