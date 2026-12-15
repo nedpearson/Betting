@@ -109,7 +109,8 @@ async function memberFixture(page: Page, initiallyLinked = true) {
 }
 
 async function openPortfolio(page: Page, isMobile: boolean) {
-  if (isMobile) await page.getByRole('navigation').getByRole('button', { name: /^Portfolio/ }).click();
+  // The position-count badge precedes the label in the mobile accessible name.
+  if (isMobile) await page.getByRole('navigation').getByRole('button', { name: /\bPortfolio\b/ }).click();
   else await page.getByRole('button', { name: /^My Portfolio/ }).click();
   await expect(page.getByRole('heading', { name: 'My Kalshi Portfolio', exact: true })).toBeVisible();
 }
