@@ -43,6 +43,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [screen, setScreen] = useState<Screen>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [isAdult, setIsAdult] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -125,7 +126,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         setMessage(result.message || 'Password updated.');
         await readSession();
       } else {
-        const result = await postAction({ action: screen, email, password });
+        const result = await postAction({ action: screen, email, password, is_adult: screen === 'signup' && isAdult });
         setPassword('');
         if (result.authenticated) {
           await readSession();
@@ -191,6 +192,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                     minLength={8} maxLength={128} required value={password}
                     onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters"
                     className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3.5 text-base text-white focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                </label>
+              )}
+              {screen === 'signup' && (
+                <label className="flex gap-3 items-start text-sm text-zinc-300">
+                  <input type="checkbox" checked={isAdult} onChange={(e) => setIsAdult(e.target.checked)}
+                    required className="mt-1 h-5 w-5 shrink-0 accent-emerald-400" />
+                  <span>I confirm that I am at least 18 years old. This is a self-declaration, not identity verification.</span>
                 </label>
               )}
               <button type="submit" disabled={busy}
