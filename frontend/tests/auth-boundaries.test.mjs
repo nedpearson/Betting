@@ -19,6 +19,7 @@ const authenticatedEndpoints = [
   'api/markets.ts',
   'api/opportunities.ts',
   'api/stream.ts',
+  'api/watchlist.ts',
 ];
 
 test('all private exchange endpoints require verified owner role', () => {
