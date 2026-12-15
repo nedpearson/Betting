@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import type { Market } from '../types';
 import { 
   Search, 
+  ArrowUpRight,
   Filter, 
   Layers, 
   ArrowUpDown, 
