@@ -145,7 +145,7 @@ export const App: React.FC = () => {
   } | null>(null);
 
   // Watchlist integration
-  const { watchlist, isWatchlisted, toggleWatchlist } = useWatchlist();
+  const { watchlist, isWatchlisted, toggleWatchlist, error: watchlistError } = useWatchlist();
 
   // Truthful data freshness and connectivity monitoring
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -422,6 +422,12 @@ export const App: React.FC = () => {
     <div className="min-h-screen bg-[#070b0e] text-slate-200 flex flex-col font-sans selection:bg-emerald-500/20 selection:text-emerald-300 relative overflow-x-hidden">
       {/* Ambient background glow */}
       <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[350px] bg-emerald-500/5 blur-[120px] pointer-events-none rounded-full z-0" />
+
+      {watchlistError && (
+        <div role="alert" className="border-b border-amber-800 bg-amber-950/70 text-amber-200 px-4 py-2 text-xs text-center">
+          {watchlistError} — your changes may not be saved.
+        </div>
+      )}
 
       {/* Offline Status Warning Sticky Bar */}
       {!isOnline && (
