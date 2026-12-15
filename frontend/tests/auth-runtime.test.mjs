@@ -45,6 +45,7 @@ const authRoute = await loadRoute('auth.ts');
 const ownerRoute = await loadRoute('orders.ts');
 const portfolioRoute = await loadRoute('portfolio.ts');
 const viewerRoute = await loadRoute('calibration.ts');
+const watchlistRoute = await loadRoute('watchlist.ts');
 
 function response() {
   const headers = new Map();
@@ -152,4 +153,51 @@ test('visitor endpoints require authentication rather than claiming model calibr
   const res = response();
   await viewerRoute.default(request(), res);
   assert.equal(res.statusCode, 401);
+});
+
+test('verified visitor can read only their authenticated watchlist', async () => {
+  let queriedUrl = '';
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      return new Response(JSON.stringify({
+        id: 'uuid-viewer-001', email: 'viewer@example.com',
+        email_confirmed_at: '2026-12-01T00:00:00Z',
+      }), { status: 200 });
+    }
+    if (String(url).includes('/rest/v1/user_watchlists')) {
+      queriedUrl = String(url);
+      assert.equal(init.headers.Authorization, 'Bearer valid-access-token');
+      return new Response(JSON.stringify([{ ticker: 'KXTEST-ABC' }]), { status: 200 });
+    }
+    throw new Error('unexpected call');
+  };
+  const res = response();
+  await watchlistRoute.default(request('GET', 'boi_access=valid-access-token'), res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.tickers, ['KXTEST-ABC']);
+  assert.match(queriedUrl, /select=ticker,created_at/);
+});
+
+test('watchlist writes derive user ID from verified session, not client body', async () => {
+  let body = null;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      return new Response(JSON.stringify({
+        id: 'uuid-viewer-001', email: 'viewer@example.com',
+        email_confirmed_at: '2026-12-01T00:00:00Z',
+      }), { status: 200 });
+    }
+    if (String(url).includes('/rest/v1/user_watchlists')) {
+      body = JSON.parse(init.body);
+      return new Response(null, { status: 201 });
+    }
+    throw new Error('unexpected call');
+  };
+  const res = response();
+  const req = request('POST', 'boi_access=valid-access-token', {
+    user_id: 'uuid-owner-001', ticker: 'KXTEST-ABC',
+  });
+  await watchlistRoute.default(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(body, { user_id: 'uuid-viewer-001', ticker: 'KXTEST-ABC' });
 });
