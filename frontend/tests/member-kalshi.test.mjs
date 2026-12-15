@@ -125,7 +125,7 @@ test('member links own key; only authenticated user ID is written and PEM is enc
   assert.ok(!JSON.stringify(res.payload).includes('BEGIN PRIVATE KEY'));
 });
 
-test('member can view verified own balances and positions without owner's records', async () => {
+test("member can view verified own balances and positions without owner's records", async () => {
   const res = await call('GET', undefined, 'portfolio');
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.status, 'verified_live');
