@@ -177,7 +177,11 @@ export const Header: React.FC<HeaderProps> = ({
                 {isOwner ? 'Cash' : 'My Kalshi'}
               </span>
               <span className="text-xs sm:text-base font-black text-emerald-400 font-mono leading-tight">
-                {isOwner ? '
+                {isOwner ? ('$' + availableCash) :
+                  (memberPortfolio?.connected && memberPortfolio.status === 'verified_live' && memberPortfolio.available_cash
+                    ? ('$' + memberPortfolio.available_cash)
+                    : memberPortfolio?.connected ? 'Linked' : 'Link')}
+              </span>
             </div>
           </button>
 
