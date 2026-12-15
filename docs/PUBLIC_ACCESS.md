@@ -54,3 +54,30 @@ Auth session cookies are HttpOnly, Secure in production, SameSite=Lax, and scope
 Supabase can require externally configured SMTP, CAPTCHA and other abuse prevention for open public registration. Verify those before distributing the link widely.
 
 **This change does not create a new Supabase project or remove Vercel SSO Protection on its own.** Do not disable deployment protection until the dedicated Auth provider, owner mapping, and server-side authorization have been verified.
+
+
+## Individual Kalshi accounts (read-only)
+
+- New accounts may connect **their own** Kalshi API key from the mobile/desktop **My Kalshi** dialog. They generate an authorized read-only key at https://kalshi.com/account/profile.
+- The private key is validated against Kalshi and encrypted using AES-256-GCM before saving it in the dedicated Supabase `public.member_kalshi_connections` table. The decryption key is `BOI_KALSHI_ENCRYPTION_KEY` (server-side sensitive Vercel env variable). Never commit or expose the decryption key.
+- Supabase RLS enforces `user_id = auth.uid()` for SELECT, INSERT, UPDATE, and DELETE. Authenticated requests carry the user's verified JWT; no service-role key is exposed.
+- Each member sees only their personal cash, positions and connection state. No personal key is ever returned to the browser after linking.
+- All member exchange requests are **GET-only**. Trade entry, order submission, funds transfer and account sharing are not supported for members. The existing owner's private trading endpoint remains owner-only.
+- The exchange client must not share a response cache between account IDs. A stale or failed private API request must never be represented as a successful verified balance.
+- Shared application market research can use centrally configured backend providers if each provider's licensing permits multi-user use. The owner's personal SaaS subscription logins, exchange keys, and billing profiles are **not shared** with visitors.
+- The owner should monitor usage, rate limits and API charges before expanding public registration.
+
+## Requested member account setup status (December 14, 2026 CT)
+
+- Supabase Auth signup for `elipearson@gmail.com` succeeded and returned a pending-confirmation user.
+- The user's password is **not** stored in repository files or implementation notes and must not be repeated in support conversations.
+- Supabase authentication audit recorded a `mail.send` confirmation event. This shows submission to the mail system, not that the recipient received or clicked the message.
+- `email_confirmed_at` is currently NULL. Eli cannot pass the application's confirmed-email gate until he verifies the email.
+- Before anyone clicks an email confirmation link, set Supabase Auth Site URL / redirect allowlist to the production domain, as described above; the default Site URL appears to remain `http://localhost:3000`.
+- The application login is still behind Vercel Deployment Protection. Do not remove production protection or declare the account active before the site-auth release is merged, deployed and verified.
+
+## Additional auth security requirements
+
+- Enable Supabase Auth leaked-password protection (security advisor currently reports it disabled).
+- Provide password-change instructions to the member after first login; temporary credentials originally shared through a chat should not remain permanent.
+- Verify email-confirmation and password-recovery deliverability using the production SMTP configuration.
