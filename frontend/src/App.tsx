@@ -4,6 +4,9 @@ import {
 } from './components/Header';
 import type { FreshnessState } from './components/Header';
 import { useAuth } from './components/AuthGate';
+import { MemberKalshiModal } from './components/MemberKalshiModal';
+import { MemberPortfolioView } from './components/MemberPortfolioView';
+import type { MemberPortfolio } from './components/MemberPortfolioView';
 import { 
   BestTradeCard 
 } from './components/BestTradeCard';
@@ -70,6 +73,8 @@ import {
   fetchMarkets,
   fetchAgents,
   fetchPortfolio,
+  fetchMemberKalshiStatus,
+  fetchMemberPortfolio,
   fetchHealth,
   fetchCalibration,
   triggerKillSwitch,
@@ -105,11 +110,13 @@ export const App: React.FC = () => {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [agents, setAgents] = useState<AgentSnapshot[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [memberPortfolio, setMemberPortfolio] = useState<MemberPortfolio | null>(null);
   const [feeds, setFeeds] = useState<FeedHealth[]>([]);
   const [calibration, setCalibration] = useState<CalibrationReport | null>(null);
   const [isHalted, setIsHalted] = useState<boolean>(false);
 
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isMemberAccountModalOpen, setIsMemberAccountModalOpen] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
   const [isMoreModalOpen, setIsMoreModalOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -204,9 +211,14 @@ export const App: React.FC = () => {
     : 'STALE';
 
   const checkKalshiConnection = useCallback(async () => {
-    if (!isOwner) { setIsKalshiConnected(false); return; }
     try {
-      const res = await fetch('/api/settings/kalshi');
+      const data = isOwner ? await fetch('/api/settings/kalshi') : null;
+      if (!isOwner) {
+        const personal = await fetchMemberKalshiStatus();
+        setIsKalshiConnected(Boolean(personal.connected));
+        return;
+      }
+      const res = data!;
       if (res.ok) {
         const data = await res.json();
         setIsKalshiConnected(Boolean(data.connected));
@@ -228,7 +240,7 @@ export const App: React.FC = () => {
         fetchOpportunities(),
         fetchMarkets(),
         fetchAgents(),
-        isOwner ? fetchPortfolio() : Promise.resolve(null),
+        isOwner ? fetchPortfolio() : fetchMemberPortfolio(),
         fetchHealth(),
         fetchCalibration(),
         isOwner ? fetchKillSwitchStatus() : Promise.resolve(null),
@@ -239,10 +251,16 @@ export const App: React.FC = () => {
       if (mkts.status === 'fulfilled') setMarkets(mkts.value);
       if (agts.status === 'fulfilled') setAgents(agts.value);
       if (port.status === 'fulfilled' && port.value) {
-        const cashVal = parseFloat(port.value.available_cash || '0');
-        if (cashVal > 0 || !portfolio) {
-          setPortfolio(port.value);
+        if (isOwner) {
+          const ownerPortfolio = port.value as PortfolioSummary;
+          setPortfolio(ownerPortfolio);
+        } else {
+          const personal = port.value as MemberPortfolio;
+          setMemberPortfolio(personal);
+          setIsKalshiConnected(Boolean(personal.connected));
         }
+      } else if (!isOwner) {
+        setMemberPortfolio({ connected: true, status: 'exchange_unavailable', error: 'Your portfolio is temporarily unavailable.' });
       }
       if (hlt.status === 'fulfilled') setFeeds(hlt.value);
       if (cal.status === 'fulfilled') setCalibration(cal.value);
@@ -319,6 +337,11 @@ export const App: React.FC = () => {
       unsubscribe();
     };
   }, [refreshAll]);
+
+  const openAccount = () => {
+    if (isOwner) setIsAccountModalOpen(true);
+    else setIsMemberAccountModalOpen(true);
+  };
 
   const handleOpenTradeDrawer = (
     ticker: string,
@@ -440,13 +463,14 @@ export const App: React.FC = () => {
       {/* Top Header with Truthful Freshness Indicator */}
       <Header
         portfolio={portfolio}
+        memberPortfolio={memberPortfolio}
         feeds={feeds}
         onTriggerKillSwitch={handleTriggerKillSwitch}
         onResumeTrading={handleResumeTrading}
         isHalted={isHalted}
         onRefresh={refreshAll}
         isRefreshing={isRefreshing}
-        onOpenAccount={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
+        onOpenAccount={openAccount}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         isKalshiConnected={isKalshiConnected}
         dataFreshness={dataFreshness}
@@ -477,6 +501,11 @@ export const App: React.FC = () => {
         onClose={() => setIsAccountModalOpen(false)}
         onAccountUpdated={refreshAll}
       />}
+      {!isOwner && <MemberKalshiModal
+        isOpen={isMemberAccountModalOpen}
+        onClose={() => setIsMemberAccountModalOpen(false)}
+        onChanged={() => { void checkKalshiConnection(); void refreshAll(); }}
+      />}
 
       {/* Install PWA Modal */}
       <InstallPwaModal
@@ -490,7 +519,7 @@ export const App: React.FC = () => {
         isOpen={isMoreModalOpen}
         onClose={() => setIsMoreModalOpen(false)}
         onSelectTab={setActiveTab}
-        onOpenAccount={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
+        onOpenAccount={openAccount}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         onTriggerKillSwitch={isHalted ? handleResumeTrading : handleTriggerKillSwitch}
         isHalted={isHalted}
@@ -590,7 +619,7 @@ export const App: React.FC = () => {
         onOpenMore={() => setIsMoreModalOpen(true)}
         opportunitiesCount={opportunities.length}
         watchlistCount={watchlist.length}
-        positionsCount={portfolio?.open_positions_count || 0}
+        positionsCount={isOwner ? (portfolio?.open_positions_count || 0) : (memberPortfolio?.positions?.length || 0)}
       />
 
       {/* Toast Alert */}
@@ -839,10 +868,13 @@ export const App: React.FC = () => {
               onOpenSettings={() => setIsAccountModalOpen(true)}
             />
           ) : (
-            <section className="rounded-2xl bg-zinc-900 border border-zinc-700 p-6 text-zinc-200">
-              <h2 className="font-bold text-xl mb-2">Personal portfolio</h2>
-              <p className="text-sm text-zinc-400">This shared account provides research access only. The site owner's Kalshi balances, positions and orders are private. Individual trading-account connections are not configured yet.</p>
-            </section>
+            <MemberPortfolioView
+              connected={isKalshiConnected}
+              portfolio={memberPortfolio}
+              onConnect={openAccount}
+              onRefresh={refreshAll}
+              loading={isRefreshing}
+            />
           )
         )}
 
