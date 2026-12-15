@@ -140,7 +140,10 @@ export async function resolveIdentity(req: any, res: any): Promise<VerifiedUser 
   const access = readCookie(req, ACCESS_COOKIE);
   if (access) {
     const found = await lookupIdentity(access);
-    if (found && (found.email_confirmed_at || found.confirmed_at)) return publicIdentity(found);
+    if (found && (found.email_confirmed_at || found.confirmed_at)) {
+      req.boiVerifiedAccessToken = access;
+      return publicIdentity(found);
+    }
   }
 
   const refresh = readCookie(req, REFRESH_COOKIE);
@@ -157,6 +160,7 @@ export async function resolveIdentity(req: any, res: any): Promise<VerifiedUser 
   const identity = await lookupIdentity(rotated.body.access_token);
   if (!identity || !(identity.email_confirmed_at || identity.confirmed_at)) return null;
   setSessionCookies(res, rotated.body);
+  req.boiVerifiedAccessToken = rotated.body.access_token;
   return publicIdentity(identity);
 }
 
