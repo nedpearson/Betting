@@ -3,6 +3,7 @@ import {
   Header
 } from './components/Header';
 import type { FreshnessState } from './components/Header';
+import { useAuth } from './components/AuthGate';
 import { 
   BestTradeCard 
 } from './components/BestTradeCard';
@@ -95,6 +96,8 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
+  const { user } = useAuth();
+  const isOwner = user?.role === 'owner';
   const [activeTab, setActiveTab] = useState<MainTabType>('decision');
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
@@ -201,6 +204,7 @@ export const App: React.FC = () => {
     : 'STALE';
 
   const checkKalshiConnection = useCallback(async () => {
+    if (!isOwner) { setIsKalshiConnected(false); return; }
     try {
       const res = await fetch('/api/settings/kalshi');
       if (res.ok) {
@@ -210,7 +214,7 @@ export const App: React.FC = () => {
     } catch {
       // ignore
     }
-  }, []);
+  }, [isOwner]);
 
   const refreshAll = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -224,10 +228,10 @@ export const App: React.FC = () => {
         fetchOpportunities(),
         fetchMarkets(),
         fetchAgents(),
-        fetchPortfolio(),
+        isOwner ? fetchPortfolio() : Promise.resolve(null),
         fetchHealth(),
         fetchCalibration(),
-        fetchKillSwitchStatus(),
+        isOwner ? fetchKillSwitchStatus() : Promise.resolve(null),
       ]);
 
       if (bt.status === 'fulfilled') setBestTrade(bt.value);
@@ -252,7 +256,7 @@ export const App: React.FC = () => {
     } finally {
       setIsRefreshing(false);
     }
-  }, [portfolio]);
+  }, [portfolio, isOwner]);
 
   useEffect(() => {
     checkKalshiConnection();
@@ -322,6 +326,10 @@ export const App: React.FC = () => {
     contracts: number,
     price: number
   ) => {
+    if (!isOwner) {
+      showToast('Shared accounts are research-only. The site owner\'s Kalshi account is private.', 'info');
+      return;
+    }
     const found = markets.find((m) => m.ticker === ticker);
     const m: Market = found || {
       ticker,
@@ -343,6 +351,10 @@ export const App: React.FC = () => {
     contracts: number,
     price: number
   ) => {
+    if (!isOwner) {
+      showToast('Real-money order entry is restricted to the authenticated site owner.', 'warn');
+      return;
+    }
     if (!isOnline) {
       showToast('Cannot execute trade: Device is offline. Reconnect to trade.', 'warn');
       return;
@@ -381,6 +393,7 @@ export const App: React.FC = () => {
   };
 
   const handleResumeTrading = async () => {
+    if (!isOwner) return;
     try {
       const res = await resumeTrading();
       setIsHalted(false);
@@ -393,6 +406,7 @@ export const App: React.FC = () => {
   };
 
   const handleTriggerKillSwitch = async () => {
+    if (!isOwner) return;
     try {
       const res = await triggerKillSwitch();
       setIsHalted(true);
@@ -426,7 +440,7 @@ export const App: React.FC = () => {
         isHalted={isHalted}
         onRefresh={refreshAll}
         isRefreshing={isRefreshing}
-        onOpenAccount={() => setIsAccountModalOpen(true)}
+        onOpenAccount={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         isKalshiConnected={isKalshiConnected}
         dataFreshness={dataFreshness}
@@ -452,11 +466,11 @@ export const App: React.FC = () => {
       )}
 
       {/* Account Settings & Kalshi Linking Modal */}
-      <AccountModal
+      {isOwner && <AccountModal
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
         onAccountUpdated={refreshAll}
-      />
+      />}
 
       {/* Install PWA Modal */}
       <InstallPwaModal
@@ -470,7 +484,7 @@ export const App: React.FC = () => {
         isOpen={isMoreModalOpen}
         onClose={() => setIsMoreModalOpen(false)}
         onSelectTab={setActiveTab}
-        onOpenAccount={() => setIsAccountModalOpen(true)}
+        onOpenAccount={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         onTriggerKillSwitch={isHalted ? handleResumeTrading : handleTriggerKillSwitch}
         isHalted={isHalted}
@@ -815,7 +829,7 @@ export const App: React.FC = () => {
           <PortfolioView 
             portfolio={portfolio} 
             onExecuteTrade={handleOpenTradeDrawer}
-            onOpenAccount={() => setIsAccountModalOpen(true)}
+            onOpenAccount={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
             isKalshiConnected={isKalshiConnected}
           />
         )}
