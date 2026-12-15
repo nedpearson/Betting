@@ -1,7 +1,7 @@
 /**
  * Authoritative, Cryptographic Kalshi Client for Vercel Serverless Functions.
  *
- * Implements strict Ed25519 signing per official Kalshi Trade API v2 specifications.
+ * Signs requests with Ed25519 or RSA-PSS per the Kalshi Trade API v2 specification.
  * Includes intelligent in-memory rate-limit caching to prevent Kalshi 429 Too Many Requests.
  */
 
@@ -29,12 +29,33 @@ export function getKalshiCredentials(req?: any): KalshiCredentials | null {
     return null;
   }
 
-  // Handle single-line or un-wrapped PEM keys
-  if (!privKey.includes('-----BEGIN PRIVATE KEY-----')) {
-    privKey = `-----BEGIN PRIVATE KEY-----\n${privKey}\n-----END PRIVATE KEY-----`;
-  }
+  return { keyId, privateKeyPem: normalizePrivateKeyPem(privKey) };
+}
 
-  return { keyId, privateKeyPem: privKey };
+/**
+ * Accept PEM keys pasted with literal "\n" escapes (common in env vars) and bare
+ * base64 bodies. Keys that already carry any PEM header (including Kalshi's
+ * "BEGIN RSA PRIVATE KEY") are left as-is.
+ */
+export function normalizePrivateKeyPem(raw: string): string {
+  const pem = raw.trim().replace(/\\n/g, '\n');
+  return pem.includes('-----BEGIN ') ? pem : `-----BEGIN PRIVATE KEY-----\n${pem}\n-----END PRIVATE KEY-----`;
+}
+
+/**
+ * Kalshi accepts Ed25519 signatures and RSA-PSS (SHA-256, salt = digest length).
+ * Plain crypto.sign(null, ..., rsaKey) produces PKCS#1 v1.5, which Kalshi rejects with 401.
+ */
+export function kalshiSignature(message: Buffer, key: crypto.KeyObject): Buffer {
+  if (key.asymmetricKeyType === 'ed25519') return crypto.sign(null, message, key);
+  if (key.asymmetricKeyType === 'rsa' || key.asymmetricKeyType === 'rsa-pss') {
+    return crypto.sign('sha256', message, {
+      key,
+      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
+    });
+  }
+  throw new Error(`Unsupported Kalshi signing key type: ${key.asymmetricKeyType || 'unknown'}`);
 }
 
 export function signKalshiHeaders(
@@ -51,7 +72,7 @@ export function signKalshiHeaders(
 
   try {
     const key = crypto.createPrivateKey(privateKeyPem);
-    const sig = crypto.sign(null, msg, key).toString('base64');
+    const sig = kalshiSignature(msg, key).toString('base64');
 
     return {
       'Content-Type': 'application/json',
@@ -60,7 +81,7 @@ export function signKalshiHeaders(
       'KALSHI-ACCESS-TIMESTAMP': timestamp,
     };
   } catch (err: any) {
-    throw new Error(`Ed25519 signature error: ${err.message}`);
+    throw new Error(`Kalshi signature error: ${err.message}`);
   }
 }
 

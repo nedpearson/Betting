@@ -1,4 +1,4 @@
-import { getKalshiCredentials, kalshiRequest } from '../_kalshi.js';
+import { getKalshiCredentials, kalshiRequest, normalizePrivateKeyPem } from '../_kalshi.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -52,10 +52,7 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    let privKey = private_key.trim();
-    if (!privKey.includes('-----BEGIN PRIVATE KEY-----')) {
-      privKey = `-----BEGIN PRIVATE KEY-----\n${privKey}\n-----END PRIVATE KEY-----`;
-    }
+    const privKey = normalizePrivateKeyPem(private_key);
 
     const testCreds = { keyId: key_id.trim(), privateKeyPem: privKey };
     const result = await kalshiRequest('GET', '/portfolio/balance', undefined, testCreds);
