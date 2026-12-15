@@ -744,7 +744,7 @@ export const App: React.FC = () => {
 
               {!isKalshiConnected && (
                 <button
-                  onClick={() => setIsAccountModalOpen(true)}
+                  onClick={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
                   className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Key className="w-3.5 h-3.5" />
@@ -826,12 +826,19 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'portfolio' && (
-          <PortfolioView 
-            portfolio={portfolio} 
-            onExecuteTrade={handleOpenTradeDrawer}
-            onOpenAccount={() => isOwner ? setIsAccountModalOpen(true) : showToast('The owner account is private.', 'info')}
-            isKalshiConnected={isKalshiConnected}
-          />
+          isOwner ? (
+            <PortfolioView
+              portfolio={portfolio}
+              onExecuteTrade={handleOpenTradeDrawer}
+              onOpenAccount={() => setIsAccountModalOpen(true)}
+              isKalshiConnected={isKalshiConnected}
+            />
+          ) : (
+            <section className="rounded-2xl bg-zinc-900 border border-zinc-700 p-6 text-zinc-200">
+              <h2 className="font-bold text-xl mb-2">Personal portfolio</h2>
+              <p className="text-sm text-zinc-400">This shared account provides research access only. The site owner's Kalshi balances, positions and orders are private. Individual trading-account connections are not configured yet.</p>
+            </section>
+          )
         )}
 
         {activeTab === 'feeds' && (
