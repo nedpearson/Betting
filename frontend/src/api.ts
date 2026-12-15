@@ -168,3 +168,14 @@ export function subscribeEventStream(
     es.close();
   };
 }
+
+/** Authenticated visitor's own read-only Kalshi account. Never routes to the owner credentials. */
+export async function fetchMemberKalshiStatus(): Promise<any> {
+  const response = await fetchNoCache('/api/auth?resource=kalshi');
+  return response.json();
+}
+
+export async function fetchMemberPortfolio(): Promise<any> {
+  const response = await fetchNoCache('/api/auth?resource=kalshi&scope=portfolio');
+  return response.json();
+}
