@@ -1,62 +1,80 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../components/AuthGate';
-
-const DEFAULT_WATCHLIST: string[] = [];
 
 export function useWatchlist() {
   const { user } = useAuth();
-  const storageKey = 'boi_user_watchlist:' + (user?.id || 'anonymous');
-  const [watchlist, setWatchlist] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // fallback
-    }
-    return DEFAULT_WATCHLIST;
-  });
-
-  const saveWatchlist = useCallback((newList: string[]) => {
-    setWatchlist(newList);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(newList));
-    } catch (e) {
-      console.warn('Failed to persist watchlist:', e);
-    }
-  }, [storageKey]);
+  const [watchlist, setWatchlist] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(new Set<string>());
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(storageKey);
-      const next = stored ? JSON.parse(stored) : [];
-      setWatchlist(Array.isArray(next) ? next.filter((v) => typeof v === 'string') : []);
-    } catch { setWatchlist([]); }
-  }, [storageKey]);
+    let active = true;
+    setWatchlist([]);
+    setError(null);
+    setLoading(true);
+    if (!user?.id) {
+      setLoading(false);
+      return () => { active = false; };
+    }
+
+    fetch('/api/watchlist', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (response) => {
+        if (response.status === 401) window.dispatchEvent(new Event('boi:session-expired'));
+        if (!response.ok) throw new Error('Unable to retrieve your saved watchlist');
+        const payload = await response.json();
+        if (!Array.isArray(payload.tickers)) throw new Error('Invalid watchlist response');
+        if (active) setWatchlist(payload.tickers.filter((s: unknown): s is string => typeof s === 'string'));
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Watchlist synchronization failed');
+      })
+      .finally(() => { if (active) setLoading(false); });
+
+    return () => { active = false; };
+  }, [user?.id]);
 
   const isWatchlisted = useCallback(
-    (ticker: string) => {
-      return watchlist.includes(ticker);
-    },
-    [watchlist]
+    (ticker: string) => watchlist.includes(ticker),
+    [watchlist],
   );
 
-  const toggleWatchlist = useCallback(
-    (ticker: string) => {
-      if (watchlist.includes(ticker)) {
-        saveWatchlist(watchlist.filter((t) => t !== ticker));
-      } else {
-        saveWatchlist([...watchlist, ticker]);
-      }
-    },
-    [watchlist, saveWatchlist]
-  );
+  const toggleWatchlist = useCallback(async (ticker: string) => {
+    if (!user?.id || loading || pending.current.has(ticker)) return;
+    const normalized = ticker.toUpperCase().trim();
+    if (!/^[A-Z0-9._:-]{1,128}$/.test(normalized)) {
+      setError('Invalid market ticker');
+      return;
+    }
+    pending.current.add(normalized);
+    const wasSaved = watchlist.includes(normalized);
+    setError(null);
 
-  return {
-    watchlist,
-    isWatchlisted,
-    toggleWatchlist,
-  };
+    setWatchlist((current) =>
+      wasSaved ? current.filter((t) => t !== normalized) :
+        current.includes(normalized) ? current : [...current, normalized],
+    );
+
+    try {
+      const response = await fetch('/api/watchlist', {
+        method: wasSaved ? 'DELETE' : 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker: normalized }),
+      });
+      if (response.status === 401) window.dispatchEvent(new Event('boi:session-expired'));
+      if (!response.ok) throw new Error('Could not save watchlist change');
+    } catch (err: any) {
+      setWatchlist((current) =>
+        wasSaved ? (current.includes(normalized) ? current : [...current, normalized]) :
+          current.filter((t) => t !== normalized),
+      );
+      setError(err.message || 'Watchlist synchronization failed');
+    } finally {
+      pending.current.delete(normalized);
+    }
+  }, [loading, user?.id, watchlist]);
+
+  return { watchlist, loading, error, isWatchlisted, toggleWatchlist };
 }
