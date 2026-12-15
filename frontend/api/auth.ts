@@ -42,6 +42,9 @@ export default async function handler(req: any, res: any) {
   if (action === 'signup' || action === 'login' || action === 'forgot') {
     if (!validEmail(body.email)) return res.status(400).json({ error: 'Enter a valid email address' });
     const email = body.email.trim().toLowerCase();
+    if (action === 'signup' && body.is_adult !== true) {
+      return res.status(400).json({ error: 'You must confirm you are at least 18 years old to register.' });
+    }
     if (action === 'forgot') {
       const response = await authProvider('/recover?redirect_to=' + encodeURIComponent(PUBLIC_URL), {
         method: 'POST',
