@@ -191,10 +191,10 @@ export const App: React.FC = () => {
   const dataFreshness: FreshnessState = !isOnline
     ? 'OFFLINE'
     : !lastDataReceivedAt ? 'UNVERIFIED'
-    // The server caches Kalshi quotes for up to 45s, so under a minute is current.
-    : lastDataAgeSec < 60
+    // Server cache (up to 45s) plus the 30s poll means up to ~75s is current.
+    : lastDataAgeSec < 90
     ? 'LIVE'
-    : lastDataAgeSec < 180
+    : lastDataAgeSec < 240
     ? 'DELAYED'
     : 'STALE';
 
@@ -268,8 +268,9 @@ export const App: React.FC = () => {
 
     const startPolling = () => {
       if (!pollInterval) {
-        // Poll every 8 seconds in the foreground (the only update mechanism)
-        pollInterval = setInterval(refreshAll, 8000);
+        // Poll every 30 seconds in the foreground (the only update mechanism). The server
+        // caches Kalshi quotes for up to 45s, so polling faster only adds function calls.
+        pollInterval = setInterval(refreshAll, 30000);
       }
     };
 
