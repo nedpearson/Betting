@@ -2,6 +2,7 @@ import {
   authConfigured, authProvider, clearSessionCookies, errorMessage,
   requestOriginAllowed, requireAuth, revokeSession, setSessionCookies,
 } from './_auth.js';
+import { handleWatchlist } from './_watchlist.js';
 
 const PUBLIC_URL = process.env.BOI_PUBLIC_URL || 'https://betting.bridgebox.ai';
 
@@ -18,6 +19,7 @@ function bodyOf(req: any): any {
 }
 
 export default async function handler(req: any, res: any) {
+  if (req.query?.resource === 'watchlist') return handleWatchlist(req, res);
   res.setHeader('Cache-Control', 'private, no-store');
   if (!authConfigured()) {
     return res.status(503).json({ error: 'Public sign-in is not configured yet' });
