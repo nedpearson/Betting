@@ -1,4 +1,5 @@
 // On-demand public-text evidence review. No execution, odds changes or account access.
+import { requireOwner } from './_auth.js';
 const MODEL='gpt-6.3-astra';
 const MAX=20;
 const labels=['CHECKABLE_CLAIM','OPINION','PROMOTIONAL','IRRELEVANT','INSUFFICIENT_CONTEXT'];
@@ -27,6 +28,7 @@ export function providerFailure(status:number,code:unknown){
  return {error:'OpenAI service unavailable',code:'provider_unavailable',provider_status:status};
 }
 export async function review(req:any,res:any){
+ if(!await requireOwner(req, res))return;
  res.setHeader('Cache-Control','private, no-store');
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  const host=req.headers?.host,origin=req.headers?.origin;

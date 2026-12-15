@@ -17,12 +17,16 @@ import {
   Wifi,
   WifiOff
 } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import type { PortfolioSummary, FeedHealth } from '../types';
+import type { MemberPortfolio } from './MemberPortfolioView';
+import { useAuth } from './AuthGate';
 
 export type FreshnessState = 'LIVE' | 'DELAYED' | 'STALE' | 'OFFLINE' | 'UNVERIFIED';
 
 interface HeaderProps {
   portfolio: PortfolioSummary | null;
+  memberPortfolio?: MemberPortfolio | null;
   feeds: FeedHealth[];
   onTriggerKillSwitch: () => void;
   onRefresh: () => void;
@@ -38,6 +42,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   portfolio,
+  memberPortfolio,
   feeds,
   onTriggerKillSwitch,
   onRefresh,
@@ -50,8 +55,17 @@ export const Header: React.FC<HeaderProps> = ({
   dataFreshness = 'UNVERIFIED',
   lastDataAgeSec = 0,
 }) => {
+  const { user, logout } = useAuth();
+  const isOwner = user?.role === 'owner';
   const healthyFeeds = feeds.filter((f) => f.state === 'CONNECTED').length;
   const cash = portfolio?.available_cash; const availableCash = typeof cash === 'string' && cash.trim() !== '' && Number.isFinite(Number(cash)) ? '$' + Number(cash).toFixed(2) : 'Unavailable';
+  const personalCash = memberPortfolio?.available_cash;
+  const memberBalance = memberPortfolio?.status === 'unavailable' ? 'Unavailable'
+    : !memberPortfolio ? 'Checking…'
+    : memberPortfolio.connected && memberPortfolio.status === 'verified_live'
+      && typeof personalCash === 'string' && personalCash.trim() !== '' && Number.isFinite(Number(personalCash))
+      ? '$' + Number(personalCash).toFixed(2)
+      : memberPortfolio.connected ? 'Linked' : 'Link';
 
   const [uiScale, setUiScale] = useState<'normal' | 'large' | 'xlarge' | 'jumbo'>('large');
 
@@ -113,10 +127,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="border-b border-zinc-800 bg-[#090d10]/95 backdrop-blur-xl px-3 sm:px-6 py-2.5 sm:py-3 sticky top-0 z-40 shadow-xl">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-6">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-6">
         
         {/* Brand & Truthful Connection Status */}
-        <div className="flex items-center gap-2.5 sm:gap-4">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-4 min-w-0">
           <div
             className={`flex items-center gap-2 px-2.5 py-1.5 rounded-full border transition ${badge.badgeClass}`}
             title={`Authoritative data freshness: ${dataFreshness} (${dataFreshness === 'UNVERIFIED' ? 'source time unavailable' : 'last verified ' + lastDataAgeSec + 's ago'})`}
@@ -161,17 +175,17 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={onOpenAccount}
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-emerald-500/40 text-left transition active:scale-95 group shadow-sm cursor-pointer"
-            title="Click to view bankroll & Kalshi portfolio"
+            title={isOwner ? 'Your Kalshi portfolio' : 'Link or manage your own Kalshi account'}
           >
             <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 group-hover:scale-105 transition">
               <Wallet className="w-4 h-4" />
             </div>
             <div>
               <span className="text-[10px] text-zinc-400 uppercase font-semibold block leading-tight">
-                Cash
+                {isOwner ? 'Cash' : 'My Kalshi'}
               </span>
               <span className="text-xs sm:text-base font-black text-emerald-400 font-mono leading-tight">
-                {availableCash}
+                {isOwner ? availableCash : memberBalance}
               </span>
             </div>
           </button>
@@ -186,8 +200,14 @@ export const Header: React.FC<HeaderProps> = ({
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
           </button>
 
-          {/* Emergency Kill Switch or Resume */}
-          {isHalted ? (
+          <button type="button" onClick={() => void logout()} aria-label="Sign out"
+            className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition"
+            title={user?.email ? 'Sign out of ' + user.email : 'Sign out'}>
+            <LogOut className="w-4 h-4" />
+          </button>
+
+          {/* Owner account controls */}
+          {isOwner && (isHalted ? (
             <button
               onClick={onResumeTrading}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs font-mono shadow-md transition active:scale-95 cursor-pointer"
@@ -204,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <ShieldAlert className="w-4 h-4" />
             </button>
-          )}
+          ))}
         </div>
       </div>
     </header>

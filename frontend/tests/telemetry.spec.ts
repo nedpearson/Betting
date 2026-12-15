@@ -3,7 +3,15 @@ test.use({serviceWorkers:'block'});
 test('telemetry never invents worker activity or calibrated outcomes; stale source visible',async({page,isMobile})=>{
   const old=new Date(Date.now()-3600000).toISOString();
   await page.route('**/api/**',async route=>{
-    const path=new URL(route.request().url()).pathname;
+    const url=new URL(route.request().url());
+    const path=url.pathname;
+    if(route.request().method()!=='GET')return route.fulfill({status:403,json:{error:'Fixture blocks writes'}});
+    if(path==='/api/auth'){
+      const resource=url.searchParams.get('resource');
+      if(resource==='watchlist')return route.fulfill({json:{tickers:[]}});
+      if(resource==='kalshi')return route.fulfill({json:{connected:false,status:'not_linked'}});
+      return route.fulfill({json:{authenticated:true,user:{id:'fixture-owner',email:'owner@fixture.invalid',role:'owner'}}});
+    }
     const feeds=[{name:'weather_test',description:'Fixture aged observation',state:'CONNECTED',transport:'rest',age_sec:0,stale_after_sec:60,last_source_ts:old,last_update_utc:new Date().toISOString(),latency_ms_p50:null,reliability:null,messages_total:1,errors_total:0,last_error:null,licensing_note:'Fixture only',settlement_grade:false}];
     const data:Record<string,unknown>={
       '/api/agents':{agents:[{name:'Agent-06-WeatherIntelligence',role:'Fixture worker',status:'WORKER_NOT_CONFIGURED',last_active_utc:null,decisions_count:null,errors_count:null,recent_logs:[]}]},

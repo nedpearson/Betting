@@ -44,28 +44,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     balance_dollars?: string;
     portfolio_value_dollars?: string;
     mode?: string;
+    verified_at?: string;
+    error?: string;
   } | null>(null);
   const [portfolioData, setPortfolioData] = useState<any | null>(null);
-
-  // Safety Gating State
-  const [executionMode, setExecutionMode] = useState<'intelligence' | 'paper' | 'live'>('live');
-  const [passphrase, setPassphrase] = useState('');
 
   // Fetch current Kalshi connection status and portfolio
   const checkStatus = async () => {
     setIsLoading(true);
+    setAccountInfo(null);
+    setPortfolioData(null);
     try {
       const [setRes, portRes] = await Promise.all([
-        fetch('/api/settings/kalshi'),
-        fetch('/api/portfolio'),
+        fetch('/api/settings/kalshi', { credentials: 'same-origin', cache: 'no-store' }),
+        fetch('/api/portfolio', { credentials: 'same-origin', cache: 'no-store' }),
       ]);
+      if (setRes.status === 401 || portRes.status === 401) window.dispatchEvent(new Event('boi:session-expired'));
 
       if (setRes.ok) {
         const data = await setRes.json();
         setAccountInfo(data);
-        if (data.key_id) {
-          setKeyId(data.key_id);
-        }
         if (data.connected) {
           setActiveTab('balances');
         }
@@ -85,6 +83,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       checkStatus();
+    } else {
+      setPrivateKeyPem('');
+      setKeyId('');
+      setStatusMessage(null);
+      setShowKeyForm(false);
     }
   }, [isOpen]);
 
@@ -114,11 +117,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
 
     setIsLoading(true);
-    setStatusMessage({ type: 'info', text: 'Verifying Ed25519 cryptographic signature with Kalshi...' });
+    setStatusMessage({ type: 'info', text: 'Verifying this key with Kalshi…' });
 
     try {
       const res = await fetch('/api/settings/kalshi', {
         method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           key_id: keyId.trim(),
@@ -129,14 +134,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
       const data = await res.json();
       if (res.ok && data.connected) {
-        setAccountInfo(data);
+        setPrivateKeyPem('');
         setStatusMessage({ 
           type: 'success', 
-          text: `Verified & Connected! Live Cash: $${data.balance_dollars || '0.00'}` 
+          text: 'Key verified for this check. It was not saved. The persistent owner connection continues to use the configured server credentials.',
         });
-        setShowKeyForm(false);
+        setShowKeyForm(true);
         if (onAccountUpdated) onAccountUpdated();
-        setTimeout(() => setActiveTab('balances'), 1200);
       } else {
         setStatusMessage({ 
           type: 'error', 
@@ -150,15 +154,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
-  const cashDisplay = 
-    (portfolioData?.available_cash && parseFloat(portfolioData.available_cash) > 0 ? portfolioData.available_cash : null) || 
-    (accountInfo?.balance_dollars && parseFloat(accountInfo.balance_dollars) > 0 ? accountInfo.balance_dollars : null) || 
-    portfolioData?.available_cash || 
-    '0.00';
-  const equityDisplay = 
-    (portfolioData?.total_equity && parseFloat(portfolioData.total_equity) > 0 ? portfolioData.total_equity : null) || 
-    cashDisplay;
-  const openRiskDisplay = portfolioData?.total_open_risk || accountInfo?.portfolio_value_dollars || '0.00';
+  const money = (value: unknown) => (typeof value === 'string' || typeof value === 'number')
+    && String(value).trim() !== '' && Number.isFinite(Number(value))
+    ? '$' + Number(value).toFixed(2) : 'Unavailable';
+  const cashDisplay = money(portfolioData?.available_cash ?? accountInfo?.balance_dollars);
+  const equityDisplay = money(portfolioData?.total_equity);
+  const openRiskDisplay = money(portfolioData?.total_open_risk);
   const positionsCount = portfolioData?.open_positions_count || 0;
 
   return (
@@ -179,11 +180,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 {accountInfo?.connected ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
-                    CONNECTED
+                    {accountInfo.verified_at ? 'VERIFIED' : 'CONFIGURED'}
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-zinc-400 bg-zinc-800/60 border border-zinc-700">
-                    UNLINKED
+                    {isLoading ? 'CHECKING' : accountInfo ? 'UNLINKED' : 'UNAVAILABLE'}
                   </span>
                 )}
               </div>
@@ -270,10 +271,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     Kalshi Available Cash
                   </span>
                   <div className="text-3xl font-extrabold font-mono text-emerald-400 mt-1">
-                    ${cashDisplay}
+                    {cashDisplay}
                   </div>
                   <span className="text-[10px] text-zinc-500 font-mono mt-1 block">
-                    Verified CFTC Exchange Balance
+                    {cashDisplay === 'Unavailable' ? 'Exchange balance could not be verified' : 'Exchange-reported account balance'}
                   </span>
                 </div>
                 <button
@@ -290,13 +291,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800">
                   <span className="text-zinc-500 text-[10px] block font-semibold uppercase">Total Account Equity</span>
                   <span className="text-white text-base font-bold mt-1 block">
-                    ${equityDisplay}
+                    {equityDisplay}
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800">
                   <span className="text-zinc-500 text-[10px] block font-semibold uppercase">Open Positions Risk</span>
                   <span className="text-zinc-300 text-base font-bold mt-1 block">
-                    ${openRiskDisplay}
+                    {openRiskDisplay}
                   </span>
                 </div>
               </div>
@@ -324,7 +325,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold font-mono text-xs transition cursor-pointer flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Account Ready — Return to Dashboard & Trade</span>
+                  <span>Return to Dashboard</span>
                 </button>
               </div>
             </div>
@@ -337,15 +338,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
                   <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
                     <CheckCircle2 className="w-5 h-5" />
-                    <span>Kalshi Account Authenticated & Active</span>
+                    <span>{accountInfo.verified_at ? 'Kalshi account verified' : 'Owner connection configured'}</span>
                   </div>
                   <p className="text-xs text-zinc-300 leading-relaxed font-mono">
-                    Your account is securely authenticated using server-side Ed25519 cryptographic signing.
+                    The owner account uses the credentials configured on the server.
                     <br />
                     Key ID: <span className="text-white font-bold">{accountInfo.key_id}</span>
                   </p>
                   <p className="text-[11px] text-zinc-400">
-                    You do NOT need to re-upload your private key. Everything is configured and ready for live market execution.
+                    Checking another key here does not replace that connection or enable trading.
                   </p>
                   <div className="pt-2 flex items-center gap-3">
                     <button
@@ -354,14 +355,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs font-mono transition cursor-pointer flex items-center gap-1.5"
                     >
                       <Wallet className="w-4 h-4" />
-                      <span>View Live Balance (${cashDisplay})</span>
+                      <span>View Balance ({cashDisplay})</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowKeyForm(true)}
                       className="px-3 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-mono transition cursor-pointer"
                     >
-                      Update Keys
+                      Verify Another Key
                     </button>
                   </div>
                 </div>
@@ -417,7 +418,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition resize-none"
                     />
                     <p className="text-[10px] text-zinc-500 mt-1 leading-normal">
-                      Stored securely in your encrypted environment. Used strictly to sign timestamped exchange requests.
+                      Used only for this verification request. This form does not save the key or replace the configured owner connection.
                     </p>
                   </div>
 
@@ -435,7 +436,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       ) : (
                         <>
                           <ShieldCheck className="w-4 h-4" />
-                          <span>Verify & Save Key to Environment</span>
+                          <span>Verify Key</span>
                         </>
                       )}
                     </button>
@@ -445,65 +446,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: SAFETY LOCKS */}
+          {/* TAB 3: SERVER-CONTROLLED EXECUTION */}
           {activeTab === 'safety' && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-semibold text-white">Execution Mode</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                    LIVE TRADING ARMED
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setExecutionMode('intelligence')}
-                    className={`py-2 px-2 rounded-lg border text-[11px] font-mono text-center transition cursor-pointer ${
-                      executionMode === 'intelligence'
-                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400 font-bold'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    Intelligence
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExecutionMode('paper')}
-                    className={`py-2 px-2 rounded-lg border text-[11px] font-mono text-center transition cursor-pointer ${
-                      executionMode === 'paper'
-                        ? 'bg-amber-500/20 border-amber-500/40 text-amber-400 font-bold'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    Paper Trading
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExecutionMode('live')}
-                    className={`py-2 px-2 rounded-lg border text-[11px] font-mono text-center transition cursor-pointer ${
-                      executionMode === 'live'
-                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400 font-bold'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    Live Trading
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800 text-xs font-mono space-y-2">
-                <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Hard Risk Limits Active</span>
-                </div>
-                <ul className="list-disc pl-4 space-y-1 text-zinc-400 text-[11px]">
-                  <li>Maximum 1.0% single-trade allocation ($5.00 limit).</li>
-                  <li>Maximum 10.0% total open portfolio risk limit.</li>
-                  <li>Automatic trade veto if edge &lt; +$0.03 after quadratic fees.</li>
-                </ul>
-              </div>
+            <div className="space-y-4 rounded-xl border border-zinc-800 bg-zinc-950/80 p-4">
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                <ShieldCheck className="w-4 h-4" /> Research account view
+              </h4>
+              <p className="text-sm text-zinc-300">This screen checks account access and balances. It does not enable live trading, change execution mode, or save risk settings.</p>
+              <p className="text-xs text-zinc-400">Order authorization and risk limits are enforced by the server. Review actual orders and balances in your Kalshi account.</p>
             </div>
           )}
         </div>
@@ -512,7 +462,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         <div className="p-3 sm:p-4 border-t border-zinc-800/80 bg-zinc-950/80 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-500">
             <Lock className="w-3 h-3 text-emerald-400" />
-            <span>Encrypted Ed25519 Signatures Only</span>
+            <span>Owner account access</span>
           </div>
           <button
             onClick={onClose}

@@ -9,6 +9,7 @@ interface WatchlistViewProps {
   onToggleWatchlist: (ticker: string) => void;
   onTrade: (ticker: string, side: 'yes' | 'no', contracts: number, price: number) => void;
   onSelectMarket: (market: Market) => void;
+  readOnly?: boolean;
 }
 
 export const WatchlistView: React.FC<WatchlistViewProps> = ({
@@ -18,6 +19,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
   onToggleWatchlist,
   onTrade,
   onSelectMarket,
+  readOnly = false,
 }) => {
   const [filterQuery, setFilterQuery] = useState('');
 
@@ -48,7 +50,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
             Personal Market Watchlist
           </h2>
           <p className="text-xs sm:text-sm text-zinc-400 font-mono mt-0.5">
-            Monitored contracts with live prices, spread tightness, and mathematical edge
+            Your saved contracts and available exchange snapshots
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -81,7 +83,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
           <div className="space-y-1 max-w-md mx-auto">
             <h3 className="text-lg font-bold text-white font-mono">Your Watchlist is Empty</h3>
             <p className="text-sm text-zinc-400">
-              Tap the star icon on any market card or top trade opportunity to monitor price movements and live edge directly from this screen.
+              Select Add to my watchlist on a market card or in Discover to save a contract here across your devices.
             </p>
           </div>
         </div>
@@ -124,7 +126,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
                   </div>
 
                   <h3
-                    onClick={() => market && onSelectMarket(market)}
+                    onClick={() => onSelectMarket(market || {ticker,title,status:'unknown',is_stale:true})}
                     className="text-base font-bold text-white group-hover:text-amber-300 transition line-clamp-2 cursor-pointer mb-3"
                   >
                     {title}
@@ -166,19 +168,20 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
                 {/* Bottom Action Buttons */}
                 <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/80">
                   <button
-                    onClick={() => market && onSelectMarket(market)}
+                    onClick={() => onSelectMarket(market || {ticker,title,status:'unknown',is_stale:true})}
                     className="flex-1 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-mono font-bold border border-zinc-750 transition active:scale-95 cursor-pointer text-center"
                   >
-                    L2 Depth &amp; Rules
+                    Review contract &amp; rules
                   </button>
 
-                  <button
-                    onClick={() => onTrade(ticker, 'yes', 10, yesAsk || 0.50)}
+                  {!readOnly && <button
+                    disabled={yesAsk === null || !Number.isFinite(yesAsk) || yesAsk <= 0 || yesAsk >= 1}
+                    onClick={() => yesAsk !== null && onTrade(ticker, 'yes', 10, yesAsk)}
                     className="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-mono font-black transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 shadow-md"
                   >
                     <span>Trade</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
+                  </button>}
                 </div>
               </div>
             );

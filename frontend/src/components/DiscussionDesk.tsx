@@ -1,7 +1,9 @@
 import React,{useState} from 'react';
+import {useAuth} from './AuthGate';
 const btn='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200';
 const input='w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm';
 export function DiscussionDesk({contextTitle=''}:{contextTitle?:string}={}){
+ const {user}=useAuth();const isOwner=user?.role==='owner';
  const [slug,setSlug]=useState(''),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [manual,setManual]=useState(''),[notes,setNotes]=useState<string[]>([]);
  const [query,setQuery]=useState(contextTitle.slice(0,300)),[matches,setMatches]=useState<any[]>([]),[searching,setSearching]=useState(false),[searched,setSearched]=useState(false),[searchError,setSearchError]=useState('');
@@ -17,6 +19,7 @@ export function DiscussionDesk({contextTitle=''}:{contextTitle?:string}={}){
  const excerpts=(data?.comments||[]).map((c:any)=>c.body).concat(notes).filter((s:any)=>typeof s==='string'&&s.trim()).map((s:string)=>s.slice(0,1800));
  const batchCount=Math.ceil(excerpts.length/20);
  async function runReview(){
+  if(!isOwner)return;
   setReviewBusy(true);setReview(null);setReviewError('');
   try{
    const r=await fetch('/api/markets?view=evidence_review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({excerpts:excerpts.slice(batch*20,batch*20+20)})});
@@ -46,9 +49,9 @@ export function DiscussionDesk({contextTitle=''}:{contextTitle?:string}={}){
  {notes.map((n,i)=><article key={i} className="rounded-xl bg-slate-900 p-3 text-sm whitespace-pre-wrap break-words"><p className="text-xs text-amber-200">Unverified excerpt {i+1} · source check required</p>{n}</article>)}
  <div className="rounded-xl border border-cyan-500/30 p-3 space-y-2">
   <h4 className="font-bold text-cyan-200">AI evidence review</h4>
-  <p className="text-xs text-slate-400">On demand, up to 20 excerpts per batch. Sends selected public text to the configured AI provider; API usage may incur charges. No private account information or licensed weather data should be included. AI flags claims for checking, not verified expertise or probabilities.</p>
-  {batchCount>0&&<><label className="block text-xs">Batch <select className={input} value={Math.min(batch,batchCount-1)} onChange={e=>{setBatch(Number(e.target.value));setReview(null)}}>{Array.from({length:batchCount},(_,i)=><option key={i} value={i}>{i+1} of {batchCount}</option>)}</select></label><button className={btn} disabled={reviewBusy||batch>=batchCount} onClick={runReview}>{reviewBusy?'Reviewing…':'Review selected public excerpts with AI'}</button></>}
-  {!batchCount&&<p className="text-xs text-slate-400">Load comments or import public excerpts to begin.</p>}
+  {isOwner ? <p className="text-xs text-slate-400">On demand, up to 20 excerpts per batch. Sends selected public text to the configured AI provider; API usage may incur charges. No private account information or licensed weather data should be included. AI flags claims for checking, not verified expertise or probabilities.</p> : <p className="text-sm text-slate-300">AI evidence review is available on the owner account. You can still collect and compare public sources here.</p>}
+  {isOwner&&batchCount>0&&<><label className="block text-xs">Batch <select className={input} value={Math.min(batch,batchCount-1)} onChange={e=>{setBatch(Number(e.target.value));setReview(null)}}>{Array.from({length:batchCount},(_,i)=><option key={i} value={i}>{i+1} of {batchCount}</option>)}</select></label><button className={btn} disabled={reviewBusy||batch>=batchCount} onClick={runReview}>{reviewBusy?'Reviewing…':'Review selected public excerpts with AI'}</button></>}
+  {isOwner&&!batchCount&&<p className="text-xs text-slate-400">Load comments or import public excerpts to begin.</p>}
   {reviewError&&<p role="alert" className="text-amber-200 text-sm">{reviewError}</p>}
   {review&&<div className="space-y-2"><p className="text-xs text-slate-400">{review.model} · Not independently verified · probability weight 0</p>{review.items.map((x:any)=><article key={x.index} className="rounded-lg bg-slate-900 p-3 text-sm"><p className="text-cyan-200 text-xs">Excerpt {x.index} · {x.classification}</p><p>{x.claim}</p><p className="text-slate-400">Check: {x.verification_needed}</p></article>)}<p className="text-xs text-slate-400">{review.limitations}</p></div>}
  </div>

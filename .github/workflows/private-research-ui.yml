@@ -1,10 +1,10 @@
-name: Private research UI regression
+name: Member access and research UI regression
 
 on:
   pull_request:
     branches: [integration/weatheredge-research, main]
   push:
-    branches: [fix/research-ui-regression-gates]
+    branches: [fix/research-ui-regression-gates, release/public-auth-preserve-research]
 
 permissions:
   contents: read

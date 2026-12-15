@@ -1,6 +1,9 @@
+import { requireAuth } from './_auth.js';
 import { BACKEND_URL } from './_backend.js';
 
 export default async function handler(req: any, res: any) {
+  const user = await requireAuth(req, res);
+  if (!user) return;
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',

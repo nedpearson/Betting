@@ -7,12 +7,14 @@ import type {
   PortfolioSummary,
   CalibrationReport,
 } from './types';
+import type { MemberPortfolio } from './components/MemberPortfolioView';
 
 const BASE = '';
 
 async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, {
     ...init,
+    credentials: 'same-origin',
     cache: 'no-store',
     headers: {
       'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -20,6 +22,10 @@ async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> 
       ...(init?.headers || {}),
     },
   });
+  if (response.status === 401) {
+    window.dispatchEvent(new Event('boi:session-expired'));
+    throw new Error('Session expired');
+  }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response;
 }
@@ -58,6 +64,21 @@ export async function fetchAgents(): Promise<AgentSnapshot[]> {
 export async function fetchPortfolio(): Promise<PortfolioSummary> {
   const res = await fetchNoCache(`${BASE}/api/portfolio?_t=${Date.now()}`);
   return res.json();
+}
+
+export async function fetchKalshiConnectionStatus(): Promise<{ connected: boolean }> {
+  const response = await fetchNoCache('/api/settings/kalshi');
+  return response.json();
+}
+
+/** The signed-in member's own account, separate from the owner connection. */
+export async function fetchMemberPortfolio(): Promise<MemberPortfolio> {
+  const response = await fetchNoCache('/api/auth?resource=kalshi&scope=portfolio');
+  const payload = await response.json();
+  if (typeof payload.connected !== 'boolean' || typeof payload.status !== 'string') {
+    throw new Error('Invalid personal account response');
+  }
+  return payload;
 }
 
 export async function fetchHealth(): Promise<FeedHealth[]> {

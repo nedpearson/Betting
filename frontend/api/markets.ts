@@ -1,3 +1,4 @@
+import { requireAuth } from './_auth.js';
 import { weatherBridge } from './_weatheredge.js';
 import { review } from './_evidence_review.js';
 import { discussion, discussionSearch } from './_discussion.js';
@@ -167,6 +168,8 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
 }
 
 export default async function handler(req: any, res: any) {
+  const user = await requireAuth(req, res);
+  if (!user) return;
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Surrogate-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');

@@ -1,11 +1,11 @@
 /**
- * Authoritative, Cryptographic Kalshi Client for Vercel Serverless Functions.
+ * Kalshi signed API client.
  *
- * Implements strict Ed25519 signing per official Kalshi Trade API v2 specifications.
- * Includes intelligent in-memory rate-limit caching to prevent Kalshi 429 Too Many Requests.
+ * IMPORTANT: Authenticated responses are NEVER shared or cached between visitors.
+ * Responses are only returned to the caller that signed the request.
+ * Supports Ed25519 and RSA-PSS keys per Kalshi's current API documentation.
  */
-
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 
 export interface KalshiCredentials {
   keyId: string;
@@ -16,137 +16,91 @@ export function getKalshiCredentials(req?: any): KalshiCredentials | null {
   const envKeyId = process.env.KALSHI_KEY_ID || process.env.BOI_KALSHI_KEY_ID;
   const envPrivKey = process.env.KALSHI_PRIVATE_KEY || process.env.BOI_KALSHI_PRIVATE_KEY;
 
-  const headerKeyId = req?.headers?.['x-kalshi-key-id'] as string;
-  const headerPrivKey = req?.headers?.['x-kalshi-private-key'] as string;
-
+  // Legacy owner endpoint compatibility. This must never be called from a shared
+  // member API. The member API retrieves only its session-scoped encrypted key.
+  const headerKeyId = req?.headers?.['x-kalshi-key-id'];
+  const headerPrivKey = req?.headers?.['x-kalshi-private-key'];
   const bodyKeyId = req?.body?.key_id;
   const bodyPrivKey = req?.body?.private_key;
 
-  const keyId = (headerKeyId || bodyKeyId || envKeyId || '').trim();
-  let privKey = (headerPrivKey || bodyPrivKey || envPrivKey || '').trim();
-
-  if (!keyId || !privKey) {
-    return null;
+  const keyId = String(headerKeyId || bodyKeyId || envKeyId || '').trim();
+  let privKey = String(headerPrivKey || bodyPrivKey || envPrivKey || '').trim();
+  if (!keyId || !privKey) return null;
+  if (!privKey.includes('-----BEGIN')) {
+    privKey = '-----BEGIN PRIVATE KEY-----\n' + privKey + '\n-----END PRIVATE KEY-----';
   }
-
-  // Handle single-line or un-wrapped PEM keys
-  if (!privKey.includes('-----BEGIN PRIVATE KEY-----')) {
-    privKey = `-----BEGIN PRIVATE KEY-----\n${privKey}\n-----END PRIVATE KEY-----`;
-  }
-
   return { keyId, privateKeyPem: privKey };
 }
 
 export function signKalshiHeaders(
-  method: string,
-  path: string,
-  keyId: string,
-  privateKeyPem: string
+  method: string, path: string, keyId: string, privateKeyPem: string
 ): Record<string, string> {
   const timestamp = Date.now().toString();
-  const cleanPath = path.startsWith('/trade-api/v2') ? path : `/trade-api/v2${path}`;
-  // Kalshi requires the signature message to contain the path without query string
-  const pathWithoutQuery = cleanPath.split('?')[0];
-  const msg = Buffer.from(timestamp + method.toUpperCase() + pathWithoutQuery);
-
-  try {
-    const key = crypto.createPrivateKey(privateKeyPem);
-    const sig = crypto.sign(null, msg, key).toString('base64');
-
-    return {
-      'Content-Type': 'application/json',
-      'KALSHI-ACCESS-KEY': keyId,
-      'KALSHI-ACCESS-SIGNATURE': sig,
-      'KALSHI-ACCESS-TIMESTAMP': timestamp,
-    };
-  } catch (err: any) {
-    throw new Error(`Ed25519 signature error: ${err.message}`);
+  const cleanPath = (path.startsWith('/trade-api/v2') ? path : '/trade-api/v2' + path).split('?')[0];
+  const message = Buffer.from(timestamp + method.toUpperCase() + cleanPath);
+  const key = crypto.createPrivateKey(privateKeyPem);
+  let signature: Buffer;
+  if (key.asymmetricKeyType === 'ed25519') {
+    signature = crypto.sign(null, message, key);
+  } else if (key.asymmetricKeyType === 'rsa' || key.asymmetricKeyType === 'rsa-pss') {
+    signature = crypto.sign('sha256', message, {
+      key,
+      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
+    });
+  } else {
+    throw new Error('Unsupported Kalshi signing key type');
   }
-}
 
-// In-memory cache for balance and positions to prevent exchange 429 rate-limiting
-interface CacheEntry {
-  ts: number;
-  data: any;
+  return {
+    'Content-Type': 'application/json',
+    'KALSHI-ACCESS-KEY': keyId,
+    'KALSHI-ACCESS-SIGNATURE': signature.toString('base64'),
+    'KALSHI-ACCESS-TIMESTAMP': timestamp,
+  };
 }
-const apiCache: Record<string, CacheEntry> = {};
-let lastKnownBalanceData: any = null;
-let lastRateLimitBackoffUntil = 0;
 
 export async function kalshiRequest(
-  method: string,
-  endpoint: string,
-  body?: any,
-  creds?: KalshiCredentials | null
+  method: string, endpoint: string, body?: any, creds?: KalshiCredentials | null
 ): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
-  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  const url = `https://api.elections.kalshi.com/trade-api/v2${cleanEndpoint}`;
-  const isGet = method.toUpperCase() === 'GET';
-  const cacheKey = `${cleanEndpoint}`;
-  const now = Date.now();
-
-  // 1. Return fresh cached response if available (10s TTL for balance/positions)
-  if (isGet && apiCache[cacheKey] && now - apiCache[cacheKey].ts < 10000) {
-    return { ok: true, status: 200, data: apiCache[cacheKey].data };
-  }
-
-  // 2. If currently rate-limited by Kalshi, return last known balance
-  if (isGet && cleanEndpoint.includes('balance') && now < lastRateLimitBackoffUntil && lastKnownBalanceData) {
-    return { ok: true, status: 200, data: lastKnownBalanceData };
-  }
-
-  let headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
+  const host = 'https://external-api.kalshi.com';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
   if (creds) {
     try {
-      const signed = signKalshiHeaders(method, `/trade-api/v2${cleanEndpoint}`, creds.keyId, creds.privateKeyPem);
-      headers = { ...headers, ...signed };
-    } catch (e: any) {
-      return { ok: false, status: 400, error: e.message };
+      Object.assign(headers, signKalshiHeaders(method, '/trade-api/v2' + cleanEndpoint, creds.keyId, creds.privateKeyPem));
+    } catch {
+      return { ok: false, status: 400, error: 'Invalid signing key' };
     }
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
-    const resp = await fetch(url, {
+    const response = await fetch(host + '/trade-api/v2' + cleanEndpoint, {
       method: method.toUpperCase(),
       headers,
-      body: body ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+      cache: 'no-store',
+      redirect: 'error',
     });
 
-    const data = await resp.json().catch(() => ({}));
-
-    if (resp.status === 429) {
-      // Back off for 12 seconds
-      lastRateLimitBackoffUntil = now + 12000;
-      if (cleanEndpoint.includes('balance') && lastKnownBalanceData) {
-        return { ok: true, status: 200, data: lastKnownBalanceData };
-      }
-      return { ok: false, status: 429, error: 'Exchange rate limit: backing off' };
-    }
-
-    if (!resp.ok) {
-      const errMsg = typeof data.error === 'object' ? (data.error?.message || JSON.stringify(data.error)) : (data.error || data.message);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
       return {
         ok: false,
-        status: resp.status,
+        status: response.status,
+        error: String(data?.error?.message || data?.message || data?.error || 'Kalshi request rejected'),
         data,
-        error: errMsg || `Kalshi HTTP ${resp.status}`,
       };
     }
-
-    // Cache successful GET responses
-    if (isGet) {
-      apiCache[cacheKey] = { ts: now, data };
-      if (cleanEndpoint.includes('balance')) {
-        lastKnownBalanceData = data;
-      }
-    }
-
-    return { ok: true, status: resp.status, data };
-  } catch (err: any) {
-    if (isGet && cleanEndpoint.includes('balance') && lastKnownBalanceData) {
-      return { ok: true, status: 200, data: lastKnownBalanceData };
-    }
-    return { ok: false, status: 500, error: `Network/Gateway error: ${err.message}` };
+    return { ok: true, status: response.status, data };
+  } catch {
+    // Do not convert stale private account data to a successful live response.
+    return { ok: false, status: 503, error: 'Kalshi service temporarily unavailable' };
+  } finally {
+    clearTimeout(timer);
   }
 }

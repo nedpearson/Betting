@@ -24,6 +24,7 @@ interface MobileMoreModalProps {
   onTriggerKillSwitch: () => void;
   isHalted: boolean;
   isKalshiConnected: boolean;
+  isOwner: boolean;
 }
 
 export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({
@@ -35,6 +36,7 @@ export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({
   onTriggerKillSwitch,
   isHalted,
   isKalshiConnected,
+  isOwner,
 }) => {
   if (!isOpen) return null;
 
@@ -82,12 +84,12 @@ export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({
       ],
     },
     {
-      title: 'Risk & Capital Operations',
+      title: isOwner ? 'Risk & Capital Operations' : 'My Account & App',
       items: [
         {
           id: 'account',
-          label: 'Kalshi Account & Shards',
-          desc: isKalshiConnected ? 'Connected to Kalshi Exchange' : 'Authenticate API keys',
+          label: isOwner ? 'Kalshi Account & Shards' : 'My Kalshi Account',
+          desc: isKalshiConnected ? 'Manage your Kalshi connection' : 'Link your own account for read-only portfolio views',
           icon: Settings,
           color: isKalshiConnected
             ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
@@ -154,7 +156,7 @@ export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({
               {sec.title}
             </h4>
             <div className="grid grid-cols-1 gap-2.5">
-              {sec.items.map((item) => {
+              {sec.items.filter(item => isOwner || item.id !== 'risk').map((item) => {
                 const Icon = item.icon;
                 return (
                   <button

@@ -40,6 +40,12 @@ export interface Market {
   is_stale: boolean;
 }
 
+export interface WatchlistActions {
+  isWatchlisted: (ticker: string) => boolean;
+  onToggleWatchlist: (ticker: string) => void;
+  watchlistLoading: boolean;
+}
+
 export interface AgentSnapshot {
   name: string;
   role: string;

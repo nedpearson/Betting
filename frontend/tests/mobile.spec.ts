@@ -15,6 +15,14 @@ async function fixture(page: Page, detailUnavailable = false) {
       writes.push(req.method() + ' ' + url.pathname);
       return route.fulfill({ status: 403, json: { error: 'Test blocks writes' } });
     }
+    if (url.pathname === '/api/auth') {
+      const resource = url.searchParams.get('resource');
+      if (resource === 'watchlist') return route.fulfill({ json: { tickers: [] } });
+      if (resource === 'kalshi') return route.fulfill({ json: { connected: false, status: 'not_linked' } });
+      return route.fulfill({ json: { authenticated: true, user: {
+        id: 'fixture-owner', email: 'owner@fixture.invalid', role: 'owner',
+      } } });
+    }
     if (url.pathname === '/api/stream')
       return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
     if (url.pathname === '/api/markets' && url.searchParams.get('view') === 'contract') {
