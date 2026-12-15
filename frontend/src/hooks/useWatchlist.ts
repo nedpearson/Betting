@@ -18,7 +18,7 @@ export function useWatchlist() {
       return () => { active = false; };
     }
 
-    fetch('/api/watchlist', { credentials: 'same-origin', cache: 'no-store' })
+    fetch('/api/auth?resource=watchlist', { credentials: 'same-origin', cache: 'no-store' })
       .then(async (response) => {
         if (response.status === 401) window.dispatchEvent(new Event('boi:session-expired'));
         if (!response.ok) throw new Error('Unable to retrieve your saved watchlist');
@@ -56,7 +56,7 @@ export function useWatchlist() {
     );
 
     try {
-      const response = await fetch('/api/watchlist', {
+      const response = await fetch('/api/auth?resource=watchlist', {
         method: wasSaved ? 'DELETE' : 'POST',
         credentials: 'same-origin',
         cache: 'no-store',
