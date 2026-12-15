@@ -116,6 +116,7 @@ export const App: React.FC = () => {
   const [isKalshiConnected, setIsKalshiConnected] = useState(false);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeTradeMarket, setActiveTradeMarket] = useState<Market | null>(null);
   const [tradeDefaults, setTradeDefaults] = useState<{
@@ -267,6 +268,7 @@ export const App: React.FC = () => {
       console.error('Error refreshing data', err);
     } finally {
       setIsRefreshing(false);
+      setRefreshRevision(n => n + 1);
     }
   }, [isOwner]);
 
@@ -644,14 +646,14 @@ export const App: React.FC = () => {
       {/* Main Workspace Body */}
       <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
         {watchlistError && <p role="alert" className="rounded-xl border border-amber-700 bg-amber-950/25 p-3 text-sm text-amber-200">{watchlistError}</p>}
-        {activeTab === 'decision' && <MarketOverview markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} /> }
+        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} /> }
 
         {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" watchlist={watchlistActions} />}
 
         {activeTab === 'watchlist' && (
           <>
           {watchlistLoading && <p role="status" className="text-sm text-zinc-400">Loading your saved watchlist…</p>}
-          {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
+          {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} refreshRevision={refreshRevision} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
           <WatchlistView
             watchlist={watchlist}
             markets={markets}

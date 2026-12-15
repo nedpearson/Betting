@@ -103,3 +103,14 @@ Keep all deployments protected until these real-account checks pass. Then retain
 ## Rollback
 
 Record the previous production deployment before promotion. A code rollback can reintroduce a version without application-level authentication. Restore all-deployment protection before routing traffic to such a deployment. Do not rotate the encryption key as a rollback mechanism: existing ciphertext depends on it. No rollback should alter or bypass email verification.
+
+## Simplified Betting screens
+
+- **Find bets** shows exchange-reported YES/NO asks, contract titles, closing times, a personal save control, and expandable payout/research review. Weather appears first. Missing quotes remain unavailable; quote midpoint is not an independent forecast.
+- **My bets** shows the signed-in account's holdings, actual position side, cost basis, conditional payout, and expandable value/fee/history detail. The mobile balance row stays compact. Cost basis excludes fees; holdings valuation is not guaranteed sale proceeds.
+- **Saved** keeps the user's watchlist across devices with the same market-card layout.
+- **More** contains wider research, data health, calibration, account, install, sign-out, and owner-only safety controls.
+- Refresh updates an open contract review; a failed detail refresh removes old prices/rules.
+- Kalshi links open the series or portfolio. The user must confirm the exact date/contract at the exchange. The application does not submit orders in intelligence-only mode.
+
+UI evidence uses clearly identified fixture data and does not certify real exchange execution or a real OAuth login. Browser regression coverage includes desktop, iPhone Chromium emulation, and Pixel Chromium emulation.

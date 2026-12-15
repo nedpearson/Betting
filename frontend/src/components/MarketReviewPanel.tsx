@@ -7,14 +7,14 @@ import {DiscussionDesk} from './DiscussionDesk';
 import {weatherCityForTicker} from '../researchContext';
 import {isWeatherTicker} from '../weatheredge';
 
-export function MarketReviewPanel({market,opportunity,onClose}:{market:Market;opportunity?:Opportunity;onClose:()=>void}){
+export function MarketReviewPanel({market,opportunity,refreshRevision=0,onClose}:{market:Market;opportunity?:Opportunity;refreshRevision?:number;onClose:()=>void}){
  const root=useRef<HTMLElement>(null);
  const [detail,setDetail]=useState<any>(null),[nws,setNws]=useState<any>(null),[failed,setFailed]=useState(false),[nwsFailed,setNwsFailed]=useState(false);
  const city=weatherCityForTicker(market.ticker);
  const weather=isWeatherTicker(market.ticker)||/weather|climate/i.test(market.category||'');
  useEffect(()=>{
   const c=new AbortController();
-  root.current?.scrollIntoView({behavior:'smooth',block:'start'});
+  setFailed(false); setNwsFailed(false);
   const get=async(params:Record<string,string>)=>{
    const r=await fetch('/api/markets?'+new URLSearchParams(params),{cache:'no-store',signal:c.signal});
    if(!r.ok)throw Error('Unavailable');return r.json();
@@ -22,13 +22,14 @@ export function MarketReviewPanel({market,opportunity,onClose}:{market:Market;op
   void get({view:'contract',ticker:market.ticker}).then(d=>{
    if(d?.contract?.ticker!==market.ticker)throw Error('Ticker mismatch');
    if(!c.signal.aborted)setDetail(d);
-  }).catch(()=>{if(!c.signal.aborted)setFailed(true)});
+  }).catch(()=>{if(!c.signal.aborted){setFailed(true);setDetail(null)}});
   if(city)void get({view:'station',city}).then(d=>{
    if(d?.city?.key!==city)throw Error('Station mismatch');
    if(!c.signal.aborted)setNws(d);
-  }).catch(()=>{if(!c.signal.aborted)setNwsFailed(true)});
+  }).catch(()=>{if(!c.signal.aborted){setNwsFailed(true);setNws(null)}});
   return()=>c.abort();
- },[market.ticker,city]);
+ },[market.ticker,city,refreshRevision]);
+ useEffect(()=>{root.current?.scrollIntoView({behavior:'smooth',block:'start'})},[market.ticker]);
  const observation=nws?.observation;
  const model=eligibleModelReview(market,opportunity);
  return <section ref={root} aria-label="Contract research desk" className="scroll-mt-24 rounded-3xl border border-emerald-500/25 bg-[#10171a] p-4 sm:p-6 space-y-4">

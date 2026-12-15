@@ -5,8 +5,8 @@ import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
 
-export function MarketOverview({ markets, opportunities = [], refreshing, onRefresh, onWeather, onBrowse, watchlist }: {
-  markets: Market[]; opportunities?: Opportunity[]; refreshing: boolean; onRefresh: () => void; onWeather: () => void; onBrowse?: () => void; watchlist: WatchlistActions;
+export function MarketOverview({ markets, opportunities = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist }: {
+  markets: Market[]; opportunities?: Opportunity[]; refreshRevision?: number; refreshing: boolean; onRefresh: () => void; onWeather: () => void; onBrowse?: () => void; watchlist: WatchlistActions;
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
@@ -31,7 +31,7 @@ export function MarketOverview({ markets, opportunities = [], refreshing, onRefr
       <div aria-label="Market categories" className="flex flex-wrap gap-1.5">{categories.map(c => <button type="button" key={c} aria-pressed={category === c} onClick={() => { setCategory(c); setLimit(9); }} className={`min-h-11 rounded-xl px-3 text-sm transition-colors ${category === c ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}>{c}</button>)}</div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p><button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button></div>
-    {selectedMarket && <MarketReviewPanel key={selectedMarket.ticker} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
+    {selectedMarket && <MarketReviewPanel key={selectedMarket.ticker} refreshRevision={refreshRevision} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {rows.slice(0, limit).map(m => <MarketCard key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => setSelected(m)} />)}
     </div>

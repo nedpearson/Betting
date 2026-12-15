@@ -125,7 +125,8 @@ test.describe('Mobile-First & PWA Verification Suite', () => {
   });
 
   test('Fixture Find bets shows reported asks and close time, then opens evidence without placing orders', async ({ page }) => {
-    const writes = await fixture(page);
+    const details = { detailUnavailable: false };
+    const writes = await fixture(page, details);
     await page.goto('/');
     const overview = page.getByRole('region', { name: 'Find bets', exact: true });
     await expect(overview.getByText(/Quotes are prices, not AI forecasts/)).toBeVisible();
@@ -153,6 +154,12 @@ test.describe('Mobile-First & PWA Verification Suite', () => {
     await expect(desk.getByText('42.0%', { exact: true })).toBeVisible();
     await desk.getByText('Exact exchange settlement rules', { exact: true }).click();
     await expect(desk.getByText('Fixture settlement rule', { exact: true })).toBeVisible();
+    details.detailUnavailable = true;
+    await page.getByRole('button', { name: 'Refresh all market data and portfolios', exact: true }).click();
+    await expect(desk.getByRole('alert')).toContainText('Contract details unavailable. No prices or rules substituted.');
+    await expect(desk.getByRole('region', { name: 'Contract review' })).toHaveCount(0);
+    await expect(desk.getByText('Fixture settlement rule', { exact: true })).toHaveCount(0);
+    await expect(desk.getByRole('link', { name: 'Continue on Kalshi', exact: true })).toHaveCount(0);
     await desk.getByRole('button', { name: 'Close review' }).click();
     await expect(desk).toHaveCount(0);
     expect(writes).toEqual([]);

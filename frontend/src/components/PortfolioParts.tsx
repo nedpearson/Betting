@@ -7,21 +7,21 @@ export function PortfolioHeading({ onRefresh, onConnect, loading, connected, per
   onRefresh?: () => void; onConnect?: () => void; loading?: boolean; connected?: boolean; personal?: boolean;
 }) {
   return (
-    <header className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-zinc-100 sm:text-3xl">My bets</h2>
-        <p className="mt-2 text-sm leading-relaxed text-zinc-400">{personal ? 'Your personal Kalshi account. Only you can see these holdings.' : 'Your Kalshi holdings, with orders and recent trades below.'}</p>
+        <p className="mt-1 text-sm text-zinc-400">{personal ? 'Your personal Kalshi holdings.' : 'Holdings, orders, and recent trades.'}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <a href="https://kalshi.com/portfolio" target="_blank" rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300">
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 sm:px-4">
           Open Kalshi <ExternalLink className="h-4 w-4" />
         </a>
         {onRefresh && <button onClick={onRefresh} disabled={loading} aria-label="Refresh your Kalshi portfolio"
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3.5 py-2.5 text-sm text-zinc-200 hover:bg-zinc-800 disabled:opacity-50">
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 sm:px-3.5">
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
         </button>}
-        {onConnect && <button onClick={onConnect} className="min-h-11 rounded-xl px-3 py-2 text-sm text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100">
+        {onConnect && <button onClick={onConnect} className="min-h-11 rounded-xl px-2 py-2 text-sm text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100 sm:px-3">
           {connected ? 'Manage account' : personal ? 'Link My Kalshi' : 'Account settings'}
         </button>}
       </div>
@@ -34,23 +34,24 @@ export function PortfolioTotals({ cash, holdingsValue, equity, sourceTime, check
 }) {
   return (
     <div>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="grid grid-cols-3 gap-2 sm:gap-3">
         {[
-          ['Cash available', cash, 'Available balance reported by Kalshi'],
-          ['Holdings value', holdingsValue, 'Reported value of your current positions'],
-          ['Account total', equity, 'Cash plus holdings value'],
-        ].map(([label, value, note]) => (
-          <div key={String(label)} className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5">
-            <dt className="text-sm text-zinc-400">{String(label)}</dt>
-            <dd className="mt-2 break-words text-2xl font-semibold tabular-nums text-zinc-100">{portfolioMoney(value)}</dd>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-500">{String(note)}</p>
+          ['Cash available', 'Cash', cash, 'Available balance reported by Kalshi'],
+          ['Holdings value', 'Holdings', holdingsValue, 'Reported value of your current positions'],
+          ['Account total', 'Total', equity, 'Cash plus holdings value'],
+        ].map(([label, shortLabel, value, note]) => (
+          <div key={String(label)} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 sm:rounded-2xl sm:p-5">
+            <dt className="text-xs text-zinc-400 sm:text-sm"><span className="sm:hidden">{String(shortLabel)}</span><span className="hidden sm:inline">{String(label)}</span></dt>
+            <dd className="mt-1 break-words text-base font-semibold leading-snug tabular-nums text-zinc-100 sm:mt-2 sm:text-2xl">{portfolioMoney(value)}</dd>
+            <p className="mt-2 hidden text-xs leading-relaxed text-zinc-500 sm:block">{String(note)}</p>
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-xs leading-relaxed text-zinc-500">
-        Balance source updated: {portfolioTimestamp(sourceTime)}. Checked: {portfolioTimestamp(checkedAt)}.
-        {' '}Holdings value is not a guaranteed sale price.
-      </p>
+      <details className="mt-2 text-xs leading-relaxed text-zinc-500">
+        <summary className="min-h-9 cursor-pointer py-2 text-zinc-400 hover:text-zinc-100">Balance details and update times</summary>
+        <p className="mt-1 sm:hidden">Cash is your available balance. Holdings is the reported value of your positions. Total is cash plus holdings.</p>
+        <p className="mt-1">Balance source updated: {portfolioTimestamp(sourceTime)}. Checked: {portfolioTimestamp(checkedAt)}. Holdings value is not a guaranteed sale price.</p>
+      </details>
     </div>
   );
 }

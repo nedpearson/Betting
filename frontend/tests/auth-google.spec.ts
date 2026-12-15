@@ -1,4 +1,20 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+// These tests mock the auth API. A controlling PWA service worker makes its
+// own fetches, which bypass page.route and would hit the static preview server.
+test.use({ serviceWorkers: 'block' });
+
+async function openSignIn(page: Page, googleAvailable: boolean, path = '/') {
+  const availability = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/auth' && url.searchParams.get('action') === 'providers';
+  });
+  await page.goto(path);
+  const response = await availability;
+  expect(response.fromServiceWorker()).toBe(false);
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({ google: { available: googleAvailable } });
+}
 
 test.describe('Google sign-in', () => {
   test('unconfigured Google stays disabled while email login remains available', async ({ page }) => {
@@ -10,7 +26,7 @@ test.describe('Google sign-in', () => {
         await route.fulfill({ status: 401, json: { error: 'Sign in to continue' } });
       }
     });
-    await page.goto('/');
+    await openSignIn(page, false);
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
     await expect(page.getByText('Google sign-in is not available yet. Use email below.')).toBeVisible();
     await expect(page.getByLabel('Email address')).toBeVisible();
@@ -33,7 +49,7 @@ test.describe('Google sign-in', () => {
     await page.route('https://auth.example.test/**', (route) => route.fulfill({
       contentType: 'text/html', body: '<h1>Google authorization fixture</h1>',
     }));
-    await page.goto('/');
+    await openSignIn(page, true);
     const button = page.getByRole('button', { name: 'Continue with Google' });
     await expect(button).toBeEnabled();
     await button.click();
@@ -56,7 +72,7 @@ test.describe('Google sign-in', () => {
         await route.fulfill({ status: 401, json: { error: 'Sign in to continue' } });
       }
     });
-    await page.goto('/');
+    await openSignIn(page, true);
     await page.getByRole('checkbox', { name: 'I confirm that I am at least 18 years old.' }).check();
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await expect(page.getByRole('alert')).toContainText('Google sign-in is not available yet');
@@ -76,7 +92,7 @@ test.describe('Google sign-in', () => {
         await route.fulfill({ status: 401, json: { error: 'Sign in to continue' } });
       }
     });
-    await page.goto('/?auth_error=google&code=another-browser-code&state=unbound&sb_flow_id=unbound');
+    await openSignIn(page, true, '/?auth_error=google&code=another-browser-code&state=unbound&sb_flow_id=unbound');
     await expect(page.getByRole('alert')).toContainText('Google sign-in could not be verified or was cancelled');
     await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
     await expect.poll(() => new URL(page.url()).search).toBe('');
