@@ -829,9 +829,8 @@ export const App: React.FC = () => {
           isOwner ? (
             <PortfolioView
               portfolio={portfolio}
-              onExecuteTrade={handleOpenTradeDrawer}
-              onOpenAccount={() => setIsAccountModalOpen(true)}
-              isKalshiConnected={isKalshiConnected}
+              onRefresh={refreshAll}
+              onOpenSettings={() => setIsAccountModalOpen(true)}
             />
           ) : (
             <section className="rounded-2xl bg-zinc-900 border border-zinc-700 p-6 text-zinc-200">
@@ -842,15 +841,11 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'feeds' && (
-          <FeedHealthView 
-            feeds={feeds} 
-            onRefresh={refreshAll}
-            isRefreshing={isRefreshing}
-          />
+          <FeedHealthView />
         )}
 
         {activeTab === 'calibration' && (
-          <CalibrationView data={calibration} />
+          <CalibrationView report={calibration} />
         )}
       </main>
     </div>
