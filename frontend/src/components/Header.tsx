@@ -15,9 +15,11 @@ import {
   Play,
   Download,
   Wifi,
-  WifiOff
+  WifiOff,
+  LogOut
 } from 'lucide-react';
 import type { PortfolioSummary, FeedHealth } from '../types';
+import { useAuth } from './AuthGate';
 
 export type FreshnessState = 'LIVE' | 'DELAYED' | 'STALE' | 'OFFLINE' | 'UNVERIFIED';
 
@@ -50,6 +52,8 @@ export const Header: React.FC<HeaderProps> = ({
   dataFreshness = 'LIVE',
   lastDataAgeSec = 2,
 }) => {
+  const { user, logout } = useAuth();
+  const isOwner = user?.role === 'owner';
   const healthyFeeds = feeds.filter((f) => f.state === 'CONNECTED' || f.state === 'DEGRADED').length;
   const availableCash = portfolio ? parseFloat(portfolio.available_cash).toFixed(2) : '--.--';
 
@@ -157,7 +161,8 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Cash Balance Card */}
+          {/* Owner account data is never displayed to other members. */}
+          {isOwner && (
           <button
             onClick={onOpenAccount}
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-emerald-500/40 text-left transition active:scale-95 group shadow-sm cursor-pointer"
@@ -175,6 +180,7 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </div>
           </button>
+          )}
 
           {/* Refresh Action Button */}
           <button
@@ -186,8 +192,14 @@ export const Header: React.FC<HeaderProps> = ({
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
           </button>
 
-          {/* Emergency Kill Switch or Resume */}
-          {isHalted ? (
+          <button type="button" onClick={() => void logout()}
+            className="p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white transition"
+            title={`Sign out ${user?.email || ''}`} aria-label="Sign out">
+            <LogOut className="w-4 h-4" />
+          </button>
+
+          {/* Emergency controls are available only to the verified owner. */}
+          {isOwner && (isHalted ? (
             <button
               onClick={onResumeTrading}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs font-mono shadow-md transition active:scale-95 cursor-pointer"
@@ -204,7 +216,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <ShieldAlert className="w-4 h-4" />
             </button>
-          )}
+          ))}
         </div>
       </div>
     </header>
