@@ -1,12 +1,22 @@
+import { requireOwner } from './_auth.js';
 import { tryProxyToBackend } from './_backend.js';
 import { getKalshiCredentials, kalshiRequest } from './_kalshi.js';
 import crypto from 'crypto';
 
 export default async function handler(req: any, res: any) {
+  if (!await requireOwner(req, res)) return;
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  if (process.env.BOI_MODE !== 'live' ||
+      process.env.BOI_LIVE_EXECUTION_CONFIRMED !== 'I_UNDERSTAND_REAL_MONEY_IS_AT_RISK') {
+    return res.status(403).json({
+      success: false,
+      status: 'REJECTED',
+      reason: 'Real-money order entry requires explicit owner-only server configuration.',
+    });
+  }
   // 1. If authoritative Python backend is configured, route strictly through it
   const backendRes = await tryProxyToBackend('/api/orders', {
     method: 'POST',
