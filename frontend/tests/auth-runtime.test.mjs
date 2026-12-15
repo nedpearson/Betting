@@ -174,7 +174,6 @@ test('verified visitor can read only their authenticated watchlist', async () =>
   const res = response();
   const req = request('GET', 'boi_access=valid-access-token');
   req.query.resource = 'watchlist';
-  req.query.resource = 'watchlist';
   await watchlistRoute.default(req, res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body.tickers, ['KXTEST-ABC']);
@@ -200,6 +199,7 @@ test('watchlist writes derive user ID from verified session, not client body', a
   const req = request('POST', 'boi_access=valid-access-token', {
     user_id: 'uuid-owner-001', ticker: 'KXTEST-ABC',
   });
+  req.query.resource = 'watchlist';
   await watchlistRoute.default(req, res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(body, { user_id: 'uuid-viewer-001', ticker: 'KXTEST-ABC' });
