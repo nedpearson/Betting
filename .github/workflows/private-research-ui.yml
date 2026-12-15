@@ -1,0 +1,52 @@
+name: Simple private Betting release
+
+on:
+  pull_request:
+    branches: [integration/weatheredge-research, main]
+  push:
+    branches: [fix/research-ui-regression-gates, release/simple-private-ui]
+
+permissions:
+  contents: read
+
+jobs:
+  browser-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:research
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Test compiled app using local fixtures only
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/research-ui-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:4173/manifest.webmanifest >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:4173/manifest.webmanifest >/dev/null
+          TEST_BASE_URL=http://127.0.0.1:4173 npm run test:mobile
+      - name: Save browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: betting-private-ui-evidence
+          path: frontend/test-results
+          retention-days: 7

@@ -1,0 +1,83 @@
+import React,{useEffect,useRef,useState} from 'react';
+const btn='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200 disabled:opacity-50';
+const fmt=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(1)+' °F':'Unavailable';
+const val=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?String(v):'Unavailable';
+const stationMap:Record<string,string>={nyc:'KNYC',chi:'KMDW',mia:'KMIA',lax:'KLAX'};
+async function read(city:string,action:string,signal:AbortSignal){
+ const r=await fetch('/api/markets?'+new URLSearchParams({view:'weatheredge',city,action}),{method:action==='ticket'?'POST':'GET',cache:'no-store',signal});
+ if(!r.ok)throw Error('Private weather service unavailable');
+ const d=await r.json();if(d.station!==stationMap[city])throw Error('Station mismatch');return d;
+}
+export function MinuteTempPanel({city}:{city:string}){
+ const [enabled,setEnabled]=useState(true),[snapshot,setSnapshot]=useState<any>(null),[audit,setAudit]=useState<any>(null),[auditBusy,setAuditBusy]=useState(false),[status,setStatus]=useState('Connect to load your private minuteTemp feed.'),[auditError,setAuditError]=useState(''),[live,setLive]=useState<any>(null),[now,setNow]=useState(Date.now());
+ const auditController=useRef<AbortController|null>(null);
+ const refreshRef=useRef<()=>void>(()=>{});
+ useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),10000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{setAudit(null);setAuditError('');setAuditBusy(false);return()=>auditController.current?.abort()},[city]);
+ useEffect(()=>{
+  setSnapshot(null);setLive(null);
+  if(!enabled){setStatus('Connect to load your private minuteTemp feed.');return}
+  const controller=new AbortController();let socket:WebSocket|null=null,retryTimer:ReturnType<typeof setTimeout>|null=null,retries=0,busy=false,lastFetch=0,sequence:number|null=null,complete=false;
+  const active=()=>!controller.signal.aborted;
+  async function refresh(force=false){
+   if(!active()||busy||(!force&&Date.now()-lastFetch<60000))return;
+   busy=true;lastFetch=Date.now();
+   try{const d=await read(city,'snapshot',controller.signal);if(active()&&d.state==='personal_research'&&Array.isArray(d.models))setSnapshot(d);else if(active())throw Error('Invalid snapshot')}
+   catch{if(active()){setSnapshot(null);setStatus('REST snapshot unavailable; no stale values substituted.')}}finally{busy=false}
+  }
+  refreshRef.current=()=>void refresh(true);
+  function schedule(){
+   if(!active()||retryTimer!==null)return;
+   setLive(null);complete=false;sequence=null;
+   if(socket){socket.onclose=null;socket.onerror=null;socket.close();socket=null}
+   if(++retries>5){setStatus('Stream retry limit reached; REST refresh remains available. Disconnect and reconnect to retry.');return}
+   const delay=Math.min(120000,15000*2**(retries-1));setStatus('Stream disconnected; reconnecting with fresh REST data.');
+   retryTimer=setTimeout(()=>{retryTimer=null;void connect()},delay);
+  }
+  async function connect(){
+   await refresh(true);if(!active())return;
+   try{
+    const d=await read(city,'ticket',controller.signal);if(!active())return;if(typeof d.ticket!=='string'||!d.ticket)throw Error('Missing ticket');
+    const ws=new WebSocket('wss://api.minutetemp.com/ws/api/1m',['bearer',d.ticket]);socket=ws;
+    ws.onopen=()=>{if(active()){ws.send(JSON.stringify({type:'subscribe',stations:[stationMap[city]]}));setStatus('Connected; awaiting station snapshot.')}};
+    ws.onmessage=e=>{
+     if(!active()||socket!==ws)return;
+     let m:any;try{m=JSON.parse(e.data)}catch{return}
+     if(m.type==='error'){schedule();return}
+     if(Number.isInteger(m.sequence)){if(sequence!==null&&m.sequence<=sequence)return;sequence=m.sequence}
+     if(m.type==='snapshot_complete'){complete=true;setStatus('Connected; awaiting new observations.');return}
+     if(m.type==='forecast_updated'&&m.station_id===stationMap[city])void refresh();
+     if(m.type==='observation'&&m.station_id===stationMap[city]&&typeof m.temperature_f==='number'&&Number.isFinite(m.temperature_f)&&Number.isFinite(Date.parse(m.observed_at))&&Date.parse(m.observed_at)<=Date.now()+120000){
+      setLive((prior:any)=>!prior||Date.parse(m.observed_at)>=Date.parse(prior.time)?{temperature_f:m.temperature_f,time:m.observed_at,min_f:m.temp_min_f,max_f:m.temp_max_f,preliminary:m.preliminary}:prior);
+      if(complete)setStatus('Live station observations received. Forecasts refresh separately.');
+     }
+    };
+    ws.onclose=schedule;ws.onerror=schedule;
+   }catch{if(active())schedule()}
+  }
+  void connect();
+  const timer=setInterval(()=>void refresh(),300000);
+  return()=>{controller.abort();clearInterval(timer);if(retryTimer)clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.onerror=null;socket.close()}refreshRef.current=()=>{}}
+ },[city,enabled]);
+ async function runAudit(){
+  auditController.current?.abort();const c=new AbortController();auditController.current=c;setAuditBusy(true);setAudit(null);setAuditError('');
+  try{const d=await read(city,'audit',c.signal);if(c.signal.aborted)return;if(d.status!=='RETROSPECTIVE_NOT_CERTIFIED'||!Array.isArray(d.models))throw Error('Invalid audit');setAudit(d)}
+  catch{if(!c.signal.aborted)setAuditError('Independent historical accuracy audit unavailable.')}
+  finally{if(!c.signal.aborted)setAuditBusy(false)}
+ }
+ const obs=snapshot?.observation, liveAge=live?(now-Date.parse(live.time))/60000:null, ttl=city==='nyc'?90:5;
+ return <section id="minutetemp" aria-label="minuteTemp weather intelligence" className="rounded-2xl border border-cyan-500/30 bg-slate-950/75 p-4 sm:p-5 space-y-3">
+ <h3 className="text-lg font-bold text-cyan-200">minuteTemp weather intelligence</h3>
+ <p className="text-sm text-slate-300">Private subscriber data for the selected city, directly inside BridgeBox. Station observations and historical model errors do not certify settlement or probability.</p>
+ <div className="flex flex-wrap gap-2"><button className={btn} onClick={()=>setEnabled(!enabled)}>{enabled?'Disconnect personal feed':'Connect personal feed'}</button>{enabled&&<button className={btn} onClick={()=>refreshRef.current()}>Refresh forecast snapshot</button>}</div>
+ <p role="status" className="text-sm text-slate-300">{status}</p>
+ {enabled&&<><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[['Stream temperature',fmt(live?.temperature_f)],['Provider climate-day high',fmt(obs?.high_f)],['Provider climate-day low',fmt(obs?.low_f)]].map(([k,v])=><div key={k} className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">{k}</p><strong className="text-xl">{v}</strong></div>)}</div><p className="text-xs text-slate-400">{live?.time||'Stream timestamp unavailable'} · {liveAge===null?'Freshness unknown':liveAge<0||liveAge>ttl?'STALE / invalid timestamp':Math.floor(liveAge)+' min old'} · reported climate day {obs?.day||'Unavailable'} · observation precision {fmt(live?.min_f)} to {fmt(live?.max_f)}</p>
+ {!snapshot&&<p className="text-xs text-slate-400">Forecast snapshot not available yet.</p>}{snapshot&&<><p className="text-xs text-slate-400">REST snapshot retrieved {snapshot.retrieved}; current REST observation {fmt(obs?.temperature_f)} at {obs?.time||'Unavailable'}. {snapshot.errors.length?'Unavailable: '+snapshot.errors.join(', '):''}</p>
+ <details open><summary className="font-bold cursor-pointer">Forecast models · {snapshot.models.length} returned</summary><p className="text-xs text-slate-400 mt-1">Next 12-hour sampled temperatures, not daily high/low forecasts. Fetched time is not model issuance time.</p><div className="max-h-80 overflow-auto divide-y divide-slate-800">{snapshot.models.map((m:any,i:number)=><div className="py-2 text-sm break-words" key={m.id+i}><strong>{m.id}</strong><p>{fmt(m.sample_low_f)} to {fmt(m.sample_high_f)} · {val(m.points)} points</p><p className="text-xs text-slate-400">Fetched {m.fetched||'Unavailable'}</p></div>)}</div></details>
+ <details><summary className="font-bold cursor-pointer">Provider historical accuracy · {(snapshot.scores||[]).length} models</summary><p className="text-xs text-slate-400">Day-ahead provider metrics, not independently certified.</p>{(snapshot.scores||[]).map((m:any,i:number)=><p className="text-sm py-1 break-words" key={i}>{m.model} · MAE {fmt(m.high_mae)} · bias {fmt(m.high_bias)} · {val(m.days)} days</p>)}</details>
+ <details><summary className="font-bold cursor-pointer">Weather events and reports</summary>{(snapshot.events||[]).map((e:any,i:number)=><p className="text-sm py-1" key={i}>{e.name}: {e.summary} · {e.confirmed||'Unknown time'}</p>)}{(snapshot.reports||[]).map((r:any,i:number)=><p className="text-sm py-1" key={i}>{r.type} · {r.date} · high {fmt(r.max_f)} · issued {r.issued||'Unknown'}</p>)}{!(snapshot.events||[]).length&&!(snapshot.reports||[]).length&&<p className="text-sm text-slate-400">No events or reports returned.</p>}</details></>}
+ </>}
+ <div id="mt-audit" className="border-t border-slate-800 pt-3 space-y-2"><h4 className="font-bold">Independent historical accuracy</h4><button className={btn} disabled={auditBusy} onClick={runAudit}>{auditBusy?'Checking NOAA evidence…':'Run 30-day accuracy audit'}</button>{auditError&&<p role="alert" className="text-amber-300">{auditError}</p>}
+ {audit&&<><p className="text-xs text-slate-400">{audit.station} / NOAA {audit.noaa_station} · {val(audit.independent_observation_days)} independent days · {audit.start} to {audit.end}</p><p className="text-sm text-amber-200">Retrospective only; independent probability certification withheld.</p><div className="max-h-80 overflow-auto divide-y divide-slate-800">{audit.models.map((m:any,i:number)=><p className="py-2 text-sm break-words" key={i}>{m.model} · {val(m.matched_days)}/{val(m.provider_days)} matched · MAE {fmt(m.mae_f)} · bias {fmt(m.bias_f)} · conflicts {val(m.conflicting_rows)}</p>)}</div></>}</div>
+ </section>
+}

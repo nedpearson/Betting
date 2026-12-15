@@ -99,7 +99,9 @@ class QuantitativeForecastingAgent(BaseAgent):
         rec = None
         # Route to appropriate model based on market series
         if market.series_ticker.startswith("KXHIGH") or market.series_ticker.startswith("KXLOW"):
-            rec = await self._forecast_weather(market, p_market)
+            # The weather module is research-only until independently certified.
+            self.latest_forecasts.pop(ticker, None)
+            return None
         elif market.series_ticker.startswith("KXBTC") or market.series_ticker.startswith("KXETH"):
             rec = await self._forecast_crypto(market, p_market)
         elif any(k in market.series_ticker for k in ("NBA", "NFL", "NHL", "MLB", "GAME")):

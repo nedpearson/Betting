@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:mobile": "playwright test"
+    "test:mobile": "playwright test",
+    "test:research": "node --test test-*.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",

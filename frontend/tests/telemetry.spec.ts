@@ -1,0 +1,35 @@
+import { test, expect } from '@playwright/test';
+import { openMoreSection } from './navigation';
+import { seedPrivateWatchlist } from './private-owner-fixture';
+test.use({serviceWorkers:'block'});
+test('telemetry never invents worker activity or calibrated outcomes; stale source visible',async({page,isMobile})=>{
+  await seedPrivateWatchlist(page);
+  const old=new Date(Date.now()-3600000).toISOString();
+  await page.route('**/api/**',async route=>{
+    const url=new URL(route.request().url());
+    const path=url.pathname;
+    if(route.request().method()!=='GET')return route.fulfill({status:403,json:{error:'Fixture blocks writes'}});
+    if(path==='/api/auth')throw Error('Private owner UI must not request member authentication.');
+    const feeds=[{name:'weather_test',description:'Fixture aged observation',state:'CONNECTED',transport:'rest',age_sec:0,stale_after_sec:60,last_source_ts:old,last_update_utc:new Date().toISOString(),latency_ms_p50:null,reliability:null,messages_total:1,errors_total:0,last_error:null,licensing_note:'Fixture only',settlement_grade:false}];
+    const data:Record<string,unknown>={
+      '/api/agents':{agents:[{name:'Agent-06-WeatherIntelligence',role:'Fixture worker',status:'WORKER_NOT_CONFIGURED',last_active_utc:null,decisions_count:null,errors_count:null,recent_logs:[]}]},
+      '/api/health':{feeds},'/api/calibration':{resolved_count:null,status:'EVIDENCE_UNAVAILABLE'},
+      '/api/best_trade':{available:false,status:'NO QUALIFIED TRADE AVAILABLE'},'/api/opportunities':{opportunities:[]},'/api/markets':{markets:[]},
+      '/api/portfolio':null,'/api/kill_switch':{is_halted:true},'/api/settings/kalshi':{connected:false}
+    };
+    if(path==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
+    return route.fulfill({json:data[path]??{}});
+  });
+  await page.goto('/');
+  await openMoreSection(page,isMobile,'Research agents');
+  await expect(page.getByText('WORKER_NOT_CONFIGURED',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Persistent worker activity is not verified/)).toBeVisible();
+  await openMoreSection(page,isMobile,'Data status');
+  const registry=page.getByRole('region',{name:'External feed registry'});
+  await expect(registry.getByText('Fixture aged observation')).toBeVisible();
+  await expect(registry.getByText('STALE',{exact:true})).toBeVisible();
+  await expect(registry.getByText('Not certified as settlement source.',{exact:false})).toBeVisible();
+  await openMoreSection(page,isMobile,'Model accuracy');
+  await expect(page.getByText('Independent model certification not established.')).toBeVisible();
+  await expect(page.getByRole('region',{name:'Model calibration'}).getByText('Unavailable',{exact:true})).toHaveCount(4);
+});

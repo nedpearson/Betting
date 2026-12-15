@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Betting OS" />
-    <meta name="description" content="Wall Street–grade quantitative prediction intelligence and automated execution system for Kalshi event contracts." />
+    <meta name="description" content="Compare market prices, review weather research, save opportunities, and track your own Kalshi bets." />
     <title>Betting Intelligence OS | Quantitative Prediction Trading</title>
   </head>
   <body class="bg-[#070b0e] text-slate-200 antialiased selection:bg-emerald-500/20 selection:text-emerald-300">
@@ -19,10 +19,25 @@
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(function(err) {
-            console.warn('ServiceWorker registration omitted:', err);
-          });
+        let hadController = Boolean(navigator.serviceWorker.controller);
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadController && !reloaded) {
+            reloaded = true;
+            window.location.reload();
+          }
+          hadController = true;
+        });
+        window.addEventListener('load', async () => {
+          try {
+            const registration = await navigator.serviceWorker.register('/sw.js', {updateViaCache:'none'});
+            const check = () => registration.update().catch(() => {});
+            check();
+            window.addEventListener('pageshow', check);
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') check();
+            });
+          } catch (err) { console.warn('Service worker unavailable:', err); }
         });
       }
     </script>

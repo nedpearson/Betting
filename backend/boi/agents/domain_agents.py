@@ -222,18 +222,8 @@ class NewsVerificationAgent(BaseAgent):
             self._task = None
 
     async def _poll_loop(self) -> None:
-        bulletins = [
-            ("Federal Reserve Board", "FOMC Policy Assessment: Target range maintained with balanced risks", "Official statement released following benchmark rate review.", "https://federalreserve.gov"),
-            ("National Weather Service", "Freeze Watch & Hard Freeze Warning Issued for Northern Plains", "NOAA station observation confirms unseasonable Arctic air mass.", "https://weather.gov"),
-            ("Bureau of Labor Statistics", "Consumer Price Index Data Release Verification Confirmed", "Monthly inflation indices cross-verified with BLS benchmark records.", "https://bls.gov"),
-            ("CFTC Regulatory Division", "Designated Contract Market Compliance Certification Standard", "Regulatory framework check for licensed event contract execution.", "https://cftc.gov"),
-        ]
-        b_idx = 0
         while self._running:
-            self.mark_active()
-            src, title, summary, url = bulletins[b_idx % len(bulletins)]
-            b_idx += 1
-            self.verify_and_record(source=src, title=title, summary=summary, url=url)
+            self.status = "NOT_CONFIGURED"
             await asyncio.sleep(30.0)
 
     def verify_and_record(self, source: str, title: str, summary: str, url: str) -> None:

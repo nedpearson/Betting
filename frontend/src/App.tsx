@@ -1,20 +1,11 @@
+import { MarketOverview } from './components/MarketOverview';
+import { MarketReviewPanel } from './components/MarketReviewPanel';
+import { ResearchTerminal } from './components/ResearchTerminal';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Header
 } from './components/Header';
 import type { FreshnessState } from './components/Header';
-import { 
-  BestTradeCard 
-} from './components/BestTradeCard';
-import { 
-  OpportunitiesTable 
-} from './components/OpportunitiesTable';
-import { 
-  MarketBrowser 
-} from './components/MarketBrowser';
-import { 
-  DomainViews 
-} from './components/DomainViews';
 import { 
   AgentCommandCenter 
 } from './components/AgentCommandCenter';
@@ -75,7 +66,6 @@ import {
   resumeTrading,
   fetchKillSwitchStatus,
   placeOrder,
-  subscribeEventStream,
 } from './api';
 
 import { 
@@ -95,7 +85,11 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<MainTabType>('decision');
+  const [activeTab, setActiveTab] = useState<MainTabType>(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision';
+  });
+  const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -114,6 +108,7 @@ export const App: React.FC = () => {
   const [isKalshiConnected, setIsKalshiConnected] = useState(false);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeTradeMarket, setActiveTradeMarket] = useState<Market | null>(null);
   const [tradeDefaults, setTradeDefaults] = useState<{
@@ -127,7 +122,7 @@ export const App: React.FC = () => {
   });
 
   const [selectedOppIndex, setSelectedOppIndex] = useState<number>(0);
-  const [selectedMarketCategory, setSelectedMarketCategory] = useState<string>('ALL');
+
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'warn' | 'info' } | null>(null);
   const [orderReceipt, setOrderReceipt] = useState<{
     ticker: string;
@@ -143,10 +138,11 @@ export const App: React.FC = () => {
 
   // Watchlist integration
   const { watchlist, isWatchlisted, toggleWatchlist } = useWatchlist();
+  const watchlistActions = { isWatchlisted, onToggleWatchlist: toggleWatchlist, watchlistLoading: false };
 
   // Truthful data freshness and connectivity monitoring
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const [lastDataReceivedAt, setLastDataReceivedAt] = useState<number>(Date.now());
+  const [lastDataReceivedAt, setLastDataReceivedAt] = useState<number>(0);
   const [lastDataAgeSec, setLastDataAgeSec] = useState<number>(0);
 
   const showToast = (text: string, type: 'success' | 'warn' | 'info' = 'info') => {
@@ -194,9 +190,11 @@ export const App: React.FC = () => {
 
   const dataFreshness: FreshnessState = !isOnline
     ? 'OFFLINE'
-    : lastDataAgeSec < 15
-    ? 'LIVE'
+    : !lastDataReceivedAt ? 'UNVERIFIED'
+    // The server caches Kalshi quotes for up to 45s, so under a minute is current.
     : lastDataAgeSec < 60
+    ? 'LIVE'
+    : lastDataAgeSec < 180
     ? 'DELAYED'
     : 'STALE';
 
@@ -230,29 +228,31 @@ export const App: React.FC = () => {
         fetchKillSwitchStatus(),
       ]);
 
-      if (bt.status === 'fulfilled') setBestTrade(bt.value);
-      if (opps.status === 'fulfilled') setOpportunities(opps.value);
-      if (mkts.status === 'fulfilled') setMarkets(mkts.value);
-      if (agts.status === 'fulfilled') setAgents(agts.value);
-      if (port.status === 'fulfilled' && port.value) {
-        const cashVal = parseFloat(port.value.available_cash || '0');
-        if (cashVal > 0 || !portfolio) {
-          setPortfolio(port.value);
-        }
-      }
-      if (hlt.status === 'fulfilled') setFeeds(hlt.value);
-      if (cal.status === 'fulfilled') setCalibration(cal.value);
+      setBestTrade(bt.status === 'fulfilled' ? bt.value : null);
+      setOpportunities(opps.status === 'fulfilled' ? opps.value : []);
+      setMarkets(prev => mkts.status === 'fulfilled' ? mkts.value : prev.map(m => ({
+        ...m, is_stale: true, yes_bid: null, yes_ask: null, no_bid: null, no_ask: null, spread: null,
+      })));
+      setAgents(agts.status === 'fulfilled' ? agts.value : []);
+      setPortfolio(port.status === 'fulfilled' ? port.value : null);
+      setFeeds(hlt.status === 'fulfilled' ? hlt.value : []);
+      setCalibration(cal.status === 'fulfilled' ? cal.value : null);
       if (ks.status === 'fulfilled' && ks.value) {
         setIsHalted(Boolean(ks.value.is_halted || ks.value.status === 'HALTED'));
       }
 
-      setLastDataReceivedAt(Date.now());
+      // Freshness = newest time the server actually fetched a live (non-stale) quote from Kalshi.
+      const fetchTimes = mkts.status === 'fulfilled'
+        ? mkts.value.filter(m => !m.is_stale && typeof m.fetched_at === 'string').map(m => Date.parse(m.fetched_at!)).filter(t => Number.isFinite(t) && t <= Date.now() + 5000)
+        : [];
+      setLastDataReceivedAt(fetchTimes.length ? Math.min(Date.now(), Math.max(...fetchTimes)) : 0);
     } catch (err) {
       console.error('Error refreshing data', err);
     } finally {
       setIsRefreshing(false);
+      setRefreshRevision(revision => revision + 1);
     }
-  }, [portfolio]);
+  }, []);
 
   useEffect(() => {
     checkKalshiConnection();
@@ -268,7 +268,7 @@ export const App: React.FC = () => {
 
     const startPolling = () => {
       if (!pollInterval) {
-        // Poll every 8 seconds in active foreground (supplemented by SSE pushes)
+        // Poll every 8 seconds in the foreground (the only update mechanism)
         pollInterval = setInterval(refreshAll, 8000);
       }
     };
@@ -294,25 +294,10 @@ export const App: React.FC = () => {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     startPolling();
 
-    // EventSource real-time stream subscription for instantaneous updates
-    const unsubscribe = subscribeEventStream((eventType, data) => {
-      if (eventType === 'recommendation.issued') {
-        showToast(`New Trade Candidate Issued for ${data.ticker}`, 'info');
-        refreshAll();
-      } else if (eventType === 'fill') {
-        showToast(`Order filled: ${data.contracts}x ${data.ticker} @ $${data.fill_price}`, 'success');
-        refreshAll();
-      } else if (eventType === 'safety.halt') {
-        setIsHalted(true);
-        showToast(`SAFETY HALT TRIGGERED: ${data.reason}`, 'warn');
-        refreshAll();
-      }
-    });
 
     return () => {
       stopPolling();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      unsubscribe();
     };
   }, [refreshAll]);
 
@@ -383,8 +368,10 @@ export const App: React.FC = () => {
   const handleResumeTrading = async () => {
     try {
       const res = await resumeTrading();
-      setIsHalted(false);
-      showToast(`TRADING RESUMED: ${res.reason || 'Safety halt cleared'}`, 'success');
+      // Trust only the server's confirmed state; never assume the change applied.
+      setIsHalted(Boolean(res?.is_halted));
+      if (res?.error) showToast(res.error, 'warn');
+      else showToast(`TRADING RESUMED: ${res.reason || 'Safety halt cleared'}`, 'success');
       refreshAll();
     } catch (err) {
       console.error('Failed to resume trading', err);
@@ -395,8 +382,9 @@ export const App: React.FC = () => {
   const handleTriggerKillSwitch = async () => {
     try {
       const res = await triggerKillSwitch();
-      setIsHalted(true);
-      showToast(`EMERGENCY KILL SWITCH ACTIVATED: ${res.reason || 'All trading paused'}`, 'warn');
+      setIsHalted(Boolean(res?.is_halted));
+      if (res?.error) showToast(res.error, 'warn');
+      else showToast(`EMERGENCY KILL SWITCH ACTIVATED: ${res.reason || 'All trading paused'}`, 'warn');
       refreshAll();
     } catch (err) {
       console.error('Failed to trigger kill switch', err);
@@ -406,9 +394,6 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#070b0e] text-slate-200 flex flex-col font-sans selection:bg-emerald-500/20 selection:text-emerald-300 relative overflow-x-hidden">
-      {/* Ambient background glow */}
-      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[350px] bg-emerald-500/5 blur-[120px] pointer-events-none rounded-full z-0" />
-
       {/* Offline Status Warning Sticky Bar */}
       {!isOnline && (
         <div className="bg-rose-950/95 border-b border-rose-800 text-rose-200 px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-mono font-bold sticky top-0 z-50 shadow-lg">
@@ -563,7 +548,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar (5 Primary Sections + More Drawer) */}
+      {/* Primary mobile navigation */}
       <MobileNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -595,228 +580,52 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop Navigation Tabs */}
-      <div className="hidden sm:block border-b border-zinc-800 bg-[#0c1114]/90 backdrop-blur-md px-6 py-3 sticky top-[65px] z-30 shadow-md">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setActiveTab('decision')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'decision'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Compass className="w-5 h-5" />
-            <span>Top Trade</span>
-            {opportunities.length > 0 && (
-              <span className={`px-2 py-0.5 text-xs rounded-full font-black ${
-                activeTab === 'decision' ? 'bg-zinc-950 text-emerald-400' : 'bg-emerald-500 text-zinc-950'
-              }`}>
-                {opportunities.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('markets')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'markets'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Layers className="w-5 h-5" />
-            <span>All Markets</span>
-            <span className={`text-xs font-mono font-semibold ${
-              activeTab === 'markets' ? 'text-zinc-900' : 'text-zinc-400'
-            }`}>({markets.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('watchlist')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'watchlist'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Star className="w-5 h-5" />
-            <span>Watchlist</span>
-            {watchlist.length > 0 && (
-              <span className={`px-2 py-0.5 text-xs rounded-full font-black ${
-                activeTab === 'watchlist' ? 'bg-zinc-950 text-emerald-400' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-              }`}>
-                {watchlist.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('portfolio')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'portfolio'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Briefcase className="w-5 h-5" />
-            <span>My Portfolio</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('feeds')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'feeds'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Activity className="w-5 h-5" />
-            <span>Data Feeds</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('agents')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'agents'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Bot className="w-5 h-5" />
-            <span>AI Agents</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('domains')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'domains'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Globe className="w-5 h-5" />
-            <span>Intel</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('calibration')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'calibration'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Target className="w-5 h-5" />
-            <span>Model Accuracy</span>
-          </button>
+      <nav aria-label="Main navigation" className="hidden border-b border-zinc-800/80 bg-[#0b1114] px-6 sm:block">
+        <div className="mx-auto flex max-w-7xl items-center gap-1 py-2">
+          {([
+            { id: 'decision', label: 'Find bets', icon: Compass, count: 0 },
+            { id: 'portfolio', label: 'My bets', icon: Briefcase, count: portfolio?.open_positions_count || 0 },
+            { id: 'watchlist', label: 'Saved', icon: Star, count: watchlist.length },
+          ] as const).map(tab => <button type="button" key={tab.id} aria-current={activeTab === tab.id ? 'page' : undefined} aria-label={tab.label} onClick={() => setActiveTab(tab.id)} className={`flex min-h-12 items-center gap-2 rounded-xl px-5 text-sm font-semibold ${activeTab === tab.id ? 'bg-emerald-400/10 text-emerald-300' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}><tab.icon className="h-4 w-4" />{tab.label}{tab.count > 0 && <span aria-hidden="true" className="rounded-md bg-zinc-800 px-1.5 text-[11px] text-zinc-400">{tab.count}</span>}</button>)}
+          <button type="button" onClick={() => setIsMoreModalOpen(true)} className="ml-auto min-h-12 rounded-xl px-5 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-white">More</button>
         </div>
-      </div>
+      </nav>
 
       {/* Main Workspace Body */}
-      <main className="flex-1 p-3.5 sm:p-8 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
-        {activeTab === 'decision' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5">
-                  <Compass className="h-6 w-6 text-emerald-400" />
-                  Live Decision Desk &amp; Top Trade
-                </h2>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                  Continuously scans 1,000+ Kalshi markets for statistically defensible edges exceeding exchange fees and uncertainty bounds.
-                </p>
-              </div>
+      <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
+        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} />}
 
-              {!isKalshiConnected && (
-                <button
-                  onClick={() => setIsAccountModalOpen(true)}
-                  className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Key className="w-3.5 h-3.5" />
-                  <span>Link Kalshi Account</span>
-                </button>
-              )}
-            </div>
-
-            {/* Focal Point Decision Card with Multi-Trade Carousel & AI Thesis */}
-            <BestTradeCard
-              data={bestTrade}
-              opportunities={opportunities}
-              selectedIndex={selectedOppIndex}
-              onSelectIndex={setSelectedOppIndex}
-              markets={markets}
-              positions={portfolio?.positions || []}
-              onExecute={handleOpenTradeDrawer}
-              isExecuting={isExecuting}
-              onToggleWatchlist={toggleWatchlist}
-              isWatchlisted={bestTrade?.opportunity ? isWatchlisted(bestTrade.opportunity.ticker) : false}
-            />
-
-            {/* Candidate Leaderboard */}
-            <div className="space-y-2">
-              <OpportunitiesTable
-                opportunities={opportunities}
-                selectedTicker={opportunities[selectedOppIndex]?.ticker}
-                onViewThesis={(item: any) => {
-                  const idx = opportunities.findIndex((o) => o.ticker === item.ticker);
-                  if (idx >= 0) {
-                    setSelectedOppIndex(idx);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }
-                }}
-                onSelect={(opp: any) => {
-                  const item = opp.payload || opp;
-                  const idx = opportunities.findIndex((o) => o.ticker === item.ticker);
-                  if (idx >= 0) setSelectedOppIndex(idx);
-                  const isNo = (item.action === 'BUY_NO');
-                  const side: 'yes' | 'no' = isNo ? 'no' : 'yes';
-                  const contracts = parseInt(item.recommended_contracts) || 10;
-                  const price = parseFloat(item.entry_price || item.max_entry_price || '0.50');
-                  handleOpenTradeDrawer(item.ticker, side, contracts, price);
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'markets' && (
-          <MarketBrowser 
-            markets={markets} 
-            initialCategory={selectedMarketCategory}
-            positions={portfolio?.positions || []}
-            onExecuteTrade={handleOpenTradeDrawer}
-            availableCash={portfolio?.available_cash}
-          />
-        )}
+        {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
 
         {activeTab === 'watchlist' && (
-          <WatchlistView
-            watchlist={watchlist}
-            markets={markets}
-            opportunities={opportunities}
-            onToggleWatchlist={toggleWatchlist}
-            onTrade={handleOpenTradeDrawer}
-            onSelectMarket={(m) => {
-              handleOpenTradeDrawer(m.ticker, 'yes', 10, parseFloat(m.yes_ask || '0.50'));
-            }}
-          />
+          <>
+            {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} refreshRevision={refreshRevision} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
+            <WatchlistView
+              watchlist={watchlist}
+              markets={markets}
+              opportunities={opportunities}
+              onToggleWatchlist={toggleWatchlist}
+              onSelectMarket={setWatchlistSelection}
+              onFindBets={() => setActiveTab('decision')}
+            />
+          </>
         )}
 
         {activeTab === 'domains' && (
-          <DomainViews />
+          <ResearchTerminal key="weather" initial="weather" />
         )}
 
         {activeTab === 'agents' && (
-          <AgentCommandCenter agents={agents} />
+          <AgentCommandCenter agents={agents} onOpenWeather={() => {setActiveTab("domains"); setTimeout(() => document.getElementById("mt-audit")?.scrollIntoView({behavior:"smooth"}), 100);}} />
         )}
 
         {activeTab === 'portfolio' && (
-          <PortfolioView 
-            portfolio={portfolio} 
-            onExecuteTrade={handleOpenTradeDrawer}
-            onOpenAccount={() => setIsAccountModalOpen(true)}
-            isKalshiConnected={isKalshiConnected}
+          <PortfolioView
+            portfolio={portfolio}
+            markets={markets}
+            loading={isRefreshing}
+            onRefresh={() => void refreshAll()}
+            onOpenSettings={() => setIsAccountModalOpen(true)}
           />
         )}
 
@@ -829,7 +638,7 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'calibration' && (
-          <CalibrationView data={calibration} />
+          <CalibrationView report={calibration} />
         )}
       </main>
     </div>

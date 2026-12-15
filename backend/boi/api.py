@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import secrets
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -18,6 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, SecretStr
 from sqlalchemy import select
 
+from .weatheredge_boundary import is_uncertified_weather
 from .agents import AgentSystem
 from .config import Settings, get_settings
 from .db import Database, MarketRecord, OrderRecord, RecommendationRecord
@@ -25,6 +28,7 @@ from .events import EventBus
 from .kalshi.auth import KalshiSigner
 from .money import D
 
+logger = logging.getLogger(__name__)
 security_bearer = HTTPBearer(auto_error=False)
 
 
@@ -51,9 +55,9 @@ def create_app(
     )
 
     def verify_admin(creds: HTTPAuthorizationCredentials = Security(security_bearer)) -> bool:
-        if not cfg.admin_token:
-            return True
-        if not creds or creds.credentials != cfg.admin_token.get_secret_value():
+        if not cfg.admin_token or not cfg.admin_token.get_secret_value().strip():
+            raise HTTPException(status_code=503, detail="Admin authorization is not configured")
+        if not creds or not secrets.compare_digest(creds.credentials.encode(), cfg.admin_token.get_secret_value().encode()):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin token")
         return True
 
@@ -77,7 +81,7 @@ def create_app(
     async def get_best_live_trade():
         """Prominently displays BEST LIVE TRADE RIGHT NOW or explains why NO QUALIFIED TRADE AVAILABLE."""
         best = agent_system.cio.best_live_opportunity
-        if best and best.status == "active":
+        if best and best.status == "active" and not is_uncertified_weather(best.payload):
             return {
                 "available": True,
                 "opportunity": best.payload,
@@ -96,7 +100,7 @@ def create_app(
     @app.get("/api/opportunities")
     async def get_opportunities():
         """Leaderboard of active trade candidates ranked by conservative ROI."""
-        recs = [r.payload for r in agent_system.cio.active_recommendations.values() if r.status == "active"]
+        recs = [r.payload for r in agent_system.cio.active_recommendations.values() if r.status == "active" and not is_uncertified_weather(r.payload)]
         recs.sort(key=lambda r: float(r.get("net_roi", 0)), reverse=True)
         return {"count": len(recs), "opportunities": recs}
 
@@ -236,8 +240,16 @@ def create_app(
         request: Request,
         _auth: bool = Depends(verify_admin),
     ):
+        if cfg.execution_mode.value == "live":
+            raise HTTPException(status_code=403, detail="Live execution is disabled in the research release")
+        if agent_system.risk_manager.is_halted:
+            raise HTTPException(status_code=403, detail="Central risk halt is active")
         body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid order parameters")
         ticker = body.get("ticker")
+        if is_uncertified_weather({"ticker": ticker}):
+            raise HTTPException(status_code=403, detail="Weather research is not independently certified")
         side = body.get("side")
         contracts = Decimal(str(body.get("contracts", "1")))
         limit_price = Decimal(str(body.get("limit_price", "0.50")))
@@ -331,7 +343,7 @@ def create_app(
         }
 
     @app.post("/api/settings/kalshi")
-    async def configure_kalshi(request: Request):
+    async def configure_kalshi(request: Request, _auth: bool = Depends(verify_admin)):
         """Verify and dynamically bind Kalshi API credentials."""
         body = await request.json()
         key_id = (body.get("key_id") or "").strip()

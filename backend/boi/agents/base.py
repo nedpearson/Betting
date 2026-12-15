@@ -52,7 +52,7 @@ class BaseAgent:
         return {
             "name": self.name,
             "role": self.role,
-            "status": self.status,
+            "status": ("STALE" if self.status == "ACTIVE" and (datetime.now(UTC) - self.last_active_utc).total_seconds() > 90 else self.status),
             "last_active_utc": self.last_active_utc.isoformat(),
             "decisions_count": self.decisions_count,
             "errors_count": self.errors_count,

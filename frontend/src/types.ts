@@ -36,17 +36,28 @@ export interface Market {
   close_time?: string | null;
   yes_bid?: string | null;
   yes_ask?: string | null;
+  no_bid?: string | null;
+  no_ask?: string | null;
+  event_ticker?: string | null;
   spread?: string | null;
   is_stale: boolean;
+  /** When the server fetched this quote from Kalshi (not the quote issuance time). */
+  fetched_at?: string | null;
+}
+
+export interface WatchlistActions {
+  isWatchlisted: (ticker: string) => boolean;
+  onToggleWatchlist: (ticker: string) => void;
+  watchlistLoading: boolean;
 }
 
 export interface AgentSnapshot {
   name: string;
   role: string;
   status: string;
-  last_active_utc: string;
-  decisions_count: number;
-  errors_count: number;
+  last_active_utc: string | null;
+  decisions_count: number | null;
+  errors_count: number | null;
   last_error?: string | null;
   recent_logs: Array<{
     ts: string;
@@ -65,7 +76,9 @@ export interface FeedHealth {
   stale_after_sec: number;
   last_update_utc: string | null;
   latency_ms_p50: number | null;
-  reliability: number;
+  reliability: number | null;
+  last_source_ts?: string | null;
+  probe_latency_ms?: number | null;
   messages_total: number;
   errors_total: number;
   last_error: string | null;
@@ -103,38 +116,54 @@ export interface TradeFill {
 export interface Position {
   ticker: string;
   side: string;
-  contracts: string;
-  avg_entry: string;
-  avg_entry_cents?: string;
+  contracts: string | null;
+  avg_entry: string | null;
+  avg_entry_cents?: string | null;
   current_mid?: string | null;
-  unrealized_pnl: string;
-  cost_basis: string;
-  max_payout?: string;
-  potential_profit?: string;
-  fees_paid?: string;
-  last_updated?: number | string;
+  current_value?: string | null;
+  unrealized_pnl: string | null;
+  realized_pnl?: string | null;
+  cost_basis: string | null;
+  cost_basis_excludes_fees?: boolean;
+  max_payout?: string | null;
+  potential_profit?: string | null;
+  fees_paid?: string | null;
+  last_updated?: number | string | null;
+  title?: string | null;
+  close_time?: string | null;
 }
 
 export interface PortfolioSummary {
-  starting_bankroll: string;
-  available_cash: string;
-  total_equity: string;
-  total_open_risk: string;
-  unrealized_pnl: string;
-  realized_pnl: string;
-  total_fees: string;
-  drawdown_pct: string;
+  starting_bankroll: string | null;
+  available_cash: string | null;
+  portfolio_value?: string | null;
+  total_equity: string | null;
+  total_cost_basis?: string | null;
+  total_open_risk: string | null;
+  unrealized_pnl: string | null;
+  realized_pnl: string | null;
+  total_fees: string | null;
+  drawdown_pct: string | null;
   open_positions_count: number;
   positions: Position[];
   resting_orders?: Order[];
   orders?: Order[];
   recent_fills?: TradeFill[];
+  positions_complete?: boolean;
+  orders_complete?: boolean;
+  fills_complete?: boolean;
+  status?: string;
+  error?: string;
+  verified_at?: string;
+  source_updated_ts?: number | null;
+  mapping_version?: number;
 }
 
 export interface CalibrationReport {
-  resolved_count: number;
-  brier_score?: number;
-  log_loss?: number;
-  expected_calibration_error?: number;
+  resolved_count: number | null;
+  note?: string;
+  brier_score?: number | null;
+  log_loss?: number | null;
+  expected_calibration_error?: number | null;
   status: string;
 }

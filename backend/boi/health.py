@@ -43,8 +43,8 @@ class FeedHealth:
         self.last_update_utc = datetime.now(UTC)
         self.messages_total += 1
         self.recent_results.append(True)
+        self.last_source_ts = source_ts
         if source_ts is not None:
-            self.last_source_ts = source_ts
             if latency_ms is None:
                 latency_ms = (self.last_update_utc - source_ts).total_seconds() * 1000
         if latency_ms is not None:
@@ -65,7 +65,11 @@ class FeedHealth:
     def age_sec(self) -> float | None:
         if self.last_update_mono is None:
             return None
-        return time.monotonic() - self.last_update_mono
+        receipt_age = time.monotonic() - self.last_update_mono
+        if self.last_source_ts is None or self.last_source_ts.tzinfo is None:
+            return None
+        source_age = (datetime.now(UTC) - self.last_source_ts).total_seconds()
+        return max(receipt_age, source_age) if source_age >= 0 else None
 
     @property
     def reliability(self) -> float:
@@ -79,7 +83,9 @@ class FeedHealth:
             return FeedState.NOT_CONFIGURED
         if not self.connected or self.last_update_mono is None:
             return FeedState.DISCONNECTED
-        age = self.age_sec or 0.0
+        age = self.age_sec
+        if age is None:
+            return FeedState.DEGRADED
         if age > self.stale_after_sec:
             return FeedState.STALE
         if self.reliability < 0.8:
@@ -88,7 +94,7 @@ class FeedHealth:
 
     @property
     def is_fresh(self) -> bool:
-        return self.state in (FeedState.CONNECTED, FeedState.DEGRADED)
+        return self.state == FeedState.CONNECTED
 
     def snapshot(self) -> dict:
         lat = sorted(self.latencies_ms)

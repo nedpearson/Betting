@@ -1,3 +1,7 @@
+import { weatherBridge } from './_weatheredge.js';
+import { review } from './_evidence_review.js';
+import { discussion, discussionSearch } from './_discussion.js';
+import { terminal } from './_terminal.js';
 import { tryProxyToBackend } from './_backend.js';
 
 interface CachedMarkets {
@@ -93,6 +97,7 @@ const TARGET_CHUNKS = [
 
 async function fetchLiveKalshiMarkets(): Promise<any[]> {
   const now = Date.now();
+  const fetchedAt = new Date(now).toISOString();
   if (marketsCache && now - marketsCache.ts < 45000 && marketsCache.markets.length > 200) {
     return marketsCache.markets;
   }
@@ -131,8 +136,12 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
   }
 
   const formatted = allRawMarkets.map((m: any) => {
-    const yesBid = m.yes_bid_dollars || (m.yes_bid ? (m.yes_bid / 100).toFixed(2) : null);
-    const yesAsk = m.yes_ask_dollars || (m.yes_ask ? (m.yes_ask / 100).toFixed(2) : null);
+    const quote = (dollars: unknown, cents: unknown) => {
+      if (typeof dollars === 'string' && /^\d+(\.\d+)?$/.test(dollars) && Number(dollars) >= 0 && Number(dollars) <= 1) return dollars;
+      return typeof cents === 'number' && Number.isFinite(cents) && cents >= 0 && cents <= 100 ? (cents / 100).toFixed(4) : null;
+    };
+    const yesBid = quote(m.yes_bid_dollars, m.yes_bid);
+    const yesAsk = quote(m.yes_ask_dollars, m.yes_ask);
     let spread: string | null = null;
     if (yesBid && yesAsk) {
       spread = (parseFloat(yesAsk) - parseFloat(yesBid)).toFixed(4);
@@ -149,15 +158,23 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
       close_time: m.close_time || null,
       yes_bid: yesBid,
       yes_ask: yesAsk,
+      no_bid: quote(m.no_bid_dollars, m.no_bid),
+      no_ask: quote(m.no_ask_dollars, m.no_ask),
+      event_ticker: typeof m.event_ticker === 'string' ? m.event_ticker : null,
       spread,
       is_stale: false,
+      // When this server pulled the quote from Kalshi. Kalshi's REST market list
+      // does not report when each quote was issued, so this is a fetch time.
+      fetched_at: fetchedAt,
     };
   });
 
   if (formatted.length >= 100 || !marketsCache) {
     marketsCache = { ts: now, markets: formatted };
   }
-  return formatted.length >= 100 ? formatted : (marketsCache?.markets || formatted);
+  // Never return a prior cached snapshot as freshly verified after a partial or failed refresh.
+  if (formatted.length >= 100 || !marketsCache) return formatted;
+  return marketsCache.markets.map(m => ({...m, is_stale: true}));
 }
 
 export default async function handler(req: any, res: any) {
@@ -166,6 +183,11 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 
+  if(req.query?.view==="weatheredge")return weatherBridge(req,res);
+  if(req.query?.view==="evidence_review")return review(req,res);
+  if(req.query?.view==="discussion_search")return discussionSearch(req,res);
+  if(req.query?.view==="discussion")return discussion(req,res);
+  if(req.query?.view)return terminal(req,res);
   const category = req.query?.category;
   const ticker = req.query?.ticker;
 
