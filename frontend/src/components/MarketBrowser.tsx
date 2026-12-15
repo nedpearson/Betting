@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import type { Market } from '../types';
 import { 
   Search, 
   Filter, 
@@ -12,7 +11,8 @@ import {
   TrendingUp, 
   Clock, 
   Activity,
-  DollarSign
+  DollarSign,
+  ArrowUpRight
 } from 'lucide-react';
 import { fetchMarketDetail } from '../api';
 

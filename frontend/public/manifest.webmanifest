@@ -1,14 +1,18 @@
 {
   "name": "Betting Intelligence OS",
   "short_name": "Betting OS",
-  "description": "Wall Street–grade quantitative prediction intelligence and automated execution system for Kalshi event contracts.",
+  "description": "Compare markets, save opportunities, and track your own Kalshi bets.",
   "start_url": "/",
   "id": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#070b0e",
   "theme_color": "#10b981",
-  "categories": ["finance", "utilities", "productivity"],
+  "categories": [
+    "finance",
+    "utilities",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -30,25 +34,40 @@
   ],
   "shortcuts": [
     {
-      "name": "Best Trade",
-      "short_name": "Best Trade",
-      "description": "View today's top mathematical opportunity",
+      "name": "Find bets",
+      "short_name": "Find bets",
+      "description": "Compare prices and review contracts",
       "url": "/?tab=decision",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
-      "name": "Live Markets",
-      "short_name": "Markets",
-      "description": "Explore live Kalshi contract order books",
-      "url": "/?tab=markets",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Portfolio",
-      "short_name": "Portfolio",
-      "description": "View verified cash, positions, and fills",
+      "name": "My bets",
+      "short_name": "My bets",
+      "description": "View your verified account and positions",
       "url": "/?tab=portfolio",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Saved",
+      "short_name": "Saved",
+      "description": "Watch your saved markets",
+      "url": "/?tab=watchlist",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

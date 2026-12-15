@@ -1,24 +1,11 @@
-import React from 'react';
-import { 
-  Bot, 
-  Globe, 
-  Target, 
-  Activity, 
-  ShieldAlert, 
-  Settings, 
-  Download, 
-  X, 
-  Briefcase,
-  History,
-  TrendingUp,
-  Sliders,
-  Bell
-} from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Activity, Bot, CloudSun, Download, Layers, Settings, ShieldAlert, Target, X } from 'lucide-react';
+import type { MainTabType } from './MobileNav';
 
 interface MobileMoreModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectTab: (tab: any) => void;
+  onSelectTab: (tab: MainTabType) => void;
   onOpenAccount: () => void;
   onOpenInstall: () => void;
   onTriggerKillSwitch: () => void;
@@ -26,160 +13,46 @@ interface MobileMoreModalProps {
   isKalshiConnected: boolean;
 }
 
-export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({
-  isOpen,
-  onClose,
-  onSelectTab,
-  onOpenAccount,
-  onOpenInstall,
-  onTriggerKillSwitch,
-  isHalted,
-  isKalshiConnected,
-}) => {
+export const MobileMoreModal: React.FC<MobileMoreModalProps> = ({ isOpen, onClose, onSelectTab, onOpenAccount, onOpenInstall, onTriggerKillSwitch, isHalted }) => {
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key === 'Tab') {
+        const items = dialog.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled])');
+        if (!items?.length) return;
+        const first = items[0], last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', onKey); previous?.focus(); };
+  }, [isOpen]);
   if (!isOpen) return null;
-
-  const navigateTo = (tab: any) => {
-    onSelectTab(tab);
-    onClose();
-  };
-
-  const menuSections = [
-    {
-      title: 'Advanced Analytics & Intelligence',
-      items: [
-        {
-          id: 'agents',
-          label: 'AI Agents Command Center',
-          desc: '16 specialized quantitative agents & operational state',
-          icon: Bot,
-          color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-          action: () => navigateTo('agents'),
-        },
-        {
-          id: 'domains',
-          label: 'WeatherEdge & Domain Intel',
-          desc: 'Private weather research and other domain intelligence',
-          icon: Globe,
-          color: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
-          action: () => navigateTo('domains'),
-        },
-        {
-          id: 'calibration',
-          label: 'Model Accuracy & Brier Score',
-          desc: 'Out-of-sample calibration audit, ECE & reliability curves',
-          icon: Target,
-          color: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
-          action: () => navigateTo('calibration'),
-        },
-        {
-          id: 'feeds',
-          label: 'Data Feeds & Connectivity',
-          desc: 'Kalshi REST/WS, Open-Meteo, Coinbase & NOAA streams',
-          icon: Activity,
-          color: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-          action: () => navigateTo('feeds'),
-        },
-      ],
-    },
-    {
-      title: 'Risk & Capital Operations',
-      items: [
-        {
-          id: 'account',
-          label: 'Kalshi Account & Shards',
-          desc: isKalshiConnected ? 'Connected to Kalshi Exchange' : 'Authenticate API keys',
-          icon: Settings,
-          color: isKalshiConnected
-            ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-            : 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-          action: () => {
-            onOpenAccount();
-            onClose();
-          },
-        },
-        {
-          id: 'risk',
-          label: isHalted ? 'Emergency Safety Halt Active' : 'Emergency Kill Switch',
-          desc: isHalted ? 'All trading paused. Tap to review' : 'Immediately halt all automated orders',
-          icon: ShieldAlert,
-          color: isHalted
-            ? 'text-rose-400 bg-rose-500/20 border-rose-500/40'
-            : 'text-rose-400 bg-rose-500/10 border-rose-500/20',
-          action: () => {
-            onTriggerKillSwitch();
-            onClose();
-          },
-        },
-        {
-          id: 'install',
-          label: 'Install App (PWA)',
-          desc: 'Add to iPhone or Android Home Screen for fullscreen operation',
-          icon: Download,
-          color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-          action: () => {
-            onOpenInstall();
-            onClose();
-          },
-        },
-      ],
-    },
+  const go = (tab: MainTabType) => { onSelectTab(tab); onClose(); };
+  const items = [
+    { label: 'Weather research', description: 'WeatherEdge, minuteTemp and forecasts', icon: CloudSun, action: () => go('domains') },
+    { label: 'Browse all markets', description: 'Explore more events and categories', icon: Layers, action: () => go('markets') },
+    { label: 'My Kalshi account', description: 'Account settings and balances', icon: Settings, action: () => { onClose(); onOpenAccount(); } },
+    { label: 'Install app', description: 'Add Betting to your home screen', icon: Download, action: () => { onClose(); onOpenInstall(); } },
   ];
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-[#0b1013] border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-6 animate-in slide-in-from-bottom duration-300">
-        
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-          <div>
-            <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-wider block">
-              Menu &amp; Tools
-            </span>
-            <h3 className="text-xl font-black text-white tracking-tight">
-              All Analytical Features
-            </h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Sections */}
-        {menuSections.map((sec, sIdx) => (
-          <div key={sIdx} className="space-y-2.5">
-            <h4 className="text-[11px] font-mono font-bold text-zinc-400 uppercase tracking-wider px-1">
-              {sec.title}
-            </h4>
-            <div className="grid grid-cols-1 gap-2.5">
-              {sec.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={item.action}
-                    className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#0e1417] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-left transition active:scale-98 group cursor-pointer"
-                  >
-                    <div className={`p-2.5 rounded-xl border shrink-0 ${item.color}`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-bold text-white group-hover:text-emerald-300 transition truncate">
-                        {item.label}
-                      </div>
-                      <div className="text-xs text-zinc-400 font-mono truncate">
-                        {item.desc}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
+  const advanced = [
+    { label: 'Data status', icon: Activity, action: () => go('feeds') },
+    { label: 'Research agents', icon: Bot, action: () => go('agents') },
+    { label: 'Model accuracy', icon: Target, action: () => go('calibration') },
+  ];
+  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label="More" className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-zinc-800 bg-[#10171a] p-5 shadow-2xl sm:rounded-2xl">
+      <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-semibold text-white">More</h2><button type="button" onClick={onClose} aria-label="Close menu" className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-800"><X className="h-5 w-5" /></button></div>
+      <div className="space-y-1">{items.map(item => <button type="button" key={item.label} onClick={item.action} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-zinc-800"><item.icon className="h-5 w-5 shrink-0 text-emerald-300" /><span><span className="block text-sm font-medium text-white">{item.label}</span><span className="block text-xs text-zinc-400">{item.description}</span></span></button>)}</div>
+      <div className="my-4 border-t border-zinc-800 pt-3"><p className="px-3 pb-2 text-xs text-zinc-500">More detail</p>{advanced.map(item => <button type="button" key={item.label} onClick={item.action} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm text-zinc-300 hover:bg-zinc-800"><item.icon className="h-4 w-4 text-zinc-500" />{item.label}</button>)}</div>
+      <button type="button" onClick={() => { onClose(); onTriggerKillSwitch(); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-rose-500/20 px-3 text-sm text-rose-300"><ShieldAlert className="h-4 w-4" />{isHalted ? 'Resume order execution' : 'Pause order execution'}</button>
     </div>
-  );
+  </div>;
 };

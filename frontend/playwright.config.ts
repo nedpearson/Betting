@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:4173';
+
 export default defineConfig({
   testDir: './tests',
+  testMatch: '**/*.spec.ts',
   timeout: 30000,
   expect: {
     timeout: 8000,
@@ -11,19 +14,25 @@ export default defineConfig({
   workers: 2,
   reporter: 'list',
   use: {
-    baseURL: process.env.TEST_BASE_URL || 'https://betting-bridgebox.vercel.app',
+    baseURL,
     trace: 'on-first-retry',
+  },
+  webServer: process.env.TEST_BASE_URL ? undefined : {
+    command: 'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
+    url: baseURL,
+    reuseExistingServer: !process.env.CI,
+    timeout: 30000,
   },
   projects: [
     {
-      name: 'Mobile Safari (iPhone 14)',
+      name: 'iPhone 14 (Chromium emulation)',
       use: { 
         ...devices['iPhone 14'],
         defaultBrowserType: 'chromium',
       },
     },
     {
-      name: 'Mobile Chrome (Pixel 7)',
+      name: 'Pixel 7 (Chromium emulation)',
       use: { ...devices['Pixel 7'] },
     },
     {

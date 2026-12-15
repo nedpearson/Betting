@@ -1,9 +1,13 @@
 import {test,expect} from '@playwright/test';
+import {openMoreSection} from './navigation';
+import {seedPrivateWatchlist} from './private-owner-fixture';
 test.use({serviceWorkers:'block'});
 test('market homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
+  await seedPrivateWatchlist(page);
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url());
     if(route.request().method()!=='GET' && !(url.pathname==='/api/markets'&&url.searchParams.get('view')==='weatheredge'&&url.searchParams.get('action')==='ticket'))throw Error('Unexpected write request');
+    if(url.pathname==='/api/auth')throw Error('Private owner UI must not request member authentication.');
     const now=new Date().toISOString(),view=url.searchParams.get('view');
     if(url.pathname==='/api/markets'&&view==='weatheredge'){
       const station=url.searchParams.get('city')==='chi'?'KMDW':'KNYC';
@@ -33,17 +37,18 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
   });
   await page.route('https://weatheredge.bridgebox.ai/**',route=>route.abort());
   await page.goto('/');
-  const overview=page.getByRole('region',{name:'Market overview'});
+  const overview=page.getByRole('region',{name:'Find bets',exact:true});
   await expect(overview.getByText('Fixture overview market',{exact:true})).toBeVisible();
-  await expect(overview.getByText('42.0%',{exact:true})).toBeVisible();
-  await overview.getByRole('button',{name:'Review contract & evidence'}).click();
+  await expect(overview.getByText('42.0%',{exact:true})).toHaveCount(0);
+  await overview.getByRole('button',{name:'Review bet',exact:true}).click();
   const desk=overview.getByRole('region',{name:'Contract research desk'});
   await expect(desk.getByRole('region',{name:'Contract review'})).toBeVisible();
+  await desk.getByText('More research',{exact:true}).click();
   await desk.getByRole('button',{name:'Search public discussions'}).click();
   await desk.getByRole('button',{name:/Fixture public comparison/}).click();
   await expect(desk.getByText('No eligible comments returned.')).toBeVisible();
   await desk.getByRole('button',{name:'Close review'}).click();
-  await overview.getByRole('button',{name:'Open integrated weather intelligence'}).click();
+  await openMoreSection(page,isMobile,'Weather research');
   const home=page.getByRole('region',{name:'BridgeBox Weather Terminal'});
   await expect(home).toBeVisible();
   await expect(home.getByText('50.0 °F',{exact:true})).toBeVisible();
@@ -53,6 +58,7 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
   await expect(privatePanel.getByText('Fixture forecast model',{exact:true})).toBeVisible();
   await privatePanel.getByRole('button',{name:'Run 30-day accuracy audit'}).click();
   await expect(privatePanel.getByText(/Fixture audit/)).toBeVisible();
+  await expect(privatePanel.getByText('Retrospective only; independent probability certification withheld.',{exact:true})).toBeVisible();
   await expect(home.locator('a[href*=weatheredge]')).toHaveCount(0);
   await home.getByRole('combobox',{name:'Research depth',exact:true}).selectOption('Advanced');
   await expect(home.getByText(/Original measurement: 10/)).toBeVisible();
@@ -64,10 +70,9 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
   await review.getByRole('button',{name:/Review NO/}).click();
   await review.getByLabel('Example contract quantity').fill('2');
   await expect(review.locator('[aria-label="Illustrative payout calculation"]')).toContainText('1.58');
-  await expect(review.getByText(/Live order submission is disabled/)).toBeVisible();
+  await expect(review.getByText(/No order is created here/)).toBeVisible();
   await expect(home.locator('iframe')).toHaveCount(0);
-  if(isMobile)await page.locator('nav').getByRole('button',{name:'Discover',exact:true}).click();
-  else await page.getByRole('button',{name:/^Discover/}).click();
+  await openMoreSection(page,isMobile,'Browse all markets');
   const discover=page.getByRole('region',{name:'BridgeBox Discover'});
   await discover.getByRole('button',{name:'Load exchange event catalog'}).click();
   await expect(discover.getByText('First fixture',{exact:true})).toBeVisible();
