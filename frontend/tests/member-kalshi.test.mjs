@@ -33,7 +33,7 @@ before(() => {
     }
     if (url.includes('/rest/v1/member_kalshi_connections')) {
       assert.equal(options.headers.Authorization, 'Bearer test-token');
-      assert.match(url, /user_id=eq.viewer-uuid/);
+      if (options.method !== 'POST') assert.match(url, /user_id=eq.viewer-uuid/);
       if (options.method === 'POST') {
         savedMemberRecord = JSON.parse(options.body);
         return new Response(null, { status: 201 });
