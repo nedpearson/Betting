@@ -31,8 +31,10 @@ export default async function handler(req: any, res: any) {
 
   let ticker: string | null = null;
   if (req.method !== 'GET') {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-    ticker = parseTicker(body.ticker);
+    let parsed: any;
+    try { parsed = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {}); }
+    catch { return res.status(400).json({ error: 'Invalid JSON request' }); }
+    ticker = parseTicker(parsed.ticker);
     if (!ticker) return res.status(400).json({ error: 'Invalid Kalshi market ticker' });
   }
 
