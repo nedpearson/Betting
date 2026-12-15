@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [integration/weatheredge-research, main]
   push:
-    branches: [fix/research-ui-regression-gates]
+    branches: [fix/research-ui-regression-gates, release/simple-private-ui]
 
 permissions:
   contents: read
@@ -22,9 +22,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm ci
-      - run: node --test test-pwa-update.mjs
+      - run: npm run typecheck
+      - run: npm run test:research
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Test compiled app using local fixtures only
@@ -46,6 +47,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: betting-ui-evidence
+          name: betting-private-ui-evidence
           path: frontend/test-results
           retention-days: 7

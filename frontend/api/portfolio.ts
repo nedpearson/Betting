@@ -16,7 +16,7 @@ export default async function handler(req: any, res: any) {
   }
 
   const creds = getKalshiCredentials(req);
-  if (!creds) return res.status(503).json({ status: 'unauthenticated', error: 'Account credentials unavailable' });
+  if (!creds) return res.status(503).json({ status: 'unauthenticated', error: 'No Kalshi API key is configured for this deployment.' });
 
   const [balRes, posRes, ordersRes, fillsRes] = await Promise.all([
     kalshiRequest('GET', '/portfolio/balance', undefined, creds),
@@ -25,8 +25,16 @@ export default async function handler(req: any, res: any) {
     kalshiRequest('GET', '/portfolio/fills?limit=25', undefined, creds),
   ]);
 
-  if (!balRes.ok || !posRes.ok || !ordersRes.ok || !fillsRes.ok) {
-    return res.status(503).json({ status: 'unavailable', error: 'Account data could not be verified' });
+  // Name each Kalshi lookup that failed (and its HTTP status) so the owner can see why cash is unavailable.
+  const failed = ([['balance', balRes], ['positions', posRes], ['orders', ordersRes], ['fills', fillsRes]] as const)
+    .filter(([, r]) => !r.ok).map(([name, r]) => ({ lookup: name, http_status: typeof r.status === 'number' ? r.status : null }));
+  if (failed.length) {
+    const authRejected = failed.some(f => f.http_status === 401 || f.http_status === 403);
+    const rateLimited = failed.some(f => f.http_status === 429);
+    const error = authRejected ? 'Kalshi rejected the saved API key. Check the key ID and private key in Vercel settings.'
+      : rateLimited ? 'Kalshi is rate-limiting requests. Try again in a minute.'
+      : 'Kalshi did not answer: ' + failed.map(f => f.lookup + (f.http_status ? ' (' + f.http_status + ')' : '')).join(', ') + '.';
+    return res.status(503).json({ status: 'unavailable', error, failed });
   }
   const result = mapPortfolio(balRes.data || {}, posRes.data || {}, ordersRes.data || {}, fillsRes.data || {}, new Date().toISOString());
   if (!result) return res.status(503).json({ status: 'unavailable', error: 'Kalshi returned incomplete account data' });

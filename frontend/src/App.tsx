@@ -72,7 +72,6 @@ import {
   resumeTrading,
   fetchKillSwitchStatus,
   placeOrder,
-  subscribeEventStream,
 } from './api';
 
 import { 
@@ -199,9 +198,10 @@ export const App: React.FC = () => {
   const dataFreshness: FreshnessState = !isOnline
     ? 'OFFLINE'
     : !lastDataReceivedAt ? 'UNVERIFIED'
-    : lastDataAgeSec < 15
-    ? 'LIVE'
+    // The server caches Kalshi quotes for up to 45s, so under a minute is current.
     : lastDataAgeSec < 60
+    ? 'LIVE'
+    : lastDataAgeSec < 180
     ? 'DELAYED'
     : 'STALE';
 
@@ -260,10 +260,11 @@ export const App: React.FC = () => {
         setIsHalted(Boolean(ks.value.is_halted || ks.value.status === 'HALTED'));
       }
 
-      if (hlt.status === 'fulfilled') {
-        const sourceTimes = hlt.value.filter(f => f.name === 'kalshi_rest' && f.state === 'CONNECTED' && f.last_source_ts).map(f => Date.parse(f.last_source_ts!)).filter(t => Number.isFinite(t) && t <= Date.now());
-        setLastDataReceivedAt(sourceTimes.length ? Math.max(...sourceTimes) : 0);
-      } else { setLastDataReceivedAt(0); }
+      // Freshness = newest time the server actually fetched a live (non-stale) quote from Kalshi.
+      const fetchTimes = mkts.status === 'fulfilled'
+        ? mkts.value.filter(m => !m.is_stale && typeof m.fetched_at === 'string').map(m => Date.parse(m.fetched_at!)).filter(t => Number.isFinite(t) && t <= Date.now() + 5000)
+        : [];
+      setLastDataReceivedAt(fetchTimes.length ? Math.min(Date.now(), Math.max(...fetchTimes)) : 0);
     } catch (err) {
       console.error('Error refreshing data', err);
     } finally {
@@ -286,7 +287,7 @@ export const App: React.FC = () => {
 
     const startPolling = () => {
       if (!pollInterval) {
-        // Poll every 8 seconds in active foreground (supplemented by SSE pushes)
+        // Poll every 8 seconds in active foreground (the only update mechanism)
         pollInterval = setInterval(refreshAll, 8000);
       }
     };
@@ -312,27 +313,12 @@ export const App: React.FC = () => {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     startPolling();
 
-    // EventSource real-time stream subscription for instantaneous updates
-    const unsubscribe = isOwner ? subscribeEventStream((eventType, data) => {
-      if (eventType === 'recommendation.issued') {
-        showToast(`New Trade Candidate Issued for ${data.ticker}`, 'info');
-        refreshAll();
-      } else if (eventType === 'fill') {
-        showToast(`Order filled: ${data.contracts}x ${data.ticker} @ $${data.fill_price}`, 'success');
-        refreshAll();
-      } else if (eventType === 'safety.halt') {
-        setIsHalted(true);
-        showToast(`SAFETY HALT TRIGGERED: ${data.reason}`, 'warn');
-        refreshAll();
-      }
-    }) : () => {};
 
     return () => {
       stopPolling();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      unsubscribe();
     };
-  }, [refreshAll, isOwner]);
+  }, [refreshAll]);
 
   const handleOpenAccount = () => {
     if (isOwner) setIsAccountModalOpen(true);
@@ -412,8 +398,10 @@ export const App: React.FC = () => {
     if (!isOwner) return;
     try {
       const res = await resumeTrading();
-      setIsHalted(false);
-      showToast(`TRADING RESUMED: ${res.reason || 'Safety halt cleared'}`, 'success');
+      // Trust only the server's confirmed state; never assume the change applied.
+      setIsHalted(Boolean(res?.is_halted));
+      if (res?.error) showToast(res.error, 'warn');
+      else showToast(`TRADING RESUMED: ${res.reason || 'Safety halt cleared'}`, 'success');
       refreshAll();
     } catch (err) {
       console.error('Failed to resume trading', err);
@@ -425,8 +413,9 @@ export const App: React.FC = () => {
     if (!isOwner) return;
     try {
       const res = await triggerKillSwitch();
-      setIsHalted(true);
-      showToast(`EMERGENCY KILL SWITCH ACTIVATED: ${res.reason || 'All trading paused'}`, 'warn');
+      setIsHalted(Boolean(res?.is_halted));
+      if (res?.error) showToast(res.error, 'warn');
+      else showToast(`EMERGENCY KILL SWITCH ACTIVATED: ${res.reason || 'All trading paused'}`, 'warn');
       refreshAll();
     } catch (err) {
       console.error('Failed to trigger kill switch', err);

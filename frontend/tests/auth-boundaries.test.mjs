@@ -18,7 +18,6 @@ const authenticatedEndpoints = [
   'api/health.ts',
   'api/markets.ts',
   'api/opportunities.ts',
-  'api/stream.ts',
 ];
 
 test('all private exchange endpoints require verified owner role', () => {

@@ -14,7 +14,7 @@ before(async()=>{
   delete process.env.BOI_BACKEND_URL;
   delete process.env.VITE_BACKEND_URL;
   delete process.env.BOI_LIVE_EXECUTION_CONFIRMED;
-  for(const name of ['markets','agents','health','portfolio','settings/kalshi','orders','kill_switch','calibration','best_trade','opportunities','stream']){
+  for(const name of ['markets','agents','health','portfolio','settings/kalshi','orders','kill_switch','calibration','best_trade','opportunities']){
     const output=await build({entryPoints:[new URL('../api/'+name+'.ts',import.meta.url).pathname],bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
     routes[name]=(await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'))).default;
   }

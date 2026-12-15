@@ -41,6 +41,14 @@ export interface Market {
   event_ticker?: string | null;
   spread?: string | null;
   is_stale: boolean;
+  /** When the server fetched this quote from Kalshi (not the quote issuance time). */
+  fetched_at?: string | null;
+}
+
+export interface WatchlistActions {
+  isWatchlisted: (ticker: string) => boolean;
+  onToggleWatchlist: (ticker: string) => void;
+  watchlistLoading: boolean;
 }
 
 export interface WatchlistActions {

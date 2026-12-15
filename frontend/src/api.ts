@@ -12,6 +12,22 @@ import type { MemberPortfolio } from './components/MemberPortfolioView';
 const BASE = '';
 
 async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> {
+  const response = await rawFetchNoCache(url, init);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+
+// For endpoints that explain failures in a JSON body (portfolio, kill switch):
+// return that body on an error status instead of throwing it away.
+async function fetchStructured(url: string, init?: RequestInit): Promise<any> {
+  const response = await rawFetchNoCache(url, init);
+  const body = await response.json().catch(() => null);
+  if (response.ok) return body;
+  if (body && typeof body === 'object' && (typeof body.error === 'string' || typeof body.status === 'string')) return body;
+  throw new Error(`HTTP ${response.status}`);
+}
+
+async function rawFetchNoCache(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, {
     ...init,
     credentials: 'same-origin',
@@ -26,7 +42,6 @@ async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> 
     window.dispatchEvent(new Event('boi:session-expired'));
     throw new Error('Session expired');
   }
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response;
 }
 
@@ -62,8 +77,7 @@ export async function fetchAgents(): Promise<AgentSnapshot[]> {
 }
 
 export async function fetchPortfolio(): Promise<PortfolioSummary> {
-  const res = await fetchNoCache(`${BASE}/api/portfolio?_t=${Date.now()}`);
-  return res.json();
+  return fetchStructured(`${BASE}/api/portfolio?_t=${Date.now()}`);
 }
 
 export async function fetchKalshiConnectionStatus(): Promise<{ connected: boolean }> {
@@ -99,17 +113,15 @@ export async function fetchSettings(): Promise<any> {
 }
 
 export async function triggerKillSwitch(): Promise<any> {
-  const res = await fetchNoCache(`${BASE}/api/kill_switch`, { method: 'POST' });
-  return res.json();
+  return fetchStructured(`${BASE}/api/kill_switch`, { method: 'POST' });
 }
 
 export async function resumeTrading(): Promise<any> {
-  const res = await fetchNoCache(`${BASE}/api/kill_switch?action=resume`, {
+  return fetchStructured(`${BASE}/api/kill_switch?action=resume`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'resume' }),
   });
-  return res.json();
 }
 
 export async function fetchKillSwitchStatus(): Promise<any> {
@@ -138,51 +150,3 @@ export async function placeOrder(
   return res.json();
 }
 
-export function subscribeEventStream(
-  onEvent: (type: string, data: any) => void
-): () => void {
-  const es = new EventSource(`${BASE}/api/stream`);
-
-  es.onmessage = (e) => {
-    try {
-      const parsed = JSON.parse(e.data);
-      onEvent('message', parsed);
-    } catch {
-      // heartbeats or control messages
-    }
-  };
-
-  es.addEventListener('recommendation.issued', (e: any) => {
-    try {
-      onEvent('recommendation.issued', JSON.parse(e.data));
-    } catch {}
-  });
-
-  es.addEventListener('recommendation.invalidated', (e: any) => {
-    try {
-      onEvent('recommendation.invalidated', JSON.parse(e.data));
-    } catch {}
-  });
-
-  es.addEventListener('ui.ticks', (e: any) => {
-    try {
-      onEvent('ui.ticks', JSON.parse(e.data));
-    } catch {}
-  });
-
-  es.addEventListener('fill', (e: any) => {
-    try {
-      onEvent('fill', JSON.parse(e.data));
-    } catch {}
-  });
-
-  es.addEventListener('safety.halt', (e: any) => {
-    try {
-      onEvent('safety.halt', JSON.parse(e.data));
-    } catch {}
-  });
-
-  return () => {
-    es.close();
-  };
-}
