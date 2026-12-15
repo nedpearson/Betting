@@ -43,10 +43,22 @@ export default async function handler(req: any, res: any) {
   }
 
   if (req.method === 'POST' || req.method === 'DELETE') {
-    const proxied = await tryProxyToBackend(isResume ? '/api/resume' : '/api/kill_switch', { method: 'POST' });
+    // The backend requires the admin bearer token for halt/resume. Send it server-to-server
+    // from BOI_ADMIN_TOKEN; it never reaches the browser.
+    const adminToken = String(process.env.BOI_ADMIN_TOKEN || '').trim();
+    const proxied = await tryProxyToBackend(isResume ? '/api/resume' : '/api/kill_switch', {
+      method: 'POST',
+      headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
+    });
     if (proxied.proxied && proxied.data) return res.status(200).json({ ...proxied.data, execution_available: true });
     if (proxied.configured) {
-      return res.status(502).json({ error: 'Risk service did not confirm the change.', ...standaloneStatus(), is_halted: true, status: 'HALTED' });
+      const why = proxied.status === 401 || proxied.status === 403 ? ' BOI_ADMIN_TOKEN is missing or does not match the risk service.'
+        : proxied.status === 503 ? ' The risk service has no admin token configured.' : '';
+      // Report the backend's real state rather than assuming the change failed one way or the other.
+      const current = await tryProxyToBackend('/api/kill_switch');
+      const halted = current.proxied && current.data ? Boolean(current.data.is_halted) : true;
+      return res.status(502).json({ error: 'Risk service did not confirm the change.' + why, status: halted ? 'HALTED' : 'ACTIVE',
+        is_halted: halted, execution_available: Boolean(current.proxied), time: new Date().toISOString() });
     }
     if (isResume && envHalted()) {
       return res.status(409).json({ error: 'Halt is set by the BOI_TRADING_HALTED deployment setting and cannot be cleared from the app.', ...standaloneStatus() });

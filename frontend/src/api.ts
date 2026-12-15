@@ -11,7 +11,23 @@ import type {
 const BASE = '';
 
 async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(url, {
+  const response = await rawFetchNoCache(url, init);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+
+// For endpoints that explain failures in a JSON body (portfolio, kill switch):
+// return that body on an error status instead of throwing it away.
+async function fetchStructured(url: string, init?: RequestInit): Promise<any> {
+  const response = await rawFetchNoCache(url, init);
+  const body = await response.json().catch(() => null);
+  if (response.ok) return body;
+  if (body && typeof body === 'object' && (typeof body.error === 'string' || typeof body.status === 'string')) return body;
+  throw new Error(`HTTP ${response.status}`);
+}
+
+async function rawFetchNoCache(url: string, init?: RequestInit): Promise<Response> {
+  return fetch(url, {
     ...init,
     cache: 'no-store',
     headers: {
@@ -20,8 +36,6 @@ async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> 
       ...(init?.headers || {}),
     },
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response;
 }
 
 export async function fetchBestTrade(): Promise<BestTradeResponse> {
@@ -56,8 +70,7 @@ export async function fetchAgents(): Promise<AgentSnapshot[]> {
 }
 
 export async function fetchPortfolio(): Promise<PortfolioSummary> {
-  const res = await fetchNoCache(`${BASE}/api/portfolio?_t=${Date.now()}`);
-  return res.json();
+  return fetchStructured(`${BASE}/api/portfolio?_t=${Date.now()}`);
 }
 
 export async function fetchHealth(): Promise<FeedHealth[]> {
@@ -78,17 +91,15 @@ export async function fetchSettings(): Promise<any> {
 }
 
 export async function triggerKillSwitch(): Promise<any> {
-  const res = await fetchNoCache(`${BASE}/api/kill_switch`, { method: 'POST' });
-  return res.json();
+  return fetchStructured(`${BASE}/api/kill_switch`, { method: 'POST' });
 }
 
 export async function resumeTrading(): Promise<any> {
-  const res = await fetchNoCache(`${BASE}/api/kill_switch?action=resume`, {
+  return fetchStructured(`${BASE}/api/kill_switch?action=resume`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'resume' }),
   });
-  return res.json();
 }
 
 export async function fetchKillSwitchStatus(): Promise<any> {
