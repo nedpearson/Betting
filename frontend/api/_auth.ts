@@ -94,6 +94,16 @@ export function clearSessionCookies(res: any): void {
   ]);
 }
 
+// Revoke the remote session when possible; clearing cookies is not a substitute for provider revocation.
+export async function revokeSession(req: any): Promise<void> {
+  const accessToken = readCookie(req, ACCESS_COOKIE);
+  if (!accessToken) return;
+  await authProvider('/logout', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + accessToken },
+  });
+}
+
 export function requestOriginAllowed(req: any): boolean {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return true;
   const origin = String(req.headers?.origin || '');
