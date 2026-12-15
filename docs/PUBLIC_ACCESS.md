@@ -1,0 +1,56 @@
+# Public sign-up and login — production activation
+
+## Current authorization model
+
+- Each visitor creates an individual Supabase Auth account and confirms their email.
+- All application API routes require a verified, cookie-backed user session.
+- New accounts have **viewer** permissions: shared market research, agents, alerts, and model diagnostics.
+- Only the user whose immutable Supabase Auth **user ID** matches `BOI_OWNER_USER_ID` can access the existing Kalshi portfolio, API-key settings, emergency trading controls, or order-submission endpoints.
+- Visitor accounts NEVER receive or use the site's owner Kalshi credentials.
+- Owner trading additionally requires `BOI_MODE=live` and the explicit confirmation flag. These flags should remain disabled while opening registrations.
+- Personal watchlists are currently isolated in local browser storage by authenticated user ID. Cross-device syncing and per-user Kalshi account connections are **not implemented**; do not market them as active.
+
+## Configure a dedicated Supabase Auth project
+
+Do **not** point these variables at an unrelated business application's Supabase project. Shared Auth pools could create cross-product access and privacy problems if another app has permissive RLS.
+
+1. Create a dedicated Supabase project for **Betting Intelligence OS** in the owner's chosen Supabase organization.
+2. In Authentication settings, enable email/password accounts, require email confirmation, configure signup abuse protection/rate limits and production SMTP capacity.
+3. Set **Site URL** to `https://betting.bridgebox.ai`.
+4. Add Redirect URLs `https://betting.bridgebox.ai` and `https://betting-bridgebox.vercel.app`. Only allow other preview origins for intentionally tested deployments.
+5. Obtain the project URL and publishable key. The publishable key is not a service-role secret.
+6. Configure the following **Vercel production** environment variables in project `betting-bridgebox`, and redeploy:
+
+   - `BOI_AUTH_URL=https://<your-dedicated-project-ref>.supabase.co`
+   - `BOI_AUTH_PUBLISHABLE_KEY=<publishable-key>`
+   - `BOI_PUBLIC_URL=https://betting.bridgebox.ai`
+   - `BOI_OWNER_USER_ID=<verified owner's Supabase auth.users.id>` after owner registration.
+
+7. Keep `BOI_MODE=intelligence_only` or `paper` and leave `BOI_LIVE_EXECUTION_CONFIRMED` unset until a separate live-order security audit.
+8. With Vercel Deployment Protection **still enabled**, test email signup/confirmation, login, logout, password reset, session expiry, and the owner/viewer authorization boundary. Confirm requests without cookies receive HTTP 401, and viewer requests to private endpoints receive HTTP 403. Run test suite and confirm the deployed SHA.
+9. **Only after those checks pass**, change Vercel project **SSO Protection from `all` to `preview`**. This makes the production domain shareable without letting public users bypass the app's own login. Keep preview deployments protected.
+
+Public sharing URLs:
+- https://betting.bridgebox.ai
+- https://betting-bridgebox.vercel.app
+
+## Go/no-go checks
+
+- Unauthenticated browser: login page only, API returns 401.
+- New verified account: read-only research; owner account and money controls are inaccessible.
+- User B cannot see or mutate User A's local watchlist on a shared browser profile.
+- Owner account: private portfolio visible after matching `BOI_OWNER_USER_ID`.
+- Unverified signup: cannot access any protected API.
+- Password reset: validated provider email link, password update succeeds.
+- Failed login, expired session, or provider outage: fail closed; no cached private records.
+- Owner trading: disabled without both server-side live execution gates.
+- No email/password, session, or Kalshi private keys exposed to JavaScript, query strings, logs, or public API responses.
+- Public site is not certified until real browser + API tests against the deployed production domain pass.
+
+## Operational notes
+
+Auth session cookies are HttpOnly, Secure in production, SameSite=Lax, and scoped to this hostname. This implementation does not use a service-role key. Browser navigation uses the app's existing mobile-first PWA frontend.
+
+Supabase can require externally configured SMTP, CAPTCHA and other abuse prevention for open public registration. Verify those before distributing the link widely.
+
+**This change does not create a new Supabase project or remove Vercel SSO Protection on its own.** Do not disable deployment protection until the dedicated Auth provider, owner mapping, and server-side authorization have been verified.
