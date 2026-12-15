@@ -45,7 +45,7 @@ const authRoute = await loadRoute('auth.ts');
 const ownerRoute = await loadRoute('orders.ts');
 const portfolioRoute = await loadRoute('portfolio.ts');
 const viewerRoute = await loadRoute('calibration.ts');
-const watchlistRoute = await loadRoute('watchlist.ts');
+const watchlistRoute = authRoute;
 
 function response() {
   const headers = new Map();
@@ -172,7 +172,10 @@ test('verified visitor can read only their authenticated watchlist', async () =>
     throw new Error('unexpected call');
   };
   const res = response();
-  await watchlistRoute.default(request('GET', 'boi_access=valid-access-token'), res);
+  const req = request('GET', 'boi_access=valid-access-token');
+  req.query.resource = 'watchlist';
+  req.query.resource = 'watchlist';
+  await watchlistRoute.default(req, res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body.tickers, ['KXTEST-ABC']);
   assert.match(queriedUrl, /select=ticker,created_at/);
