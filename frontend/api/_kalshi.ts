@@ -64,7 +64,7 @@ export async function kalshiRequest(
   method: string, endpoint: string, body?: any, creds?: KalshiCredentials | null
 ): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
-  const host = 'https://api.elections.kalshi.com';
+  const host = 'https://external-api.kalshi.com';
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
   if (creds) {
