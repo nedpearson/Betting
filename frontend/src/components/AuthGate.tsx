@@ -1,0 +1,221 @@
+import React, {
+  createContext, useCallback, useContext, useEffect, useState,
+} from 'react';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: 'owner' | 'viewer';
+}
+
+interface AuthState {
+  user: AuthUser | null;
+  logout: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthState>({
+  user: null,
+  logout: async () => {},
+});
+
+export function useAuth(): AuthState {
+  return useContext(AuthContext);
+}
+
+type Screen = 'login' | 'signup' | 'forgot' | 'reset';
+
+async function postAction(payload: Record<string, unknown>): Promise<any> {
+  const response = await fetch('/api/auth', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Unable to complete the request');
+  return data;
+}
+
+export function AuthGate({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [screen, setScreen] = useState<Screen>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [recovery, setRecovery] = useState<{ access_token: string; refresh_token: string } | null>(null);
+
+  const readSession = useCallback(async () => {
+    try {
+      const response = await fetch('/api/auth', { credentials: 'same-origin', cache: 'no-store' });
+      if (response.ok) {
+        const body = await response.json();
+        setUser(body.user || null);
+        setError('');
+      } else {
+        setUser(null);
+        if (response.status === 503) setError('Sign-in is not configured yet. The site owner must connect a dedicated authentication provider.');
+      }
+    } catch {
+      setUser(null);
+      setError('Cannot reach the sign-in service. Check your connection.');
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const access_token = params.get('access_token');
+    const refresh_token = params.get('refresh_token');
+    const type = params.get('type');
+    if (access_token && refresh_token) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (type === 'recovery') {
+        setRecovery({ access_token, refresh_token });
+        setScreen('reset');
+        setChecking(false);
+      } else {
+        void postAction({ action: 'adopt', access_token, refresh_token })
+          .then(() => { if (!disposed) void readSession(); })
+          .catch((err) => {
+            if (!disposed) { setChecking(false); setError(String(err.message)); }
+          });
+      }
+    } else {
+      void readSession();
+    }
+
+    const expired = () => { setUser(null); setScreen('login'); setError('Your session ended. Sign in again.'); };
+    window.addEventListener('boi:session-expired', expired);
+    return () => {
+      disposed = true;
+      window.removeEventListener('boi:session-expired', expired);
+    };
+  }, [readSession]);
+
+  const logout = useCallback(async () => {
+    try {
+      await postAction({ action: 'logout' });
+      setUser(null);
+      setScreen('login');
+      setPassword('');
+      setMessage('Signed out.');
+    } catch (err: any) {
+      setError(err.message || 'Sign out failed');
+    }
+  }, []);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      if (screen === 'reset') {
+        if (!recovery) throw new Error('Reset link is no longer available. Request another email.');
+        const result = await postAction({ action: 'reset', ...recovery, password });
+        setRecovery(null);
+        setPassword('');
+        setMessage(result.message || 'Password updated.');
+        await readSession();
+      } else {
+        const result = await postAction({ action: screen, email, password });
+        setPassword('');
+        if (result.authenticated) {
+          await readSession();
+        } else {
+          setMessage(result.message || 'Check your email for further instructions.');
+          if (screen !== 'forgot') setScreen('login');
+        }
+      }
+    } catch (err: any) {
+      setError(err.message || 'Request failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (checking) {
+    return (
+      <div className="min-h-screen bg-[#070b0e] text-white flex items-center justify-center p-6">
+        <p role="status" className="text-sm text-zinc-300">Verifying your session…</p>
+      </div>
+    );
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, logout }}>
+      {user ? children : (
+        <main className="min-h-screen bg-[#070b0e] text-white flex items-center justify-center px-4 py-10">
+          <div className="w-full max-w-md bg-[#10181c] border border-zinc-800 rounded-3xl shadow-2xl p-6 sm:p-9">
+            <div className="flex items-center gap-3 mb-7">
+              <span className="h-10 w-10 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-black">BI</span>
+              <div>
+                <h1 className="text-xl font-black tracking-tight">BETTING INTELLIGENCE OS</h1>
+                <p className="text-xs text-zinc-400">Verified market research • Personal account access</p>
+              </div>
+            </div>
+            <h2 className="text-2xl font-bold mb-2">
+              {screen === 'signup' ? 'Create an account' : screen === 'forgot' ? 'Reset your password' :
+                screen === 'reset' ? 'Choose a new password' : 'Welcome back'}
+            </h2>
+            <p className="text-sm text-zinc-400 mb-6">
+              {screen === 'signup' ? 'Sign up to browse live prediction-market research.' :
+                screen === 'forgot' ? 'We will email a reset link if your account exists.' :
+                screen === 'reset' ? 'Enter a new password to complete account recovery.' :
+                'Sign in to access your private dashboard.'}
+            </p>
+
+            {message && <p role="status" className="mb-4 rounded-xl border border-emerald-700 bg-emerald-950/40 text-emerald-200 px-4 py-3 text-sm">{message}</p>}
+            {error && <p role="alert" className="mb-4 rounded-xl border border-rose-700 bg-rose-950/40 text-rose-200 px-4 py-3 text-sm">{error}</p>}
+
+            <form onSubmit={submit} className="space-y-4">
+              {screen !== 'reset' && (
+                <label className="block text-sm font-semibold text-zinc-200">
+                  Email address
+                  <input name="email" type="email" autoComplete="email" required value={email}
+                    onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
+                    className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3.5 text-base text-white focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                </label>
+              )}
+              {screen !== 'forgot' && (
+                <label className="block text-sm font-semibold text-zinc-200">
+                  {screen === 'reset' ? 'New password' : 'Password'}
+                  <input name="password" type="password" autoComplete={screen === 'login' ? 'current-password' : 'new-password'}
+                    minLength={8} maxLength={128} required value={password}
+                    onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters"
+                    className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3.5 text-base text-white focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                </label>
+              )}
+              <button type="submit" disabled={busy}
+                className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black py-4 text-base transition disabled:opacity-50">
+                {busy ? 'Processing…' : screen === 'signup' ? 'Create account' : screen === 'forgot' ? 'Email reset link' :
+                  screen === 'reset' ? 'Save new password' : 'Sign in'}
+              </button>
+            </form>
+
+            <div className="mt-6 flex flex-wrap gap-3 items-center justify-between text-sm">
+              {screen === 'login' ? (
+                <>
+                  <button type="button" onClick={() => { setScreen('signup'); setError(''); setMessage(''); }} className="text-emerald-300 underline underline-offset-4">Create an account</button>
+                  <button type="button" onClick={() => { setScreen('forgot'); setError(''); setMessage(''); }} className="text-zinc-300 underline underline-offset-4">Forgot password?</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => { setScreen('login'); setError(''); setMessage(''); }} className="text-emerald-300 underline underline-offset-4">Back to sign in</button>
+              )}
+            </div>
+            <p className="mt-8 text-xs text-zinc-500 leading-relaxed">
+              Market intelligence is informational and does not guarantee profits. Trading availability depends on applicable age, location and exchange requirements. Other members cannot access the site owner's Kalshi account.
+            </p>
+          </div>
+        </main>
+      )}
+    </AuthContext.Provider>
+  );
+}
