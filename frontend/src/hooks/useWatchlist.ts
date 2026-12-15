@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../components/AuthGate';
 
-const STORAGE_KEY = 'boi_user_watchlist';
-const DEFAULT_WATCHLIST = ['KXHIGHDEN-26OCT23-T76', 'KXHIGHNY-26OCT23-T64'];
+const DEFAULT_WATCHLIST: string[] = [];
 
 export function useWatchlist() {
+  const { user } = useAuth();
+  const storageKey = 'boi_user_watchlist:' + (user?.id || 'anonymous');
   const [watchlist, setWatchlist] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -20,11 +22,19 @@ export function useWatchlist() {
   const saveWatchlist = useCallback((newList: string[]) => {
     setWatchlist(newList);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newList));
+      localStorage.setItem(storageKey, JSON.stringify(newList));
     } catch (e) {
       console.warn('Failed to persist watchlist:', e);
     }
-  }, []);
+  }, [storageKey]);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(storageKey);
+      const next = stored ? JSON.parse(stored) : [];
+      setWatchlist(Array.isArray(next) ? next.filter((v) => typeof v === 'string') : []);
+    } catch { setWatchlist([]); }
+  }, [storageKey]);
 
   const isWatchlisted = useCallback(
     (ticker: string) => {
