@@ -11,8 +11,9 @@ import type {
 const BASE = '';
 
 async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, {
+  const response = await fetch(url, {
     ...init,
+    credentials: 'same-origin',
     cache: 'no-store',
     headers: {
       'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -20,6 +21,12 @@ async function fetchNoCache(url: string, init?: RequestInit): Promise<Response> 
       ...(init?.headers || {}),
     },
   });
+  if (response.status === 401) {
+    window.dispatchEvent(new Event('boi:session-expired'));
+    throw new Error('Session expired');
+  }
+  if (!response.ok) throw new Error('Request failed: HTTP ' + response.status);
+  return response;
 }
 
 export async function fetchBestTrade(): Promise<BestTradeResponse> {
