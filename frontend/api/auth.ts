@@ -47,8 +47,10 @@ export default async function handler(req: any, res: any) {
         method: 'POST',
         body: JSON.stringify({ email }),
       });
-      if (!response.ok && response.status === 503) return res.status(503).json({ error: 'Email service unavailable' });
-      // Avoid disclosing whether an email address has an account.
+      if (!response.ok) {
+        // Do not expose whether a user exists, but never claim success after a provider failure.
+        return res.status(503).json({ error: 'Password recovery email could not be delivered. Try again later.' });
+      }
       return res.status(200).json({ success: true, message: 'If the account exists, a reset link has been sent.' });
     }
     if (typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 128) {
