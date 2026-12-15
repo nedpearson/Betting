@@ -1,14 +1,6 @@
 import React from 'react';
-import { 
-  Home, 
-  Layers, 
-  Star, 
-  Briefcase, 
-  Menu
-} from 'lucide-react';
-
+import { Compass, Bookmark, Briefcase, Menu } from 'lucide-react';
 export type MainTabType = 'decision' | 'markets' | 'watchlist' | 'portfolio' | 'domains' | 'agents' | 'feeds' | 'calibration';
-
 interface MobileNavProps {
   activeTab: MainTabType;
   onSelectTab: (tab: MainTabType) => void;
@@ -17,93 +9,14 @@ interface MobileNavProps {
   watchlistCount?: number;
   positionsCount?: number;
 }
-
-export const MobileNav: React.FC<MobileNavProps> = ({
-  activeTab,
-  onSelectTab,
-  onOpenMore,
-  opportunitiesCount = 0,
-  watchlistCount = 0,
-  positionsCount = 0,
-}) => {
-  const isMoreActive = ['domains', 'agents', 'feeds', 'calibration'].includes(activeTab);
-
-  const primaryTabs = [
-    {
-      id: 'decision' as const,
-      label: 'Markets',
-      icon: Home,
-      badge: null,
-      isActive: activeTab === 'decision',
-      action: () => onSelectTab('decision'),
-    },
-    {
-      id: 'markets' as const,
-      label: 'Discover',
-      icon: Layers,
-      badge: null,
-      isActive: activeTab === 'markets',
-      action: () => onSelectTab('markets'),
-    },
-    {
-      id: 'watchlist' as const,
-      label: 'Watchlist',
-      icon: Star,
-      badge: watchlistCount > 0 ? watchlistCount : null,
-      isActive: activeTab === 'watchlist',
-      action: () => onSelectTab('watchlist'),
-    },
-    {
-      id: 'portfolio' as const,
-      label: 'Portfolio',
-      icon: Briefcase,
-      badge: positionsCount > 0 ? positionsCount : null,
-      isActive: activeTab === 'portfolio',
-      action: () => onSelectTab('portfolio'),
-    },
-    {
-      id: 'more' as const,
-      label: 'More',
-      icon: Menu,
-      badge: null,
-      isActive: isMoreActive,
-      action: onOpenMore,
-    },
+export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab, onOpenMore, watchlistCount = 0, positionsCount = 0 }) => {
+  const tabs = [
+    { id: 'decision', label: 'Find bets', icon: Compass, count: 0, action: () => onSelectTab('decision') },
+    { id: 'portfolio', label: 'My bets', icon: Briefcase, count: positionsCount, action: () => onSelectTab('portfolio') },
+    { id: 'watchlist', label: 'Saved', icon: Bookmark, count: watchlistCount, action: () => onSelectTab('watchlist') },
+    { id: 'more', label: 'More', icon: Menu, count: 0, action: onOpenMore },
   ];
-
-  return (
-    <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090d10]/95 backdrop-blur-xl border-t border-zinc-800/90 px-1.5 py-2 flex items-center justify-around shadow-2xl safe-area-bottom">
-      {primaryTabs.map((tab) => {
-        const Icon = tab.icon;
-        const isActive = tab.isActive;
-
-        return (
-          <button
-            key={tab.id}
-            onClick={tab.action}
-            className={`flex flex-col items-center justify-center min-w-[56px] py-1 px-2 rounded-xl transition relative active:scale-95 cursor-pointer ${
-              isActive
-                ? 'text-emerald-400 font-bold'
-                : 'text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            <div className="relative">
-              <Icon className={`w-5 h-5 ${isActive ? 'scale-110' : ''} transition`} />
-              {tab.badge !== null && tab.badge > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 px-1.5 py-0.2 bg-emerald-500 text-zinc-950 text-[9px] font-black rounded-full font-mono shadow-sm">
-                  {tab.badge}
-                </span>
-              )}
-            </div>
-            <span className="text-[10px] font-mono mt-1 tracking-tight">
-              {tab.label}
-            </span>
-            {isActive && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-0.5 shadow-[0_0_6px_#34d399]" />
-            )}
-          </button>
-        );
-      })}
-    </nav>
-  );
+  return <nav aria-label="Mobile navigation" className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-zinc-800 bg-[#0b1114]/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-xl sm:hidden">
+    {tabs.map(tab => { const Icon = tab.icon; const active = activeTab === tab.id || (tab.id === 'more' && !['decision', 'portfolio', 'watchlist'].includes(activeTab)); return <button type="button" key={tab.id} onClick={tab.action} aria-current={active ? 'page' : undefined} aria-label={tab.label} className={`flex min-h-12 min-w-16 flex-col items-center justify-center gap-1 rounded-xl px-3 text-[11px] font-medium ${active ? 'text-emerald-300' : 'text-zinc-400 hover:text-zinc-200'}`}><span className="relative"><Icon className="h-5 w-5" />{tab.count > 0 && <span aria-hidden="true" className="absolute -right-2.5 -top-1 rounded-full bg-zinc-700 px-1 text-[9px] text-white">{tab.count}</span>}</span>{tab.label}</button>; })}
+  </nav>;
 };

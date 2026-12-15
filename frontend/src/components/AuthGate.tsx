@@ -47,6 +47,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [google, setGoogle] = useState<'checking' | 'available' | 'unavailable'>('checking');
   const [recovery, setRecovery] = useState<{ access_token: string } | null>(null);
   const initialLinkHandled = useRef(false);
 
@@ -74,6 +75,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     // browser into an identity supplied in a URL, including a valid confirmation link.
     if (!initialLinkHandled.current) {
       initialLinkHandled.current = true;
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('auth_error') === 'google' || url.searchParams.has('code')) {
+        // Only the server callback exchanges Google codes. A code pasted into
+        // the application URL must never establish a browser session.
+        for (const key of ['auth_error', 'code', 'state', 'sb_flow_id']) url.searchParams.delete(key);
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        setError('Google sign-in could not be verified or was cancelled. Try again, or use email and password.');
+      }
       const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
       const access_token = params.get('access_token');
       const refresh_token = params.get('refresh_token');
@@ -107,6 +116,22 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       window.removeEventListener('boi:session-expired', expired);
     };
   }, [readSession]);
+
+  useEffect(() => {
+    if (checking || user || (screen !== 'login' && screen !== 'signup')) return;
+    const controller = new AbortController();
+    void fetch('/api/auth?action=providers', {
+      credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+    }).then(async (response) => {
+      const result = await response.json().catch(() => ({}));
+      if (!controller.signal.aborted) {
+        setGoogle(response.ok && result.google?.available === true ? 'available' : 'unavailable');
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setGoogle('unavailable');
+    });
+    return () => controller.abort();
+  }, [checking, user, screen]);
 
   const logout = useCallback(async () => {
     try {
@@ -153,6 +178,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const continueWithGoogle = async () => {
+    if (busy || google !== 'available') return;
+    setError('');
+    setMessage('');
+    if (!isAdult) {
+      setError('Confirm that you are at least 18 years old to continue with Google.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await postAction({ action: 'google-start', is_adult: true });
+      const target = new URL(result.url);
+      const localDevelopment = window.location.protocol === 'http:' &&
+        ['localhost', '127.0.0.1'].includes(target.hostname) && target.protocol === 'http:';
+      if ((!localDevelopment && target.protocol !== 'https:') || target.pathname !== '/auth/v1/authorize' ||
+        target.searchParams.get('provider') !== 'google') throw new Error('Google sign-in is unavailable. Use email and password.');
+      window.location.assign(target.toString());
+    } catch (err: any) {
+      setError(err.message || 'Google sign-in could not be started. Try again.');
+      setBusy(false);
+    }
+  };
+
   if (checking) {
     return (
       <div className="min-h-screen bg-[#070b0e] text-white flex items-center justify-center p-6">
@@ -187,6 +235,26 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             {message && <p role="status" className="mb-4 rounded-xl border border-emerald-700 bg-emerald-950/40 text-emerald-200 px-4 py-3 text-sm">{message}</p>}
             {error && <p role="alert" className="mb-4 rounded-xl border border-rose-700 bg-rose-950/40 text-rose-200 px-4 py-3 text-sm">{error}</p>}
 
+            {(screen === 'login' || screen === 'signup') && (
+              <div className="mb-5 space-y-3">
+                <button type="button" onClick={continueWithGoogle} disabled={busy || google !== 'available'}
+                  className="w-full rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 font-bold py-3.5 text-base transition disabled:opacity-50">
+                  Continue with Google
+                </button>
+                {google === 'available' ? (
+                  <label className="flex gap-3 items-start text-sm text-zinc-300">
+                    <input type="checkbox" checked={isAdult} onChange={(e) => setIsAdult(e.target.checked)}
+                      className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-400" />
+                    <span>I confirm that I am at least 18 years old.</span>
+                  </label>
+                ) : (
+                  <p className="text-xs text-zinc-400">{google === 'checking' ? 'Checking Google sign-in…' :
+                    'Google sign-in is not available yet. Use email below.'}</p>
+                )}
+                <p className="text-center text-xs text-zinc-500 pt-2">or continue with email</p>
+              </div>
+            )}
+
             <form onSubmit={submit} className="space-y-4">
                 <label className="block text-sm font-semibold text-zinc-200">
                   {screen === 'reset' ? 'Email address for this reset link' : 'Email address'}
@@ -203,7 +271,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                     className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3.5 text-base text-white focus:outline-none focus:ring-2 focus:ring-emerald-400" />
                 </label>
               )}
-              {screen === 'signup' && (
+              {screen === 'signup' && google !== 'available' && (
                 <label className="flex gap-3 items-start text-sm text-zinc-300">
                   <input type="checkbox" checked={isAdult} onChange={(e) => setIsAdult(e.target.checked)}
                     required className="mt-1 h-5 w-5 shrink-0 accent-emerald-400" />

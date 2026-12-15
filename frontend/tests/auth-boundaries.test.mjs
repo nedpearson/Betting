@@ -44,7 +44,7 @@ test('live orders require explicit environment gates', () => {
 
 test('browser app is gated before mounting any private data components', () => {
   assert.match(read('src/main.tsx'), /<AuthGate><App \/><\/AuthGate>/);
-  assert.match(read('src/components/Header.tsx'), /Sign out/);
+  assert.match(read('src/components/MobileMoreModal.tsx'), /onClick=\{\(\) => void logout\(\)\}[\s\S]*Sign out/);
 });
 
 test('watchlists are server-persisted and require an authenticated owner row', () => {

@@ -28,6 +28,37 @@ Research freshness and model certification remain separate. No edge, trade, bala
 - Only the configured immutable `BOI_OWNER_USER_ID` receives the owner role. User-editable metadata cannot grant privileges.
 - The existing service worker does not cache API responses or an authenticated shell for offline replay.
 
+## Google sign-in (OAuth)
+
+Google uses the existing `/api/auth` function. No additional serverless function, browser auth SDK, service-role key, or database grant is required. Email/password signup, confirmation, recovery, and sign-out remain available.
+
+### Provider configuration
+
+1. Create a Google OAuth client of type **Web application** for the intended application. Its authorized redirect URI is exactly `https://leiuafiiotcthwomcwzo.supabase.co/auth/v1/callback`. This is the Supabase callback, not the application's `/api/auth` endpoint. Configure the consent screen and publish it for the intended audience; a client in testing mode is limited to its approved test users.
+2. Configure that client ID and client secret in the dedicated Supabase project's Google provider, then enable the provider. Keep the client secret in Supabase. The application does not need or expose it.
+3. Set the server-only `BOI_AUTH_OAUTH_SECRET` in each intended Vercel environment to a dedicated cryptographically random **32-byte key encoded as standard base64** (44 characters ending in `=`). Generate and enter it through the secret-management workflow, without logging or committing it. Do not reuse the member Kalshi encryption key. Rotating this OAuth key invalidates pending Google sign-ins; it does not change existing app sessions or member ciphertext.
+4. Keep `BOI_PUBLIC_URL=https://betting.bridgebox.ai` for production. The application sends Google through Supabase and requests the app callback `https://betting.bridgebox.ai/api/auth?action=google-callback&state=<random-transaction-nonce>`. Supabase Auth's redirect validator allows the Site URL's exact scheme, hostname, and port with this callback path/query. The app additionally refuses to start or complete Google sign-in on a request host that differs from `BOI_PUBLIC_URL`.
+5. For an explicitly approved preview, set its own `BOI_PUBLIC_URL` and add only that preview's callback pattern to Supabase's redirect allowlist. The literal pattern is `https://<approved-preview-host>/api/auth\?action=google-callback&state=*`; the backslash quotes the literal question mark in Supabase's glob syntax. In TOML, put that pattern in a single-quoted string, or escape the backslash in a double-quoted string. Do not allow arbitrary Vercel hosts or a third-party wildcard. A preview still configured with the production public URL intentionally reports Google unavailable.
+
+`GET /api/auth?action=providers` exposes only `{ "google": { "available": true | false } }`. Availability requires valid app configuration, the expected request host, and a successful Supabase `GET /auth/v1/settings` response whose `external.google` value is exactly `true`. A missing key, disabled provider, or settings outage leaves the Google button disabled with an explanation. The enabled flag is not proof that Google consent and credentials work; complete a real sign-in before claiming the integration is live.
+
+### Callback and session protections
+
+- Starting Google requires a same-origin POST and the same adult self-declaration used for public signup. The server fixes the provider and callback origin; it ignores caller-supplied redirect destinations.
+- Each start creates a random PKCE verifier, an independent random transaction nonce, and a ten-minute expiry. The verifier and transaction are encrypted with AES-256-GCM in a host-only, HttpOnly, Secure, SameSite=Lax cookie. The production cookie uses the `__Host-` prefix. Only the S256 challenge and callback nonce go into the authorization URL.
+- The server callback requires the matching encrypted cookie, nonce, origin, and expiry before exchanging an authorization code with Supabase using `grant_type=pkce`. It accepts no caller-supplied access or refresh tokens. Supabase verifies the code/verifier binding and single-use code.
+- The callback then verifies the issued access token through `/user`, requires a confirmed email and a Google identity, issues the existing HttpOnly session cookies, clears the transaction cookie, and redirects to the fixed application root. Failed verification revokes the temporary provider session where possible. Callback responses are not cached and suppress referrers.
+- The most recently started Google transaction replaces an earlier pending one. Password login, password recovery, and sign-out also clear pending Google transactions, preventing a stale callback from replacing a later browser identity. Failure does not replace an existing application session.
+- The owner role still requires the exact verified `BOI_OWNER_USER_ID`. A Google email, profile field, or user-editable metadata never grants owner access. A distinct Google user UUID receives ordinary member isolation unless the owner mapping is deliberately configured for that verified UUID.
+
+### Google verification
+
+Run `node --test tests/auth-google.test.mjs tests/auth-callbacks.test.mjs tests/auth-runtime.test.mjs` from `frontend`, plus the application typecheck. Run `tests/auth-google.spec.ts` in browser CI. Fixtures cover provider unavailability, the age declaration, navigation, callback errors, and rejecting pasted authorization codes; server tests cover PKCE, transaction substitution/tampering/expiry, replay, confirmed identity checks, and owner-role isolation.
+
+On the exact intended deployment, verify provider availability, complete a real Google login, confirm the resulting immutable Supabase user UUID and role, sign out, and check a second member's isolation. Confirm that a copied callback URL in another browser cannot log that browser in. These live checks remain pending until the Google OAuth client and consent configuration exist and the user completes the provider's sign-in flow.
+
+Primary references: [Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), [PKCE flow](https://supabase.com/docs/guides/auth/sessions/pkce-flow), [Supabase redirect validation](https://github.com/supabase/auth/blob/9d6c7e76c4e3c4606ade700d8024a392bbb77884/internal/utilities/request.go), [public provider settings](https://github.com/supabase/auth/blob/9d6c7e76c4e3c4606ade700d8024a392bbb77884/internal/api/settings.go), [glob syntax](https://github.com/gobwas/glob/blob/v0.2.3/glob.go).
+
 ## Required configuration
 
 Configure `BOI_AUTH_URL`, `BOI_AUTH_PUBLISHABLE_KEY`, `BOI_PUBLIC_URL`, `BOI_OWNER_USER_ID`, and the sensitive `BOI_KALSHI_ENCRYPTION_KEY` in the intended Vercel environments. See `.env.example`. Do not commit actual credentials or copy secret values into issues, logs, screenshots, or PR descriptions.

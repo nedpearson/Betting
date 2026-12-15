@@ -42,3 +42,10 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:4173/manifest.webmanifest >/dev/null
           TEST_BASE_URL=http://127.0.0.1:4173 npm run test:mobile
+      - name: Save browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: betting-ui-evidence
+          path: frontend/test-results
+          retention-days: 7

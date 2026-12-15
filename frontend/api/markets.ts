@@ -136,8 +136,12 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
   }
 
   const formatted = allRawMarkets.map((m: any) => {
-    const yesBid = m.yes_bid_dollars || (m.yes_bid ? (m.yes_bid / 100).toFixed(2) : null);
-    const yesAsk = m.yes_ask_dollars || (m.yes_ask ? (m.yes_ask / 100).toFixed(2) : null);
+    const quote = (dollars: unknown, cents: unknown) => {
+      if (typeof dollars === 'string' && /^\d+(\.\d+)?$/.test(dollars) && Number(dollars) >= 0 && Number(dollars) <= 1) return dollars;
+      return typeof cents === 'number' && Number.isFinite(cents) && cents >= 0 && cents <= 100 ? (cents / 100).toFixed(4) : null;
+    };
+    const yesBid = quote(m.yes_bid_dollars, m.yes_bid);
+    const yesAsk = quote(m.yes_ask_dollars, m.yes_ask);
     let spread: string | null = null;
     if (yesBid && yesAsk) {
       spread = (parseFloat(yesAsk) - parseFloat(yesBid)).toFixed(4);
@@ -154,6 +158,9 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
       close_time: m.close_time || null,
       yes_bid: yesBid,
       yes_ask: yesAsk,
+      no_bid: quote(m.no_bid_dollars, m.no_bid),
+      no_ask: quote(m.no_ask_dollars, m.no_ask),
+      event_ticker: typeof m.event_ticker === 'string' ? m.event_ticker : null,
       spread,
       is_stale: false,
     };

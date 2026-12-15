@@ -84,15 +84,16 @@ function safeRequestBody(req: any): any {
   } catch { return null; }
 }
 
-function amount(value: any): string | null {
+function amount(value: any, places = 4): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
+  if (typeof value === 'string' && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim())) return null;
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
-  return n.toFixed(2);
+  return n.toFixed(places);
 }
 
 function dollars(raw: any, fixed: any): string | null {
-  if (typeof fixed === 'string' && /^-?\d+(\.\d{1,4})?$/.test(fixed)) return amount(fixed);
+  if (fixed !== undefined && fixed !== null) return amount(fixed);
   if (typeof raw === 'number' && Number.isFinite(raw)) return amount(raw / 100);
   return null;
 }
@@ -200,15 +201,20 @@ export async function handleMemberKalshi(req: any, res: any) {
     return res.status(502).json({ connected: true, error: 'Unexpected Kalshi portfolio response; data not verified' });
   }
 
-  const holdings = positions.data.market_positions.map((p: any) => ({
-    ticker: String(p.ticker || ''),
-    side: Number(p.position_fp) < 0 ? 'NO' : 'YES',
-    contracts: amount(Math.abs(Number(p.position_fp))),
-    exposure_dollars: amount(p.market_exposure_dollars),
-    realized_pnl_dollars: amount(p.realized_pnl_dollars),
-    fees_paid_dollars: amount(p.fees_paid_dollars),
-    last_updated_ts: p.last_updated_ts || null,
-  }));
+  const holdings = positions.data.market_positions.map((value: any) => {
+    const p = value && typeof value === 'object' ? value : {};
+    const signed = amount(p.position_fp, 2);
+    const quantity = signed === null ? null : Number(signed);
+    return {
+      ticker: typeof p.ticker === 'string' ? p.ticker : '',
+      side: quantity === null || quantity === 0 ? null : quantity < 0 ? 'NO' : 'YES',
+      contracts: quantity === null ? null : amount(Math.abs(quantity), 2),
+      exposure_dollars: amount(p.market_exposure_dollars),
+      realized_pnl_dollars: amount(p.realized_pnl_dollars),
+      fees_paid_dollars: amount(p.fees_paid_dollars),
+      last_updated_ts: p.last_updated_ts || null,
+    };
+  }).filter((position: any) => position.contracts !== '0.00');
   return res.status(200).json({
     connected: true, status: 'verified_live',
     account: 'personal',
@@ -217,7 +223,7 @@ export async function handleMemberKalshi(req: any, res: any) {
     portfolio_value: holdingsValue,
     total_equity: amount(Number(cash) + Number(holdingsValue)),
     positions: holdings,
-    positions_complete: !positions.data.cursor,
+    positions_complete: !positions.data.cursor && holdings.every((position: any) => position.contracts !== null && position.ticker !== ''),
     checked_at: new Date().toISOString(),
     source_updated_ts: balance.data?.updated_ts ?? null,
     read_only: true,

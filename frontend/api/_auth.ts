@@ -63,20 +63,20 @@ export function errorMessage(body: any): string {
   return String(body?.msg || body?.error_description || body?.message || body?.error || 'Authentication failed');
 }
 
-function readCookie(req: any, name: string): string | null {
+export function readCookie(req: any, name: string): string | null {
   const header = String(req.headers?.cookie || '');
   const entry = header.split(';').map((v) => v.trim()).find((v) => v.startsWith(name + '='));
   if (!entry) return null;
   try { return decodeURIComponent(entry.slice(name.length + 1)); } catch { return null; }
 }
 
-function formatCookie(name: string, value: string, maxAge: number): string {
+export function formatCookie(name: string, value: string, maxAge: number): string {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   return name + '=' + encodeURIComponent(value) + '; Path=/; HttpOnly; SameSite=Lax' + secure +
     '; Max-Age=' + maxAge;
 }
 
-export function setSessionCookies(res: any, session: any): void {
+export function setSessionCookies(res: any, session: any, additionalCookies: string[] = []): void {
   const accessToken = String(session?.access_token || '');
   const refreshToken = String(session?.refresh_token || '');
   if (!accessToken || !refreshToken) throw new Error('Provider did not return a complete session');
@@ -84,13 +84,15 @@ export function setSessionCookies(res: any, session: any): void {
   res.setHeader('Set-Cookie', [
     formatCookie(ACCESS_COOKIE, accessToken, expiresIn),
     formatCookie(REFRESH_COOKIE, refreshToken, 60 * 60 * 24 * 30),
+    ...additionalCookies,
   ]);
 }
 
-export function clearSessionCookies(res: any): void {
+export function clearSessionCookies(res: any, additionalCookies: string[] = []): void {
   res.setHeader('Set-Cookie', [
     formatCookie(ACCESS_COOKIE, '', 0),
     formatCookie(REFRESH_COOKIE, '', 0),
+    ...additionalCookies,
   ]);
 }
 

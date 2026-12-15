@@ -94,7 +94,7 @@ import {
 export const App: React.FC = () => {
   const { user } = useAuth();
   const isOwner = user?.role === 'owner';
-  const [activeTab, setActiveTab] = useState<MainTabType>('decision');
+  const [activeTab, setActiveTab] = useState<MainTabType>(() => { const tab = new URLSearchParams(window.location.search).get('tab'); return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision'; });
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
@@ -232,8 +232,8 @@ export const App: React.FC = () => {
         isOwner ? fetchKillSwitchStatus() : Promise.resolve(null),
       ]);
 
-      if (bt.status === 'fulfilled') setBestTrade(bt.value);
-      if (opps.status === 'fulfilled') setOpportunities(opps.value);
+      setBestTrade(bt.status === 'fulfilled' ? bt.value : null);
+      setOpportunities(opps.status === 'fulfilled' ? opps.value : []);
       setMarkets(prev => mkts.status === 'fulfilled' ? mkts.value : prev.map(m => ({...m,is_stale:true})));
       setAgents(agts.status === 'fulfilled' ? agts.value : []);
       if (isOwner) {
@@ -630,141 +630,35 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop Navigation Tabs */}
-      <div className="hidden sm:block border-b border-zinc-800 bg-[#0c1114]/90 backdrop-blur-md px-6 py-3 sticky top-[65px] z-30 shadow-md">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setActiveTab('decision')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'decision'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Compass className="w-5 h-5" />
-            <span>Markets</span>
-            {opportunities.length > 0 && (
-              <span className={`px-2 py-0.5 text-xs rounded-full font-black ${
-                activeTab === 'decision' ? 'bg-zinc-950 text-emerald-400' : 'bg-emerald-500 text-zinc-950'
-              }`}>
-                {opportunities.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('markets')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'markets'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Layers className="w-5 h-5" />
-            <span>Discover</span>
-            <span className={`text-xs font-mono font-semibold ${
-              activeTab === 'markets' ? 'text-zinc-900' : 'text-zinc-400'
-            }`}>({markets.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('watchlist')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'watchlist'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Star className="w-5 h-5" />
-            <span>Watchlist</span>
-            {watchlist.length > 0 && (
-              <span className={`px-2 py-0.5 text-xs rounded-full font-black ${
-                activeTab === 'watchlist' ? 'bg-zinc-950 text-emerald-400' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-              }`}>
-                {watchlist.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('portfolio')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'portfolio'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Briefcase className="w-5 h-5" />
-            <span>My Portfolio</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('feeds')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'feeds'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Activity className="w-5 h-5" />
-            <span>Data Feeds</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('agents')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'agents'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Bot className="w-5 h-5" />
-            <span>AI Agents</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('domains')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'domains'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Globe className="w-5 h-5" />
-            <span>WeatherEdge &amp; Intel</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('calibration')}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-bold transition cursor-pointer ${
-              activeTab === 'calibration'
-                ? 'bg-emerald-500 text-zinc-950 font-black shadow-lg shadow-emerald-500/20'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
-            }`}
-          >
-            <Target className="w-5 h-5" />
-            <span>Model Accuracy</span>
-          </button>
+      <nav aria-label="Main navigation" className="hidden border-b border-zinc-800/80 bg-[#0b1114] px-6 sm:block">
+        <div className="mx-auto flex max-w-7xl items-center gap-1 py-2">
+          {([
+            { id: 'decision', label: 'Find bets', icon: Compass, count: 0 },
+            { id: 'portfolio', label: 'My bets', icon: Briefcase, count: isOwner ? portfolio?.open_positions_count || 0 : memberPortfolio?.positions?.length || 0 },
+            { id: 'watchlist', label: 'Saved', icon: Star, count: watchlist.length },
+          ] as const).map(tab => <button type="button" key={tab.id} aria-current={activeTab === tab.id ? 'page' : undefined} aria-label={tab.label} onClick={() => setActiveTab(tab.id)} className={`flex min-h-12 items-center gap-2 rounded-xl px-5 text-sm font-semibold ${activeTab === tab.id ? 'bg-emerald-400/10 text-emerald-300' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}><tab.icon className="h-4 w-4" />{tab.label}{tab.count > 0 && <span aria-hidden="true" className="rounded-md bg-zinc-800 px-1.5 text-[11px] text-zinc-400">{tab.count}</span>}</button>)}
+          <button type="button" onClick={() => setIsMoreModalOpen(true)} className="ml-auto min-h-12 rounded-xl px-5 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-white">More</button>
         </div>
-      </div>
+      </nav>
 
       {/* Main Workspace Body */}
-      <main className="flex-1 p-3.5 sm:p-8 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
+      <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
         {watchlistError && <p role="alert" className="rounded-xl border border-amber-700 bg-amber-950/25 p-3 text-sm text-amber-200">{watchlistError}</p>}
-        {activeTab === 'decision' && <MarketOverview markets={markets} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} watchlist={watchlistActions} /> }
+        {activeTab === 'decision' && <MarketOverview markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} /> }
 
         {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" watchlist={watchlistActions} />}
 
         {activeTab === 'watchlist' && (
           <>
           {watchlistLoading && <p role="status" className="text-sm text-zinc-400">Loading your saved watchlist…</p>}
-          {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} market={watchlistSelection} onClose={() => setWatchlistSelection(null)} />}
+          {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
           <WatchlistView
             watchlist={watchlist}
             markets={markets}
             opportunities={opportunities}
             onToggleWatchlist={toggleWatchlist}
-            onTrade={handleOpenTradeDrawer}
+            onFindBets={() => setActiveTab("decision")}
+            loading={watchlistLoading}
             onSelectMarket={setWatchlistSelection}
             readOnly={!isOwner}
           />
@@ -781,12 +675,15 @@ export const App: React.FC = () => {
 
         {activeTab === 'portfolio' && (
           isOwner ? <PortfolioView 
-            portfolio={portfolio} 
+            portfolio={portfolio}
+            markets={markets}
+            loading={isRefreshing}
             onRefresh={() => void refreshAll()}
             onOpenSettings={handleOpenAccount}
           /> : <MemberPortfolioView
             connected={isKalshiConnected}
             portfolio={memberPortfolio}
+            markets={markets}
             onConnect={handleOpenAccount}
             onRefresh={() => void refreshAll()}
             loading={isRefreshing}

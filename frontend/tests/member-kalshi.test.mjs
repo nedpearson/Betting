@@ -16,6 +16,10 @@ const keyPair = crypto.generateKeyPairSync('ed25519');
 const pem = keyPair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
 let savedMemberRecord = null;
 let exchangeCalls = [];
+const standardBalance = { balance_dollars: '91.2500', portfolio_value_dollars: '8.7500', updated_ts: 1797290000 };
+const standardPositions = { market_positions: [{ ticker: 'KXTEST-ABC', position_fp: '3.00', market_exposure_dollars: '1.5000', realized_pnl_dollars: '0.2500', fees_paid_dollars: '0.0200' }], cursor: '' };
+let balanceFixture = standardBalance;
+let positionsFixture = standardPositions;
 
 before(() => {
   process.env.BOI_AUTH_URL = 'https://auth.example.test';
@@ -49,21 +53,10 @@ before(() => {
       assert.equal(options.headers['KALSHI-ACCESS-KEY'], 'VIEWER-KEY-ID');
       assert.ok(options.headers['KALSHI-ACCESS-SIGNATURE'].length > 30);
       if (url.endsWith('/balance')) {
-        return new Response(JSON.stringify({
-          balance_dollars: '91.2500',
-          portfolio_value_dollars: '8.7500',
-          updated_ts: 1797290000,
-        }), { status: 200 });
+        return new Response(JSON.stringify(balanceFixture), { status: 200 });
       }
       if (url.includes('/positions')) {
-        return new Response(JSON.stringify({
-          market_positions: [{
-            ticker: 'KXTEST-ABC', position_fp: '3.00',
-            market_exposure_dollars: '1.5000', realized_pnl_dollars: '0.2500',
-            fees_paid_dollars: '0.0200',
-          }],
-          cursor: '',
-        }), { status: 200 });
+        return new Response(JSON.stringify(positionsFixture), { status: 200 });
       }
     }
     throw new Error('Unexpected request: ' + url);
@@ -129,13 +122,63 @@ test("member can view verified own balances and positions without owner's record
   const res = await call('GET', undefined, 'portfolio');
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.status, 'verified_live');
-  assert.equal(res.payload.available_cash, '91.25');
-  assert.equal(res.payload.total_equity, '100.00');
+  assert.equal(res.payload.available_cash, '91.2500');
+  assert.equal(res.payload.total_equity, '100.0000');
   assert.equal(res.payload.positions[0].ticker, 'KXTEST-ABC');
   assert.equal(res.payload.read_only, true);
   assert.ok(exchangeCalls.length >= 3);
   assert.ok(exchangeCalls.every(c => c.key === 'VIEWER-KEY-ID'));
   assert.ok(!JSON.stringify(res.payload).includes('encrypted_key'));
+});
+
+test('personal NO holdings preserve subcent money and use a positive contract quantity', async () => {
+  balanceFixture = { balance_dollars: '0.0001', portfolio_value_dollars: '1.2345' };
+  positionsFixture = { market_positions: [{ ticker: 'KXTEST-NO', position_fp: '-2.50', market_exposure_dollars: '0.3750', realized_pnl_dollars: '-0.0025', fees_paid_dollars: '0.0001' }], cursor: '' };
+  try {
+    const res = await call('GET', undefined, 'portfolio');
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.available_cash, '0.0001');
+    assert.equal(res.payload.total_equity, '1.2346');
+    const position = res.payload.positions[0];
+    assert.equal(position.side, 'NO');
+    assert.equal(position.contracts, '2.50');
+    assert.equal(position.exposure_dollars, '0.3750');
+    assert.equal(position.realized_pnl_dollars, '-0.0025');
+    assert.equal(position.fees_paid_dollars, '0.0001');
+    assert.ok(exchangeCalls.every(c => c.key === 'VIEWER-KEY-ID'));
+  } finally { balanceFixture = standardBalance; positionsFixture = standardPositions; }
+});
+
+test('personal positions with missing, blank or invalid quantities and amounts stay unavailable', async () => {
+  positionsFixture = { market_positions: [undefined, null, '', ' ', 'NaN', 'Infinity', '3broken'].map((quantity, index) => ({ ticker: 'UNKNOWN-' + index, position_fp: quantity, market_exposure_dollars: '', realized_pnl_dollars: 'NaN', fees_paid_dollars: ' ' })), cursor: '' };
+  try {
+    const res = await call('GET', undefined, 'portfolio');
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.positions_complete, false);
+    for (const position of res.payload.positions) {
+      assert.equal(position.side, null);
+      assert.equal(position.contracts, null);
+      assert.equal(position.exposure_dollars, null);
+      assert.equal(position.realized_pnl_dollars, null);
+      assert.equal(position.fees_paid_dollars, null);
+    }
+  } finally { positionsFixture = standardPositions; }
+});
+
+test('invalid personal balance cannot fall back to a stale legacy number while real zero remains valid', async () => {
+  try {
+    for (const bad of ['', ' ', 'NaN', 'Infinity', '3broken']) {
+      balanceFixture = { balance_dollars: bad, balance: 999999, portfolio_value_dollars: '1.00' };
+      const res = await call('GET', undefined, 'portfolio');
+      assert.equal(res.statusCode, 502, bad);
+      assert.equal(res.payload.available_cash, undefined);
+    }
+    balanceFixture = { balance_dollars: '0.0000', portfolio_value_dollars: '0.0000' };
+    const zero = await call('GET', undefined, 'portfolio');
+    assert.equal(zero.statusCode, 200);
+    assert.equal(zero.payload.available_cash, '0.0000');
+    assert.equal(zero.payload.total_equity, '0.0000');
+  } finally { balanceFixture = standardBalance; }
 });
 
 test('members may unlink only their own key via RLS-filtered delete', async () => {

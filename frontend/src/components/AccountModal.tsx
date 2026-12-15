@@ -14,6 +14,7 @@ import {
   Sliders,
   DollarSign
 } from 'lucide-react';
+import { holdingDisplay, portfolioCount, portfolioMoney, portfolioNumber } from './portfolioDisplay';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -154,13 +155,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
-  const money = (value: unknown) => (typeof value === 'string' || typeof value === 'number')
-    && String(value).trim() !== '' && Number.isFinite(Number(value))
-    ? '$' + Number(value).toFixed(2) : 'Unavailable';
-  const cashDisplay = money(portfolioData?.available_cash ?? accountInfo?.balance_dollars);
-  const equityDisplay = money(portfolioData?.total_equity);
-  const openRiskDisplay = money(portfolioData?.total_open_risk);
-  const positionsCount = portfolioData?.open_positions_count || 0;
+  const cashDisplay = portfolioMoney(portfolioData?.available_cash ?? accountInfo?.balance_dollars);
+  const equityDisplay = portfolioMoney(portfolioData?.total_equity);
+  const holdingsDisplay = portfolioMoney(portfolioData?.portfolio_value ?? accountInfo?.portfolio_value_dollars);
+  const accountPositions = Array.isArray(portfolioData?.positions)
+    ? portfolioData.positions.filter((position: any) => portfolioNumber(position.contracts) !== 0) : [];
+  const positionsCount = accountPositions.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
@@ -295,9 +295,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800">
-                  <span className="text-zinc-500 text-[10px] block font-semibold uppercase">Open Positions Risk</span>
+                  <span className="text-zinc-500 text-[10px] block font-semibold uppercase">Holdings Value</span>
                   <span className="text-zinc-300 text-base font-bold mt-1 block">
-                    {openRiskDisplay}
+                    {holdingsDisplay}
                   </span>
                 </div>
               </div>
@@ -305,15 +305,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               {positionsCount > 0 && portfolioData?.positions && (
                 <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800 space-y-2">
                   <span className="text-[10px] font-mono text-zinc-400 uppercase font-bold block">
-                    Active Open Positions ({positionsCount})
+                    Current Holdings ({positionsCount} shown)
                   </span>
                   <div className="space-y-1.5">
-                    {portfolioData.positions.map((pos: any, idx: number) => (
-                      <div key={idx} className="flex items-center justify-between text-xs font-mono p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
-                        <span className="font-bold text-white">{pos.ticker}</span>
-                        <span className="text-emerald-400 font-semibold">{pos.contracts}x YES @ ${pos.cost_basis}</span>
-                      </div>
-                    ))}
+                    {accountPositions.map((pos: any, idx: number) => {
+                      const holding = holdingDisplay(pos);
+                      return <div key={idx} className="space-y-1 text-xs p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                        <span className="block break-all font-medium text-white">{pos.ticker}</span>
+                        <span className="block text-emerald-400">{portfolioCount(holding.contracts)} contracts · {holding.side || 'Side unavailable'}</span>
+                        <span className="block text-zinc-400">Cost basis: {portfolioMoney(holding.cost)} (before fees)</span>
+                      </div>;
+                    })}
                   </div>
                 </div>
               )}
