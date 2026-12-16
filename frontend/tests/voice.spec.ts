@@ -65,7 +65,10 @@ test('voice search filters Find bets by city', async ({ page }) => {
   await page.goto('/');
   const overview = page.getByRole('region', { name: 'Find bets', exact: true });
   await expect(overview.getByRole('heading', { name: 'Fixture general contract' })).toBeVisible();
-  await say(page, 'weather in Chicago');
+  // Speech arrives word by word: the interim "weather" must not jump to Weather research.
+  await say(page, 'weather', false);
+  await page.evaluate(() => (window as any).__say('weather in', false));
+  await page.evaluate(() => (window as any).__say('weather in Chicago', true));
   await expect(overview.getByPlaceholder('Search a city, team or market')).toHaveValue('chicago');
   await expect(overview.getByRole('heading', { name: 'Fixture Chicago high temperature' })).toBeVisible();
   await expect(overview.getByRole('heading', { name: 'Fixture general contract' })).toHaveCount(0);

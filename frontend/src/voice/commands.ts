@@ -54,4 +54,17 @@ export function parseVoiceCommand(raw: string): VoiceCommand {
   return { type: 'unknown', heard: raw };
 }
 
+// Phrases that are a full command on their own but also start a longer one
+// ("weather" vs "weather in Chicago", "find bets" vs "find bets on Bitcoin",
+// "all" vs "all markets"). On interim results these wait for the final transcript.
+const EXTENDABLE = /^(weather|forecast|forecasts|temperature|temp|high|find bets|find a bet|find bet|find|bets|markets|all|search|look up|look for)$/;
+
+/** True when an interim transcript is safe to act on before the user stops talking. */
+export function actOnInterim(raw: string, command: VoiceCommand): boolean {
+  if (command.type === 'blocked' || command.type === 'help' || command.type === 'refresh' || command.type === 'account') return true;
+  if (command.type !== 'navigate' && command.type !== 'clear') return false;
+  const text = normalizeSpeech(raw);
+  return !EXTENDABLE.test(text) && !EXTENDABLE.test(text.replace(FILLER, '').trim());
+}
+
 export const VOICE_HELP = 'Try: "my bets", "saved", "weather in Chicago", "search Bitcoin", "refresh", "clear".';

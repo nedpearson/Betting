@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff } from 'lucide-react';
-import { parseVoiceCommand, type VoiceCommand } from '../voice/commands';
+import { actOnInterim, parseVoiceCommand, type VoiceCommand } from '../voice/commands';
 
 type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number;
@@ -13,10 +13,6 @@ function recognitionCtor(): (new () => Recognition) | null {
   const w = window as any;
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
-
-// Commands that are complete as soon as they are recognized; act on interim
-// results for these instead of waiting for the browser's end-of-speech pause.
-const instant = (c: VoiceCommand) => ['navigate', 'refresh', 'clear', 'help', 'account', 'blocked'].includes(c.type);
 
 export function VoiceButton({ onCommand }: { onCommand: (command: VoiceCommand, heard: string) => void }) {
   const Ctor = recognitionCtor();
@@ -47,7 +43,10 @@ export function VoiceButton({ onCommand }: { onCommand: (command: VoiceCommand, 
       // Prefer the first alternative that parses to a real command.
       const parsed = alternatives.map(t => ({ t, c: parseVoiceCommand(t) }));
       const hit = parsed.find(x => x.c.type !== 'unknown');
-      if (result.isFinal || (hit && instant(hit.c))) {
+      // Complete, unambiguous commands act on interim results instead of waiting
+      // for the browser's end-of-speech pause; anything that could still grow
+      // ("weather" -> "weather in Chicago") waits for the final transcript.
+      if (result.isFinal || (hit && actOnInterim(hit.t, hit.c))) {
         handled.current = true;
         const chosen = hit || parsed[0];
         commandRef.current(chosen.c, chosen.t);

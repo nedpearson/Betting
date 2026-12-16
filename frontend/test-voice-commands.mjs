@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {parseVoiceCommand} from './src/voice/commands.ts';
+import {parseVoiceCommand,actOnInterim} from './src/voice/commands.ts';
 const p=parseVoiceCommand;
 test('navigation phrases map to tabs, with natural filler',()=>{
   assert.deepEqual(p('My bets'),{type:'navigate',tab:'portfolio',label:'My bets'});
@@ -24,3 +24,11 @@ test('voice never trades',()=>{
     assert.equal(p(s).type,'blocked',s);
 });
 test('unknown speech is reported, not guessed',()=>{assert.equal(p('banana pancakes').type,'unknown');assert.equal(p('').type,'unknown')});
+
+test('interim results act only on commands that cannot grow',()=>{
+  const ok=t=>actOnInterim(t,p(t));
+  assert.equal(ok('go to saved'),true);assert.equal(ok('my bets'),true);assert.equal(ok('refresh'),true);
+  assert.equal(ok('sell everything'),true);
+  assert.equal(ok('weather'),false);assert.equal(ok('show me the weather'),false);assert.equal(ok('find bets'),false);
+  assert.equal(ok('all'),false);assert.equal(ok('weather in'),false);assert.equal(ok('search bitcoin'),false);
+});
