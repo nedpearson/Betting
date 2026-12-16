@@ -10,7 +10,20 @@ export async function seedPrivateWatchlist(page: Page, tickers: string[] = []) {
 }
 
 export async function privateOwnerFixture(page: Page, saved: string[] = []) {
-  const state = { requests: [] as { method: string; path: string }[] };
+  const pendingPortfolio: (() => void)[] = [];
+  const state = {
+    requests: [] as { method: string; path: string }[],
+    availableCash: '173.25',
+    totalEquity: '182.00',
+    portfolioUnavailable: false,
+    holdPortfolio: false,
+    allowKeyVerification: false,
+    keyChecks: [] as Record<string, unknown>[],
+    releasePortfolio() {
+      state.holdPortfolio = false;
+      pendingPortfolio.splice(0).forEach(resolve => resolve());
+    },
+  };
   await seedPrivateWatchlist(page, saved);
   const markets = [
     { ticker: 'FIXTURE-OWNER-HOLDING', title: 'Fixture owner holding', category: 'General', status: 'active',
@@ -22,15 +35,27 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
     const request = route.request();
     const url = new URL(request.url());
     state.requests.push({ method: request.method(), path: url.pathname });
+    if (request.method() === 'POST' && url.pathname === '/api/settings/kalshi' && state.allowKeyVerification) {
+      state.keyChecks.push(request.postDataJSON());
+      return route.fulfill({ json: { connected: true, balance_dollars: '999.99', mode: 'fixture-verification-only' } });
+    }
     if (request.method() !== 'GET')
       return route.fulfill({ status: 403, json: { error: 'Private owner fixture blocks every write, including orders and settings.' } });
     if (url.pathname === '/api/auth')
       return route.fulfill({ status: 404, json: { error: 'Member authentication is not part of this private production release.' } });
     if (url.pathname === '/api/stream')
       return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
+    if (url.pathname === '/api/portfolio') {
+      if (state.holdPortfolio) await new Promise<void>(resolve => pendingPortfolio.push(resolve));
+      if (state.portfolioUnavailable) return route.fulfill({ status: 503, json: {
+        status: 'unavailable', error: 'Fixture account refresh unavailable',
+        available_cash: null, portfolio_value: null, total_equity: null,
+      } });
+    }
     const portfolio = {
-      // Preserve the production response shape: no member fields or status required.
-      starting_bankroll: null, available_cash: '173.25', portfolio_value: '8.75', total_equity: '182.00',
+      // Match the verified private-owner production response, with no member fields.
+      status: 'verified_live',
+      starting_bankroll: null, available_cash: state.availableCash, portfolio_value: '8.75', total_equity: state.totalEquity,
       total_cost_basis: '0.88', total_open_risk: '0.88', unrealized_pnl: '0.04', realized_pnl: '0.00',
       total_fees: '0.02', drawdown_pct: null, open_positions_count: 1,
       positions: [{ ticker: 'FIXTURE-OWNER-HOLDING', side: 'YES', contracts: '2.00',

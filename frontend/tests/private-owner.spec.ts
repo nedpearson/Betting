@@ -4,7 +4,7 @@ import { PRIVATE_WATCHLIST_KEY, privateOwnerFixture } from './private-owner-fixt
 
 test.use({ serviceWorkers: 'block' });
 
-test('Fixture private My bets uses existing owner portfolio and settings routes without creating orders', async ({ page, isMobile }, testInfo) => {
+test('Fixture private My bets and account settings share one verified portfolio without creating orders', async ({ page, isMobile }, testInfo) => {
   const state = await privateOwnerFixture(page);
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Find bets', exact: true })).toBeVisible();
@@ -28,19 +28,91 @@ test('Fixture private My bets uses existing owner portfolio and settings routes 
   await page.screenshot({ path: screenshot, fullPage: true, animations: 'disabled' });
   await testInfo.attach('Private My bets — fixture data', { path: screenshot, contentType: 'image/png' });
 
-  const settingsReads = state.requests.filter(request => request.path === '/api/settings/kalshi').length;
+  const portfolioReads = state.requests.filter(request => request.path === '/api/portfolio').length;
   await openMoreSection(page, isMobile, 'My Kalshi account');
   const settings = page.getByRole('dialog', { name: 'Kalshi account', exact: true });
   await expect(settings).toBeVisible();
   await expect(settings.getByRole('heading', { name: 'Kalshi Account & Gateway', exact: true })).toBeVisible();
-  await expect(settings.getByText('CONFIGURED', { exact: true })).toBeVisible();
+  await expect(settings.getByText('VERIFIED', { exact: true })).toBeVisible();
   await expect(settings.getByText('$173.25', { exact: true }).first()).toBeVisible();
-  await expect.poll(() => state.requests.filter(request => request.path === '/api/settings/kalshi').length).toBeGreaterThan(settingsReads);
   await settings.getByRole('button', { name: 'Close account settings', exact: true }).click();
   await expect(settings).toHaveCount(0);
+  expect(state.requests.filter(request => request.path === '/api/portfolio')).toHaveLength(portfolioReads);
+  expect(state.requests.filter(request => request.path === '/api/settings/kalshi')).toEqual([]);
   expect(state.requests).toContainEqual({ method: 'GET', path: '/api/portfolio' });
   expect(state.requests.filter(request => request.path === '/api/auth')).toEqual([]);
   expect(state.requests.filter(request => request.method !== 'GET')).toEqual([]);
+});
+
+test('Fixture account refresh coalesces overlapping triggers and clears stale cash after failure', async ({ page }) => {
+  await page.clock.install();
+  const state = await privateOwnerFixture(page);
+  const portfolioReads = () => state.requests.filter(request => request.path === '/api/portfolio').length;
+  await page.goto('/?tab=portfolio');
+  await expect(page.getByRole('button', { name: 'My Kalshi account: $173.25', exact: true })).toBeVisible();
+  await expect.poll(portfolioReads).toBe(1);
+  await page.getByRole('button', { name: 'My Kalshi account: $173.25', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Kalshi account', exact: true });
+  await expect(settings.getByText('VERIFIED', { exact: true })).toBeVisible();
+  expect(portfolioReads()).toBe(1);
+
+  state.availableCash = '193.25';
+  state.totalEquity = '202.00';
+  state.holdPortfolio = true;
+  await settings.getByRole('button', { name: 'Refresh account balance', exact: true }).click();
+  await expect.poll(portfolioReads).toBe(2);
+  await expect(settings.getByText('CHECKING', { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.fastForward(31_000);
+  state.releasePortfolio();
+  await expect(settings.getByText('$193.25', { exact: true })).toBeVisible();
+  await expect(settings.getByText('$202.00', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'My Kalshi account: $193.25', exact: true })).toBeVisible();
+  await expect(settings.getByText('VERIFIED', { exact: true })).toBeVisible();
+  expect(portfolioReads()).toBe(2);
+
+  state.portfolioUnavailable = true;
+  await settings.getByRole('button', { name: 'Refresh account balance', exact: true }).click();
+  await expect(settings.getByText('UNAVAILABLE', { exact: true })).toBeVisible();
+  await expect(settings.getByText('Fixture account refresh unavailable', { exact: true })).toBeVisible();
+  await expect(settings.getByText('VERIFIED', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('$193.25', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('$202.00', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'My Kalshi account: Unavailable', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Current bets', exact: true })).toHaveCount(0);
+  expect(portfolioReads()).toBe(3);
+  expect(state.requests.filter(request => request.path === '/api/settings/kalshi')).toEqual([]);
+  expect(state.requests.filter(request => request.method !== 'GET')).toEqual([]);
+});
+
+test('Fixture temporary key verification never changes or refetches the persistent account', async ({ page }) => {
+  const state = await privateOwnerFixture(page);
+  state.portfolioUnavailable = true;
+  state.allowKeyVerification = true;
+  await page.goto('/?tab=portfolio');
+  await expect(page.getByText('Fixture account refresh unavailable', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'My Kalshi account: Unavailable', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Kalshi account', exact: true });
+  await expect(settings.getByText('UNAVAILABLE', { exact: true })).toBeVisible();
+  const portfolioReads = state.requests.filter(request => request.path === '/api/portfolio').length;
+  await settings.getByRole('button', { name: 'API Credentials', exact: true }).click();
+  await settings.getByLabel('Kalshi API Key ID', { exact: true }).fill('fixture-temporary-key');
+  await settings.getByLabel('RSA or Ed25519 Private Key (.pem)', { exact: true }).fill('fixture-only-private-key');
+  await settings.getByRole('button', { name: 'Verify Key', exact: true }).click();
+  await expect(settings.getByText(/Key verified for this check\. It was not saved\./)).toBeVisible();
+  await expect(settings.getByText('UNAVAILABLE', { exact: true })).toBeVisible();
+  await expect(settings.getByText('VERIFIED', { exact: true })).toHaveCount(0);
+  await expect(settings.getByLabel('RSA or Ed25519 Private Key (.pem)', { exact: true })).toHaveValue('');
+  await settings.getByRole('button', { name: 'Live Balance', exact: true }).click();
+  await expect(settings.getByText('Fixture account refresh unavailable', { exact: true })).toBeVisible();
+  await expect(page.getByText('$999.99', { exact: true })).toHaveCount(0);
+  expect(state.requests.filter(request => request.path === '/api/portfolio')).toHaveLength(portfolioReads);
+  expect(state.requests.filter(request => request.method === 'GET' && request.path === '/api/settings/kalshi')).toEqual([]);
+  expect(state.requests.filter(request => request.method !== 'GET')).toEqual([{ method: 'POST', path: '/api/settings/kalshi' }]);
+  expect(state.keyChecks).toEqual([{ key_id: 'fixture-temporary-key', private_key: 'fixture-only-private-key', fee_tier: 'retail' }]);
 });
 
 test('Fixture private Saved preserves existing items and original local persistence across reloads', async ({ page, isMobile }, testInfo) => {

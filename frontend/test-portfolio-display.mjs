@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
-const bundled = await build({ entryPoints: [new URL('./src/components/portfolioDisplay.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' });
+const bundled = await build({ entryPoints: [fileURLToPath(new URL('./src/components/portfolioDisplay.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' });
 const { exchangeBalanceDollars, holdingDisplay, portfolioMoney, portfolioCount, portfolioTimestamp, portfolioDate, transactionLabel } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 
 test('cards use the matching market name and close time, never a title or date invented from a ticker', () => {

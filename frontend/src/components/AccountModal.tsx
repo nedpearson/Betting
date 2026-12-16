@@ -14,18 +14,23 @@ import {
   Sliders,
   DollarSign
 } from 'lucide-react';
-import { exchangeBalanceDollars, holdingDisplay, portfolioCount, portfolioMoney, portfolioNumber } from './portfolioDisplay';
+import { holdingDisplay, portfolioCount, portfolioMoney, portfolioNumber } from './portfolioDisplay';
+import type { PortfolioSummary } from '../types';
 
 interface AccountModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAccountUpdated?: () => void;
+  portfolio: PortfolioSummary | null;
+  isRefreshing: boolean;
+  onRefresh: () => Promise<void>;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   onClose,
-  onAccountUpdated,
+  portfolio,
+  isRefreshing,
+  onRefresh,
 }) => {
   const [activeTab, setActiveTab] = useState<'credentials' | 'balances' | 'safety'>('balances');
   
@@ -36,53 +41,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [showKeyForm, setShowKeyForm] = useState(false);
   
   // Status State
-  const [isLoading, setIsLoading] = useState(false);
+  const [isVerifyingKey, setIsVerifyingKey] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
-  const [accountInfo, setAccountInfo] = useState<{
-    connected: boolean;
-    key_id?: string;
-    balance?: any;
-    balance_dollars?: string;
-    portfolio_value_dollars?: string;
-    mode?: string;
-    verified_at?: string;
-    error?: string;
-  } | null>(null);
-  const [portfolioData, setPortfolioData] = useState<any | null>(null);
-
-  // Fetch current Kalshi connection status and portfolio
-  const checkStatus = async () => {
-    setIsLoading(true);
-    setAccountInfo(null);
-    setPortfolioData(null);
-    try {
-      const [setRes, portRes] = await Promise.all([
-        fetch('/api/settings/kalshi', { credentials: 'same-origin', cache: 'no-store' }),
-        fetch('/api/portfolio', { credentials: 'same-origin', cache: 'no-store' }),
-      ]);
-      if (setRes.status === 401 || portRes.status === 401) window.dispatchEvent(new Event('boi:session-expired'));
-
-      if (setRes.ok) {
-        const data = await setRes.json();
-        setAccountInfo(data);
-        if (data.connected) {
-          setActiveTab('balances');
-        }
-      }
-
-      // Keep failure details too, so the modal can explain why cash is unavailable.
-      const pData = await portRes.json().catch(() => null);
-      if (pData) setPortfolioData(pData);
-    } catch (e) {
-      // Backend status call failed
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const connected = portfolio?.status === 'verified_live' && !portfolio.error;
+  const portfolioData = connected ? portfolio : null;
+  const isLoading = isRefreshing || isVerifyingKey;
 
   useEffect(() => {
     if (isOpen) {
-      checkStatus();
+      setActiveTab('balances');
     } else {
       setPrivateKeyPem('');
       setKeyId('');
@@ -107,6 +74,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   const handleConnectKalshi = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     if (!keyId.trim()) {
       setStatusMessage({ type: 'error', text: 'Please enter your Kalshi Key ID (UUID).' });
       return;
@@ -116,7 +84,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       return;
     }
 
-    setIsLoading(true);
+    setIsVerifyingKey(true);
     setStatusMessage({ type: 'info', text: 'Verifying this key with Kalshi…' });
 
     try {
@@ -140,7 +108,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           text: 'Key verified for this check. It was not saved. The persistent owner connection continues to use the configured server credentials.',
         });
         setShowKeyForm(true);
-        if (onAccountUpdated) onAccountUpdated();
       } else {
         setStatusMessage({ 
           type: 'error', 
@@ -150,13 +117,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     } catch (err: any) {
       setStatusMessage({ type: 'error', text: `Network error: ${err.message}` });
     } finally {
-      setIsLoading(false);
+      setIsVerifyingKey(false);
     }
   };
 
-  const cashDisplay = portfolioMoney(portfolioData?.available_cash ?? exchangeBalanceDollars(accountInfo?.balance, 'balance'));
+  const cashDisplay = portfolioMoney(portfolioData?.available_cash);
   const equityDisplay = portfolioMoney(portfolioData?.total_equity);
-  const holdingsDisplay = portfolioMoney(portfolioData?.portfolio_value ?? exchangeBalanceDollars(accountInfo?.balance, 'portfolio_value'));
+  const holdingsDisplay = portfolioMoney(portfolioData?.portfolio_value);
   const accountPositions = Array.isArray(portfolioData?.positions)
     ? portfolioData.positions.filter((position: any) => portfolioNumber(position.contracts) !== 0) : [];
   const positionsCount = accountPositions.length;
@@ -176,14 +143,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <h3 className="font-bold text-sm sm:text-base text-white font-mono">
                   Kalshi Account & Gateway
                 </h3>
-                {accountInfo?.connected ? (
+                {connected && !isRefreshing ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
-                    {accountInfo.verified_at ? 'VERIFIED' : 'CONFIGURED'}
+                    VERIFIED
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-zinc-400 bg-zinc-800/60 border border-zinc-700">
-                    {isLoading ? 'CHECKING' : accountInfo ? 'UNLINKED' : 'UNAVAILABLE'}
+                    {isRefreshing ? 'CHECKING' : portfolio?.status === 'unauthenticated' ? 'UNLINKED' : 'UNAVAILABLE'}
                   </span>
                 )}
               </div>
@@ -274,12 +241,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {cashDisplay}
                   </div>
                   <span className="text-[10px] text-zinc-500 font-mono mt-1 block">
-                    {cashDisplay === 'Unavailable' ? (typeof portfolioData?.error === 'string' ? portfolioData.error : 'Exchange balance could not be verified') : 'Exchange-reported account balance'}
+                    {cashDisplay === 'Unavailable' ? (typeof portfolio?.error === 'string' ? portfolio.error : 'Exchange balance could not be verified') : 'Exchange-reported account balance'}
                   </span>
                 </div>
                 <button
-                  onClick={checkStatus}
+                  onClick={() => void onRefresh()}
                   disabled={isLoading}
+                  aria-label="Refresh account balance"
                   className="p-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 hover:text-white transition cursor-pointer"
                   title="Refresh Balance"
                 >
@@ -336,16 +304,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           {/* TAB 2: API CREDENTIALS */}
           {activeTab === 'credentials' && (
             <div className="space-y-4">
-              {accountInfo?.connected && !showKeyForm ? (
+              {connected && !showKeyForm ? (
                 <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
                   <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
                     <CheckCircle2 className="w-5 h-5" />
-                    <span>{accountInfo.verified_at ? 'Kalshi account verified' : 'Owner connection configured'}</span>
+                    <span>Kalshi account verified</span>
                   </div>
                   <p className="text-xs text-zinc-300 leading-relaxed font-mono">
                     The owner account uses the credentials configured on the server.
-                    <br />
-                    Key ID: <span className="text-white font-bold">{accountInfo.key_id}</span>
                   </p>
                   <p className="text-[11px] text-zinc-400">
                     Checking another key here does not replace that connection or enable trading.
@@ -370,7 +336,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handleConnectKalshi} className="space-y-4">
-                  {accountInfo?.connected && (
+                  {connected && (
                     <button
                       type="button"
                       onClick={() => setShowKeyForm(false)}
@@ -381,10 +347,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   )}
 
                   <div>
-                    <label className="block text-xs font-mono text-zinc-300 mb-1.5 font-semibold">
+                    <label htmlFor="kalshi-verification-key-id" className="block text-xs font-mono text-zinc-300 mb-1.5 font-semibold">
                       Kalshi API Key ID
                     </label>
                     <input
+                      id="kalshi-verification-key-id"
                       type="text"
                       placeholder="e.g. ff108c4d-3bfd-4750-bd66-0251d9c5ac4e"
                       value={keyId}
@@ -398,7 +365,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs font-mono text-zinc-300 font-semibold">
+                      <label htmlFor="kalshi-verification-private-key" className="text-xs font-mono text-zinc-300 font-semibold">
                         RSA or Ed25519 Private Key (.pem)
                       </label>
                       <label className="text-[11px] text-emerald-400 hover:text-emerald-300 cursor-pointer flex items-center gap-1 font-mono">
@@ -413,6 +380,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </label>
                     </div>
                     <textarea
+                      id="kalshi-verification-private-key"
                       rows={4}
                       placeholder="-----BEGIN PRIVATE KEY-----&#10;MC4CAQAwBQYDK2VwBCIEI...&#10;-----END PRIVATE KEY-----"
                       value={privateKeyPem}
@@ -430,7 +398,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       disabled={isLoading}
                       className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-zinc-950 font-bold font-mono text-xs shadow-lg shadow-emerald-500/20 transition disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      {isLoading ? (
+                      {isVerifyingKey ? (
                         <>
                           <RefreshCw className="w-4 h-4 animate-spin" />
                           <span>Verifying Kalshi Signature...</span>

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
-const bundled = await build({ entryPoints: [new URL('./api/_portfolio_mapping.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' });
+const bundled = await build({ entryPoints: [fileURLToPath(new URL('./api/_portfolio_mapping.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' });
 const { accountNumber, mapPosition, mapOrder, mapFill, mapPortfolio } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 const checkedAt = '2026-12-14T20:00:00.000Z';
 const holdings = { market_positions: [{ ticker: 'KXTEST-NO', position_fp: '-10.00', market_exposure_dollars: '3.0000', fees_paid_dollars: '0.1400', realized_pnl_dollars: '1.2500', last_updated_ts: '2026-12-14T19:50:00Z' }] };
