@@ -27,7 +27,12 @@ export default async function handler(req: any, res: any) {
 
   // Name each Kalshi lookup that failed (and its HTTP status) so the owner can see why cash is unavailable.
   const failed = ([['balance', balRes], ['positions', posRes], ['orders', ordersRes], ['fills', fillsRes]] as const)
-    .filter(([, r]) => !r.ok).map(([name, r]) => ({ lookup: name, http_status: typeof r.status === 'number' ? r.status : null }));
+    .filter(([, r]) => !r.ok).map(([name, r]) => ({
+      lookup: name,
+      http_status: typeof r.status === 'number' ? r.status : null,
+      ...(r.error_code ? { error_code: r.error_code } : {}),
+      ...(r.error_details ? { error_details: r.error_details } : {}),
+    }));
   if (failed.length) {
     const authRejected = failed.some(f => f.http_status === 401 || f.http_status === 403);
     const rateLimited = failed.some(f => f.http_status === 429);

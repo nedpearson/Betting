@@ -1,7 +1,7 @@
 import { MarketOverview } from './components/MarketOverview';
 import { MarketReviewPanel } from './components/MarketReviewPanel';
 import { ResearchTerminal } from './components/ResearchTerminal';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Header
 } from './components/Header';
@@ -65,7 +65,6 @@ import {
   fetchAgents,
   fetchPortfolio,
   fetchMemberPortfolio,
-  fetchKalshiConnectionStatus,
   fetchHealth,
   fetchCalibration,
   triggerKillSwitch,
@@ -92,6 +91,12 @@ import {
 
 export const App: React.FC = () => {
   const { user } = useAuth();
+  // A different verified identity gets fresh account state and no previous private dialogs.
+  return user ? <AccountApp key={`${user.id}:${user.role}`} /> : null;
+};
+
+const AccountApp: React.FC = () => {
+  const { user } = useAuth();
   const isOwner = user?.role === 'owner';
   const [activeTab, setActiveTab] = useState<MainTabType>(() => { const tab = new URLSearchParams(window.location.search).get('tab'); return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision'; });
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
@@ -112,9 +117,14 @@ export const App: React.FC = () => {
   const [isMoreModalOpen, setIsMoreModalOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
 
-  const [isKalshiConnected, setIsKalshiConnected] = useState(false);
+  const isKalshiConnected = isOwner
+    ? portfolio?.status === 'verified_live' && !portfolio.error
+    : Boolean(memberPortfolio?.connected && memberPortfolio.status === 'verified_live' && !memberPortfolio.error);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+  const mutationRevision = useRef(0);
+  const lastRefreshStart = useRef({ time: -Infinity, mutationRevision: -1 });
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeTradeMarket, setActiveTradeMarket] = useState<Market | null>(null);
@@ -198,86 +208,106 @@ export const App: React.FC = () => {
   const dataFreshness: FreshnessState = !isOnline
     ? 'OFFLINE'
     : !lastDataReceivedAt ? 'UNVERIFIED'
-    // The server caches Kalshi quotes for up to 45s, so under a minute is current.
-    : lastDataAgeSec < 60
+    // Server cache (up to 45s) plus the 30s poll means up to ~75s is current.
+    : lastDataAgeSec < 90
     ? 'LIVE'
-    : lastDataAgeSec < 180
+    : lastDataAgeSec < 240
     ? 'DELAYED'
     : 'STALE';
 
-  const checkKalshiConnection = useCallback(async () => {
-    if (!isOwner) return;
-    try {
-      const data = await fetchKalshiConnectionStatus();
-      setIsKalshiConnected(Boolean(data.connected));
-    } catch {
-      setIsKalshiConnected(false);
-    }
-  }, [isOwner]);
-
-  const refreshAll = useCallback(async () => {
+  const refreshAll = useCallback((): Promise<void> => {
+    if (refreshInFlight.current) return refreshInFlight.current;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return; // Do not attempt fetch while device is disconnected
+      return Promise.resolve(); // Do not attempt fetch while device is disconnected
     }
 
-    setIsRefreshing(true);
-    try {
-      const [bt, opps, mkts, agts, port, hlt, cal, ks] = await Promise.allSettled([
-        fetchBestTrade(),
-        fetchOpportunities(),
-        fetchMarkets(),
-        fetchAgents(),
-        isOwner ? fetchPortfolio() : fetchMemberPortfolio(),
-        fetchHealth(),
-        fetchCalibration(),
-        isOwner ? fetchKillSwitchStatus() : Promise.resolve(null),
-      ]);
+    let requestRevision = mutationRevision.current;
+    const refresh = (async () => {
+      setIsRefreshing(true);
+      try {
+        // Keep balance reads below one per second, including reads queued by writes.
+        // The shared promise also coalesces normal events during this short wait.
+        const delay = Math.max(0, 1100 - (performance.now() - lastRefreshStart.current.time));
+        if (delay > 0) await new Promise<void>(resolve => window.setTimeout(resolve, delay));
+        requestRevision = mutationRevision.current;
+        lastRefreshStart.current = { time: performance.now(), mutationRevision: requestRevision };
+        const [bt, opps, mkts, agts, port, hlt, cal, ks] = await Promise.allSettled([
+          fetchBestTrade(),
+          fetchOpportunities(),
+          fetchMarkets(),
+          fetchAgents(),
+          isOwner ? fetchPortfolio() : fetchMemberPortfolio(),
+          fetchHealth(),
+          fetchCalibration(),
+          isOwner ? fetchKillSwitchStatus() : Promise.resolve(null),
+        ]);
 
-      setBestTrade(bt.status === 'fulfilled' ? bt.value : null);
-      setOpportunities(opps.status === 'fulfilled' ? opps.value : []);
-      setMarkets(prev => mkts.status === 'fulfilled' ? mkts.value : prev.map(m => ({...m,is_stale:true})));
-      setAgents(agts.status === 'fulfilled' ? agts.value : []);
-      if (isOwner) {
-        setPortfolio(port.status === 'fulfilled' ? port.value as PortfolioSummary : null);
-        setMemberPortfolio(null);
-      } else {
-        setPortfolio(null);
-        if (port.status === 'fulfilled') {
-          const personal = port.value as MemberPortfolio;
-          setMemberPortfolio(personal);
-          setIsKalshiConnected(personal.connected);
+        // A confirmed mutation supersedes every read started before it completed.
+        if (requestRevision !== mutationRevision.current) return;
+
+        setBestTrade(bt.status === 'fulfilled' ? bt.value : null);
+        setOpportunities(opps.status === 'fulfilled' ? opps.value : []);
+        setMarkets(prev => mkts.status === 'fulfilled' ? mkts.value : prev.map(m => ({
+          ...m, is_stale: true, yes_bid: null, yes_ask: null, no_bid: null, no_ask: null, spread: null,
+        })));
+        setAgents(agts.status === 'fulfilled' ? agts.value : []);
+        // A failed read replaces the previous account snapshot and verification state.
+        if (isOwner) {
+          const account = port.status === 'fulfilled' ? port.value as PortfolioSummary : null;
+          setPortfolio(account?.status === 'verified_live' && !account.error ? account : {
+            status: account?.status === 'unauthenticated' ? 'unauthenticated' : 'unavailable',
+            error: typeof account?.error === 'string' ? account.error : 'Your account could not be checked. Refresh to try again.',
+            starting_bankroll: null, available_cash: null, portfolio_value: null, total_equity: null,
+            total_cost_basis: null, total_open_risk: null, unrealized_pnl: null, realized_pnl: null,
+            total_fees: null, drawdown_pct: null, open_positions_count: 0, positions: [],
+            orders: [], resting_orders: [], recent_fills: [],
+          });
+          setMemberPortfolio(null);
         } else {
-          setMemberPortfolio(previous => ({
-            connected: previous?.connected ?? false,
+          setPortfolio(null);
+          setMemberPortfolio(port.status === 'fulfilled' ? port.value as MemberPortfolio : {
+            connected: false,
             status: 'unavailable',
             error: 'Your account could not be checked. Refresh to try again.',
-          }));
+          });
         }
-      }
-      setFeeds(hlt.status === 'fulfilled' ? hlt.value : []);
-      setCalibration(cal.status === 'fulfilled' ? cal.value : null);
-      if (ks.status === 'fulfilled' && ks.value) {
-        setIsHalted(Boolean(ks.value.is_halted || ks.value.status === 'HALTED'));
-      }
+        setFeeds(hlt.status === 'fulfilled' ? hlt.value : []);
+        setCalibration(cal.status === 'fulfilled' ? cal.value : null);
+        if (ks.status === 'fulfilled' && ks.value) {
+          setIsHalted(Boolean(ks.value.is_halted || ks.value.status === 'HALTED'));
+        }
 
-      // Freshness = newest time the server actually fetched a live (non-stale) quote from Kalshi.
-      const fetchTimes = mkts.status === 'fulfilled'
-        ? mkts.value.filter(m => !m.is_stale && typeof m.fetched_at === 'string').map(m => Date.parse(m.fetched_at!)).filter(t => Number.isFinite(t) && t <= Date.now() + 5000)
-        : [];
-      setLastDataReceivedAt(fetchTimes.length ? Math.min(Date.now(), Math.max(...fetchTimes)) : 0);
-    } catch (err) {
-      console.error('Error refreshing data', err);
-    } finally {
-      setIsRefreshing(false);
-      setRefreshRevision(n => n + 1);
-    }
+        // Freshness = newest time the server actually fetched a live (non-stale) quote from Kalshi.
+        const fetchTimes = mkts.status === 'fulfilled'
+          ? mkts.value.filter(m => !m.is_stale && typeof m.fetched_at === 'string').map(m => Date.parse(m.fetched_at!)).filter(t => Number.isFinite(t) && t <= Date.now() + 5000)
+          : [];
+        setLastDataReceivedAt(fetchTimes.length ? Math.min(Date.now(), Math.max(...fetchTimes)) : 0);
+      } catch (err) {
+        if (requestRevision === mutationRevision.current) {
+          setPortfolio(null);
+          setMemberPortfolio(null);
+        }
+        console.error('Error refreshing data', err);
+      } finally {
+        setIsRefreshing(false);
+        if (requestRevision === mutationRevision.current) setRefreshRevision(revision => revision + 1);
+      }
+    })();
+    refreshInFlight.current = refresh.finally(() => { refreshInFlight.current = null; });
+    return refreshInFlight.current;
   }, [isOwner]);
 
-  useEffect(() => {
-    checkKalshiConnection();
-    const connInterval = setInterval(checkKalshiConnection, 30000);
-    return () => clearInterval(connInterval);
-  }, [checkKalshiConnection]);
+  const refreshAfterMutation = useCallback((): Promise<void> => {
+    const revision = ++mutationRevision.current;
+    const pending = refreshInFlight.current;
+    // Normal refreshes share a request; completed writes require a later read.
+    // Multiple writes completed during the same request share that later read.
+    return pending ? pending.then(() => {
+      // A refresh waiting for the balance interval may already have read after this write.
+      if (lastRefreshStart.current.mutationRevision >= revision) return refreshInFlight.current ?? undefined;
+      return refreshAll();
+    }) : refreshAll();
+  }, [refreshAll]);
 
   // Mobile Efficiency: Visibility-Aware Polling (stops completely in background)
   useEffect(() => {
@@ -287,8 +317,9 @@ export const App: React.FC = () => {
 
     const startPolling = () => {
       if (!pollInterval) {
-        // Poll every 8 seconds in active foreground (the only update mechanism)
-        pollInterval = setInterval(refreshAll, 8000);
+        // Poll every 30 seconds in the foreground (the only update mechanism). The server
+        // caches Kalshi quotes for up to 45s, so polling faster only adds function calls.
+        pollInterval = setInterval(refreshAll, 30000);
       }
     };
 
@@ -384,7 +415,7 @@ export const App: React.FC = () => {
       } else {
         showToast(`Order response: ${res.status || 'Received'}`, 'info');
       }
-      refreshAll();
+      refreshAfterMutation();
     } catch (err) {
       console.error('Failed to place order', err);
       showToast('Error sending order to engine API', 'warn');
@@ -402,7 +433,7 @@ export const App: React.FC = () => {
       setIsHalted(Boolean(res?.is_halted));
       if (res?.error) showToast(res.error, 'warn');
       else showToast(`TRADING RESUMED: ${res.reason || 'Safety halt cleared'}`, 'success');
-      refreshAll();
+      refreshAfterMutation();
     } catch (err) {
       console.error('Failed to resume trading', err);
       showToast('Failed to resume trading', 'warn');
@@ -416,7 +447,7 @@ export const App: React.FC = () => {
       setIsHalted(Boolean(res?.is_halted));
       if (res?.error) showToast(res.error, 'warn');
       else showToast(`EMERGENCY KILL SWITCH ACTIVATED: ${res.reason || 'All trading paused'}`, 'warn');
-      refreshAll();
+      refreshAfterMutation();
     } catch (err) {
       console.error('Failed to trigger kill switch', err);
       showToast('Failed to trigger kill switch', 'warn');
@@ -475,12 +506,14 @@ export const App: React.FC = () => {
       {isOwner && <AccountModal
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
-        onAccountUpdated={() => { void checkKalshiConnection(); void refreshAll(); }}
+        portfolio={portfolio}
+        isRefreshing={isRefreshing}
+        onRefresh={refreshAll}
       />}
       {!isOwner && <MemberKalshiModal
         isOpen={isMemberAccountModalOpen}
         onClose={() => setIsMemberAccountModalOpen(false)}
-        onChanged={() => void refreshAll()}
+        onChanged={() => void refreshAfterMutation()}
       />}
 
       {/* Install PWA Modal */}

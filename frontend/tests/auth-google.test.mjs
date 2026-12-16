@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -21,7 +22,7 @@ before(async () => {
   process.env.BOI_OWNER_USER_ID = 'owner-id';
   process.env.BOI_PUBLIC_URL = 'https://betting.bridgebox.ai';
   const bundle = await build({
-    entryPoints: [new URL('../api/auth.ts', import.meta.url).pathname],
+    entryPoints: [fileURLToPath(new URL('../api/auth.ts', import.meta.url))],
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
   });
   route = (await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))).default;

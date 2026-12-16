@@ -1,5 +1,6 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
-const bundled=await build({entryPoints:[new URL('./api/_evidence_review.ts',import.meta.url).pathname],bundle:true,platform:'node',format:'esm',write:false});
+const bundled=await build({entryPoints:[fileURLToPath(new URL('./api/_evidence_review.ts', import.meta.url))],bundle:true,platform:'node',format:'esm',write:false});
 const {reviewInput,validateReview,providerFailure}=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 test('bounded public text only',()=>{assert.equal(reviewInput({excerpts:[]}),null);assert.equal(reviewInput({excerpts:['x'.repeat(1801)]}),null);assert.equal(reviewInput({excerpts:Array(21).fill('x')}),null);assert.deepEqual(reviewInput({excerpts:['Claim']}),[{index:1,text:'Claim'}])});
 test('reject duplicate indices and fabricated classes',()=>{const a={index:1,classification:'CHECKABLE_CLAIM',claim:'a',verification_needed:'b'};assert.equal(validateReview({items:[a,a],limitations:'x'},2),null);assert.equal(validateReview({items:[{...a,classification:'VERIFIED'}],limitations:'x'},1),null);assert.equal(validateReview({items:[a],limitations:'x'},1).items[0].claim,'a')});

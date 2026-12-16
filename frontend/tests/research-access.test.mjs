@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -15,7 +16,7 @@ before(async()=>{
   delete process.env.VITE_BACKEND_URL;
   delete process.env.BOI_LIVE_EXECUTION_CONFIRMED;
   for(const name of ['markets','agents','health','portfolio','settings/kalshi','orders','kill_switch','calibration','best_trade','opportunities']){
-    const output=await build({entryPoints:[new URL('../api/'+name+'.ts',import.meta.url).pathname],bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
+    const output=await build({entryPoints:[fileURLToPath(new URL('../api/'+name+'.ts', import.meta.url))],bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
     routes[name]=(await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'))).default;
   }
 });

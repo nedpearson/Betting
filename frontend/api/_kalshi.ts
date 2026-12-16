@@ -1,9 +1,9 @@
 /**
  * Kalshi signed API client.
  *
- * IMPORTANT: Authenticated responses are NEVER shared or cached between visitors.
- * Responses are only returned to the caller that signed the request.
- * Supports Ed25519 and RSA-PSS keys per Kalshi's current API documentation.
+ * Authenticated responses are never shared or cached between visitors.
+ * Unauthenticated public GETs retain their short cache; credential checks reach the exchange.
+ * Supports Ed25519 and RSA-PSS keys.
  */
 import crypto from 'node:crypto';
 
@@ -24,12 +24,28 @@ export function getKalshiCredentials(req?: any): KalshiCredentials | null {
   const bodyPrivKey = req?.body?.private_key;
 
   const keyId = String(headerKeyId || bodyKeyId || envKeyId || '').trim();
-  let privKey = String(headerPrivKey || bodyPrivKey || envPrivKey || '').trim();
+  const privKey = String(headerPrivKey || bodyPrivKey || envPrivKey || '').trim();
   if (!keyId || !privKey) return null;
-  if (!privKey.includes('-----BEGIN')) {
-    privKey = '-----BEGIN PRIVATE KEY-----\n' + privKey + '\n-----END PRIVATE KEY-----';
+  return { keyId, privateKeyPem: normalizePrivateKeyPem(privKey) };
+}
+
+/** Normalize pasted literal newline escapes and bare base64 without changing PEM key type. */
+export function normalizePrivateKeyPem(raw: string): string {
+  const pem = raw.trim().replace(/\\n/g, '\n');
+  return pem.includes('-----BEGIN ') ? pem : `-----BEGIN PRIVATE KEY-----\n${pem}\n-----END PRIVATE KEY-----`;
+}
+
+/** Kalshi RSA signatures require PSS with SHA-256 and a digest-length salt. */
+export function kalshiSignature(message: Buffer, key: crypto.KeyObject): Buffer {
+  if (key.asymmetricKeyType === 'ed25519') return crypto.sign(null, message, key);
+  if (key.asymmetricKeyType === 'rsa' || key.asymmetricKeyType === 'rsa-pss') {
+    return crypto.sign('sha256', message, {
+      key,
+      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
+    });
   }
-  return { keyId, privateKeyPem: privKey };
+  throw new Error('Unsupported Kalshi signing key type');
 }
 
 export function signKalshiHeaders(
@@ -39,34 +55,39 @@ export function signKalshiHeaders(
   const cleanPath = (path.startsWith('/trade-api/v2') ? path : '/trade-api/v2' + path).split('?')[0];
   const message = Buffer.from(timestamp + method.toUpperCase() + cleanPath);
   const key = crypto.createPrivateKey(privateKeyPem);
-  let signature: Buffer;
-  if (key.asymmetricKeyType === 'ed25519') {
-    signature = crypto.sign(null, message, key);
-  } else if (key.asymmetricKeyType === 'rsa' || key.asymmetricKeyType === 'rsa-pss') {
-    signature = crypto.sign('sha256', message, {
-      key,
-      padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
-    });
-  } else {
-    throw new Error('Unsupported Kalshi signing key type');
-  }
-
   return {
     'Content-Type': 'application/json',
     'KALSHI-ACCESS-KEY': keyId,
-    'KALSHI-ACCESS-SIGNATURE': signature.toString('base64'),
+    'KALSHI-ACCESS-SIGNATURE': kalshiSignature(message, key).toString('base64'),
     'KALSHI-ACCESS-TIMESTAMP': timestamp,
   };
 }
 
+// Public responses only. Account data and credential verification never enter this cache.
+interface CacheEntry { ts: number; data: any }
+const apiCache: Record<string, CacheEntry> = {};
+
+function safeUpstreamError(data: any): { error_code?: string; error_details?: string } {
+  const error = data?.error && typeof data.error === 'object' ? data.error : data;
+  // Keep bounded protocol identifiers, never arbitrary text, headers, PEMs, UUIDs, or signatures.
+  const code = typeof error?.code === 'string' && /^[a-z][a-z_]{0,63}$/.test(error.code) ? error.code : undefined;
+  const details = typeof error?.details === 'string' && /^[A-Z][A-Z_]{0,63}$/.test(error.details) ? error.details : undefined;
+  return { ...(code ? { error_code: code } : {}), ...(details ? { error_details: details } : {}) };
+}
+
 export async function kalshiRequest(
   method: string, endpoint: string, body?: any, creds?: KalshiCredentials | null
-): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+): Promise<{ ok: boolean; status: number; data?: any; error?: string; error_code?: string; error_details?: string }> {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
   const host = 'https://external-api.kalshi.com';
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const canCache = method.toUpperCase() === 'GET' && !creds &&
+    !/^\/portfolio(?:\/|$)/.test(cleanEndpoint.split('?')[0]);
+  const now = Date.now();
+  if (canCache && apiCache[cleanEndpoint] && now - apiCache[cleanEndpoint].ts < 10000) {
+    return { ok: true, status: 200, data: apiCache[cleanEndpoint].data };
+  }
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (creds) {
     try {
       Object.assign(headers, signKalshiHeaders(method, '/trade-api/v2' + cleanEndpoint, creds.keyId, creds.privateKeyPem));
@@ -86,16 +107,17 @@ export async function kalshiRequest(
       cache: 'no-store',
       redirect: 'error',
     });
-
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status,
-        error: String(data?.error?.message || data?.message || data?.error || 'Kalshi request rejected'),
-        data,
-      };
+    if (response.status === 429) {
+      return { ok: false, status: 429, error: 'Exchange rate limit: try again shortly', ...safeUpstreamError(data) };
     }
+    if (!response.ok) {
+      const error = typeof data?.error?.message === 'string' ? data.error.message :
+        typeof data?.error === 'string' ? data.error :
+        typeof data?.message === 'string' ? data.message : `Kalshi HTTP ${response.status}`;
+      return { ok: false, status: response.status, error, ...safeUpstreamError(data) };
+    }
+    if (canCache) apiCache[cleanEndpoint] = { ts: now, data };
     return { ok: true, status: response.status, data };
   } catch {
     // Do not convert stale private account data to a successful live response.

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -71,7 +72,7 @@ after(() => {
 });
 
 const bundled = await build({
-  entryPoints: [new URL('../api/auth.ts', import.meta.url).pathname],
+  entryPoints: [fileURLToPath(new URL('../api/auth.ts', import.meta.url))],
   bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
 const auth = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
