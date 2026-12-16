@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {useAuth} from './AuthGate';
 const btn='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200 disabled:opacity-50';
 const fmt=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(1)+' °F':'Unavailable';
 const val=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?String(v):'Unavailable';
@@ -9,6 +10,15 @@ async function read(city:string,action:string,signal:AbortSignal){
  const d=await r.json();if(d.station!==stationMap[city])throw Error('Station mismatch');return d;
 }
 export function MinuteTempPanel({city}:{city:string}){
+ const {user}=useAuth();
+ if(user?.role!=='owner')return <section aria-label="minuteTemp access" className="rounded-2xl border border-slate-700 bg-slate-950/75 p-4 sm:p-5 space-y-2">
+  <h3 className="text-lg font-bold text-cyan-200">minuteTemp weather intelligence</h3>
+  <p className="font-semibold text-slate-200">Owner subscription required</p>
+  <p className="text-sm text-slate-400">This private WeatherEdge feed is available to the owner account. Public NWS observations, forecasts and contract research remain available below.</p>
+ </section>;
+ return <OwnerMinuteTempPanel city={city}/>;
+}
+function OwnerMinuteTempPanel({city}:{city:string}){
  const [enabled,setEnabled]=useState(true),[snapshot,setSnapshot]=useState<any>(null),[audit,setAudit]=useState<any>(null),[auditBusy,setAuditBusy]=useState(false),[status,setStatus]=useState('Connect to load your private minuteTemp feed.'),[auditError,setAuditError]=useState(''),[live,setLive]=useState<any>(null),[now,setNow]=useState(Date.now());
  const auditController=useRef<AbortController|null>(null);
  const refreshRef=useRef<()=>void>(()=>{});

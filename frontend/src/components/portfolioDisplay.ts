@@ -14,17 +14,6 @@ export function portfolioMoney(value: unknown): string {
   }).format(n);
 }
 
-// Settings exposes the original balance payload. Prefer its precise dollar fields
-// over the legacy wrapper, which can round fractional cents or supply a zero.
-export function exchangeBalanceDollars(balance: unknown, field: 'balance' | 'portfolio_value'): number | null {
-  if (!balance || typeof balance !== 'object') return null;
-  const raw = balance as Record<string, unknown>;
-  const dollars = raw[`${field}_dollars`];
-  const n = dollars !== undefined && dollars !== null ? portfolioNumber(dollars) : portfolioNumber(raw[field]);
-  if (n === null || n < 0) return null;
-  return dollars !== undefined && dollars !== null ? n : n / 100;
-}
-
 export function portfolioCount(value: unknown): string {
   const n = portfolioNumber(value);
   return n === null ? 'Unavailable' : new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Math.abs(n));

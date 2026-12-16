@@ -4,7 +4,16 @@ import { PRIVATE_WATCHLIST_KEY, privateOwnerFixture } from './private-owner-fixt
 
 test.use({ serviceWorkers: 'block' });
 
-test('Fixture private My bets and account settings share one verified portfolio without creating orders', async ({ page, isMobile }, testInfo) => {
+function expectOwnerSession(state: Awaited<ReturnType<typeof privateOwnerFixture>>) {
+  expect(state.sessionReads).toBeGreaterThan(0);
+  expect(state.memberAccountReads).toBe(0);
+  const sessionRequest = state.requests.findIndex(request => request.method === 'GET' && request.path === '/api/auth');
+  const portfolioRequest = state.requests.findIndex(request => request.method === 'GET' && request.path === '/api/portfolio');
+  expect(sessionRequest).toBeGreaterThanOrEqual(0);
+  expect(portfolioRequest).toBeGreaterThan(sessionRequest);
+}
+
+test('Fixture authenticated owner My bets and account settings share one verified portfolio without creating orders', async ({ page, isMobile }, testInfo) => {
   const state = await privateOwnerFixture(page);
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Find bets', exact: true })).toBeVisible();
@@ -40,7 +49,7 @@ test('Fixture private My bets and account settings share one verified portfolio 
   expect(state.requests.filter(request => request.path === '/api/portfolio')).toHaveLength(portfolioReads);
   expect(state.requests.filter(request => request.path === '/api/settings/kalshi')).toEqual([]);
   expect(state.requests).toContainEqual({ method: 'GET', path: '/api/portfolio' });
-  expect(state.requests.filter(request => request.path === '/api/auth')).toEqual([]);
+  expectOwnerSession(state);
   expect(state.requests.filter(request => request.method !== 'GET')).toEqual([]);
 });
 
@@ -86,6 +95,7 @@ test('Fixture account refresh coalesces overlapping triggers and clears stale ca
   expect(portfolioReads()).toBe(3);
   expect(state.requests.filter(request => request.path === '/api/settings/kalshi')).toEqual([]);
   expect(state.requests.filter(request => request.method !== 'GET')).toEqual([]);
+  expectOwnerSession(state);
 });
 
 for (const initiallyHalted of [false, true]) {
@@ -128,6 +138,7 @@ for (const initiallyHalted of [false, true]) {
     expect(reads('/api/kill_switch')).toBe(3);
     expect(state.requests.filter(request => request.method !== 'GET')).toEqual([{ method: 'POST', path: '/api/kill_switch' }]);
     expect(state.requests.filter(request => request.path === '/api/orders')).toEqual([]);
+    expectOwnerSession(state);
   });
 }
 
@@ -156,20 +167,24 @@ test('Fixture temporary key verification never changes or refetches the persiste
   expect(state.requests.filter(request => request.method === 'GET' && request.path === '/api/settings/kalshi')).toEqual([]);
   expect(state.requests.filter(request => request.method !== 'GET')).toEqual([{ method: 'POST', path: '/api/settings/kalshi' }]);
   expect(state.keyChecks).toEqual([{ key_id: 'fixture-temporary-key', private_key: 'fixture-only-private-key', fee_tier: 'retail' }]);
+  expectOwnerSession(state);
 });
 
-test('Fixture private Saved preserves existing items and original local persistence across reloads', async ({ page, isMobile }, testInfo) => {
+test('Fixture authenticated owner Saved persists through the personal watchlist API across reloads', async ({ page, isMobile }, testInfo) => {
   const state = await privateOwnerFixture(page, ['FIXTURE-LEGACY-SAVED']);
+  // Old browser-wide saved items must not become the authenticated owner's list.
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify(['FIXTURE-OWNER-HOLDING'])), PRIVATE_WATCHLIST_KEY);
   await page.goto('/');
   await openPrimary(page, isMobile, 'Saved');
   const saved = page.getByRole('region', { name: 'Saved bets', exact: true });
   await expect(saved.getByRole('heading', { name: 'Fixture previously saved bet', exact: true })).toBeVisible();
+  await expect(saved.getByRole('heading', { name: 'Fixture owner holding', exact: true })).toHaveCount(0);
   await openPrimary(page, isMobile, 'Find bets');
   await page.getByRole('button', { name: 'Add FIXTURE-OWNER-HOLDING to watchlist', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Remove FIXTURE-OWNER-HOLDING from watchlist', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await openPrimary(page, isMobile, 'Saved');
   await expect(saved.getByRole('heading', { name: 'Fixture owner holding', exact: true })).toBeVisible();
-  const readSaved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), PRIVATE_WATCHLIST_KEY);
+  const readSaved = () => state.saved;
   await expect.poll(readSaved).toEqual(['FIXTURE-LEGACY-SAVED', 'FIXTURE-OWNER-HOLDING']);
   await page.reload();
   await openPrimary(page, isMobile, 'Saved');
@@ -185,6 +200,14 @@ test('Fixture private Saved preserves existing items and original local persiste
   await openPrimary(page, isMobile, 'Saved');
   await expect(saved.getByRole('heading', { name: 'Fixture previously saved bet', exact: true })).toBeVisible();
   await expect(saved.getByRole('heading', { name: 'Fixture owner holding', exact: true })).toHaveCount(0);
-  expect(state.requests.filter(request => request.path === '/api/auth')).toEqual([]);
-  expect(state.requests.filter(request => request.method !== 'GET')).toEqual([]);
+  expectOwnerSession(state);
+  expect(state.watchlistReads).toBeGreaterThanOrEqual(3);
+  expect(state.watchlistChanges).toEqual([
+    { method: 'POST', ticker: 'FIXTURE-OWNER-HOLDING' },
+    { method: 'DELETE', ticker: 'FIXTURE-OWNER-HOLDING' },
+  ]);
+  expect(state.requests.filter(request => request.method !== 'GET')).toEqual([
+    { method: 'POST', path: '/api/auth' }, { method: 'DELETE', path: '/api/auth' },
+  ]);
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), PRIVATE_WATCHLIST_KEY)).toEqual(['FIXTURE-OWNER-HOLDING']);
 });

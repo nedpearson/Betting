@@ -1,4 +1,7 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {weatherRequest,validWeather,observationHealth} from './api/_weatheredge.ts';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
+const bundled=await build({entryPoints:[fileURLToPath(new URL('./api/_weatheredge.ts', import.meta.url))],bundle:true,platform:'node',format:'esm',write:false});
+const {weatherRequest,validWeather,observationHealth}=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 test('fixed allowlisted same-origin weather routes',()=>{assert.equal(weatherRequest({method:'GET',query:{city:'__proto__'}}),null);assert.equal(weatherRequest({method:'GET',query:{city:'nyc',action:'ticket'}}),null);assert.equal(weatherRequest({method:'POST',query:{city:'nyc',action:'ticket'},headers:{host:'betting.bridgebox.ai',origin:'https://evil.test'}}),null);assert.equal(weatherRequest({method:'GET',query:{city:'nyc',action:'audit'}}).url,'https://weatheredge.bridgebox.ai/api/minutetemp?city=nyc&action=audit')});
 test('station mismatches and fake certification rejected',()=>{assert.equal(validWeather({station:'KMDW',status:'RETROSPECTIVE_NOT_CERTIFIED',models:[],independent_observation_days:2},'audit','KNYC'),false);assert.equal(validWeather({station:'KNYC',status:'CERTIFIED',models:[],independent_observation_days:2},'audit','KNYC'),false);assert.equal(validWeather({station:'KNYC',ticket:'abc'},'ticket','KNYC'),true)});
 

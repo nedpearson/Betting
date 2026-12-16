@@ -1,4 +1,4 @@
-name: Simple private Betting release
+name: Member access and research UI regression
 
 on:
   pull_request:

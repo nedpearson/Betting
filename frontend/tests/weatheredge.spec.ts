@@ -1,13 +1,16 @@
 import {test,expect} from '@playwright/test';
 import {openMoreSection} from './navigation';
-import {seedPrivateWatchlist} from './private-owner-fixture';
 test.use({serviceWorkers:'block'});
 test('market homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
-  await seedPrivateWatchlist(page);
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url());
     if(route.request().method()!=='GET' && !(url.pathname==='/api/markets'&&url.searchParams.get('view')==='weatheredge'&&url.searchParams.get('action')==='ticket'))throw Error('Unexpected write request');
-    if(url.pathname==='/api/auth')throw Error('Private owner UI must not request member authentication.');
+    if(url.pathname==='/api/auth'){
+      const resource=url.searchParams.get('resource');
+      if(resource==='watchlist')return route.fulfill({json:{tickers:[]}});
+      if(resource==='kalshi')return route.fulfill({json:{connected:false,status:'not_linked'}});
+      return route.fulfill({json:{authenticated:true,user:{id:'fixture-owner',email:'owner@fixture.invalid',role:'owner'}}});
+    }
     const now=new Date().toISOString(),view=url.searchParams.get('view');
     if(url.pathname==='/api/markets'&&view==='weatheredge'){
       const station=url.searchParams.get('city')==='chi'?'KMDW':'KNYC';

@@ -1,3 +1,4 @@
+import { requireOwner } from '../_auth.js';
 import { getKalshiCredentials, kalshiRequest, normalizePrivateKeyPem } from '../_kalshi.js';
 import { accountNumber } from '../_portfolio_mapping.js';
 
@@ -19,6 +20,7 @@ function verifiedBalance(data: any): { balance_dollars: string; portfolio_value_
 }
 
 export default async function handler(req: any, res: any) {
+  if (!await requireOwner(req, res)) return;
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Surrogate-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');

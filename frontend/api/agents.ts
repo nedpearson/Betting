@@ -1,3 +1,4 @@
+import { requireAuth } from './_auth.js';
 import { attachValidationChecks } from './_agent_checks.js';
 import { attachAccountAudit } from './_account_audit.js';
 import { researchTelemetry } from './_research.js';
@@ -70,10 +71,27 @@ const ROSTER = [
     "role": "Master Multi-Agent Coordinator & Best Trade Gate"
   }
 ];
+function memberAgentInventory(agents:any[]) {
+  return agents.map(a => {
+    const id=Number(a.name?.split('-')[1]);
+    return id===11 || id===14 ? {...a,status:'PERSONAL_ACCOUNT_REQUIRED',last_active_utc:null,decisions_count:null,errors_count:null,last_error:null,
+      recent_logs:[{summary:'Open My Kalshi Account to check your own read-only account connection. Owner account audits are private.'}]} : a;
+  });
+}
 export default async function handler(req: any, res: any) {
+  const user = await requireAuth(req, res);
+  if (!user) return;
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'GET') return res.status(405).json({error:'Method not allowed'});
-  const worker = await researchTelemetry(); if(worker) return res.status(200).json({count:worker.agents.length,agents:attachValidationChecks(await attachAccountAudit(worker.agents),worker,IS_BACKEND_CONFIGURED),operational_mode:worker.operational_mode});
+  const worker = await researchTelemetry();
+  if(worker) {
+    const scopedAgents=user.role==='owner' ? await attachAccountAudit(worker.agents) : memberAgentInventory(worker.agents);
+    return res.status(200).json({count:scopedAgents.length,agents:attachValidationChecks(scopedAgents,worker,IS_BACKEND_CONFIGURED),operational_mode:worker.operational_mode});
+  }
+  if(user.role!=='owner') {
+    const agents=memberAgentInventory(ROSTER.map(a=>({...a,status:'WORKER_NOT_CONFIGURED',last_active_utc:null,decisions_count:null,errors_count:null,last_error:null,recent_logs:[]})));
+    return res.status(200).json({count:agents.length,agents,operational_mode:'inventory_only'});
+  }
   const backend = await tryProxyToBackend('/api/agents');
   if (backend.proxied && Array.isArray(backend.data?.agents) && backend.data.agents.length) {
     const now = Date.now();

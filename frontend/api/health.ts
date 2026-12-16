@@ -1,3 +1,4 @@
+import { requireAuth } from './_auth.js';
 import { privateWeatherHealth } from './_weatheredge.js';
 import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
@@ -46,9 +47,11 @@ async function publicRegistry(){
   return pending;
 }
 export default async function handler(req:any,res:any){
+  const user = await requireAuth(req, res);
+  if (!user) return;
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
-  const [worker,weather]=await Promise.all([researchTelemetry(),privateWeatherHealth(req)]); if(worker) return res.status(200).json({status:'research_telemetry',feeds:[...worker.feeds.filter((f:any)=>f.name!=='weather_minutetemp'),weather],worker_verified:true,utc_time:worker.last_cycle});
+  const [worker,weather]=await Promise.all([researchTelemetry(),privateWeatherHealth(req,user.role==='owner')]); if(worker) return res.status(200).json({status:'research_telemetry',feeds:[...worker.feeds.filter((f:any)=>f.name!=='weather_minutetemp'),weather],worker_verified:true,utc_time:worker.last_cycle});
   const backend=await tryProxyToBackend('/api/health');
   const rows=await publicRegistry();
   const merged=new Map(rows.map(f=>[f.name,{...f}]));

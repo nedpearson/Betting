@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
-const envNames = ['VERCEL', 'NODE_ENV', 'BOI_BACKEND_URL', 'VITE_BACKEND_URL', 'KALSHI_KEY_ID', 'KALSHI_PRIVATE_KEY', 'BOI_KALSHI_KEY_ID', 'BOI_KALSHI_PRIVATE_KEY'];
+const envNames = ['VERCEL', 'NODE_ENV', 'BOI_BACKEND_URL', 'VITE_BACKEND_URL', 'KALSHI_KEY_ID', 'KALSHI_PRIVATE_KEY', 'BOI_KALSHI_KEY_ID', 'BOI_KALSHI_PRIVATE_KEY', 'BOI_AUTH_URL', 'BOI_AUTH_PUBLISHABLE_KEY', 'BOI_OWNER_USER_ID'];
 const originalEnv = Object.fromEntries(envNames.map(name => [name, process.env[name]]));
 const fixtureCredentials = name => ({
   keyId: `fixture-key-${name}`,
@@ -35,7 +35,23 @@ async function callHandler(handler, req) {
     status(value) { result.status = value; return res; },
     json(value) { result.body = value; return res; },
   };
-  await handler({ headers: {}, ...req }, res);
+  const exchangeFetch = globalThis.fetch;
+  // Exercise the real owner gate with a verified fixture identity. Exchange mocks
+  // remain isolated from the authentication provider and never use real accounts.
+  globalThis.fetch = async (url, init) => String(url) === 'https://auth.example.test/auth/v1/user'
+    ? response({ id: 'fixture-owner', email: 'owner@example.test', email_confirmed_at: '2026-12-01T00:00:00Z' })
+    : exchangeFetch(url, init);
+  try {
+    await handler({
+      ...req,
+      headers: {
+        host: 'betting.example.test', origin: 'https://betting.example.test',
+        cookie: 'boi_access=fixture-session', ...req.headers,
+      },
+    }, res);
+  } finally {
+    globalThis.fetch = exchangeFetch;
+  }
   return result;
 }
 
@@ -43,6 +59,9 @@ beforeEach(() => {
   for (const name of envNames) delete process.env[name];
   process.env.VERCEL = '1';
   process.env.NODE_ENV = 'production';
+  process.env.BOI_AUTH_URL = 'https://auth.example.test';
+  process.env.BOI_AUTH_PUBLISHABLE_KEY = 'fixture-publishable-key';
+  process.env.BOI_OWNER_USER_ID = 'fixture-owner';
   globalThis.fetch = async () => { throw new Error('Unexpected fetch: tests must provide an upstream fixture'); };
 });
 
@@ -141,7 +160,7 @@ test('account rate limits and network failures never masquerade as the last succ
   assert.equal(limited.error_code, 'rate_limit_error');
   assert.equal(limited.error_details, 'RATE_LIMITED');
   assert.equal(disconnected.ok, false);
-  assert.equal(disconnected.status, 500);
+  assert.equal(disconnected.status, 503);
   assert.equal(limited.data, undefined);
   assert.equal(disconnected.data, undefined);
   assert.equal(calls, 3);
@@ -304,4 +323,16 @@ test('supplied-key verification rejects empty or non-string inputs without conta
     assert.equal(failed.body.connected, false);
   }
   assert.equal(calls, 0);
+});
+test('authenticated transport retains abort support, no-store, and redirect rejection', async () => {
+  const { kalshiRequest } = await loadModule('./api/_kalshi.ts');
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, 'https://external-api.kalshi.com/trade-api/v2/portfolio/balance');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.signal.aborted, false);
+    return response({ balance: 0, portfolio_value: 0 });
+  };
+  assert.equal((await kalshiRequest('GET', '/portfolio/balance', undefined, accountA)).ok, true);
 });

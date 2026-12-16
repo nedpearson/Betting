@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:mobile": "playwright test",
+    "test:auth": "node --test tests/auth-*.test.mjs tests/member-kalshi.test.mjs tests/research-access.test.mjs",
     "test:research": "node --test test-*.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },

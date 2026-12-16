@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openMoreSection, openPrimary, primaryNavigation } from './navigation';
-import { seedPrivateWatchlist } from './private-owner-fixture';
 
 // Fixture-based UI checks exercise research-only behavior without contacting
 // financial APIs or depending on live market availability.
@@ -18,7 +17,6 @@ async function fixture(page: Page, options: {
   opportunities?: Record<string, unknown>[];
 } = {}) {
   const writes: string[] = [];
-  await seedPrivateWatchlist(page);
   const markets = options.markets || [fixtureMarket];
   await page.route('**/api/**', async route => {
     const req = route.request();
@@ -27,7 +25,14 @@ async function fixture(page: Page, options: {
       writes.push(req.method() + ' ' + url.pathname);
       return route.fulfill({ status: 403, json: { error: 'Test blocks writes' } });
     }
-    if (url.pathname === '/api/auth') throw Error('Private owner UI must not request member authentication.');
+    if (url.pathname === '/api/auth') {
+      const resource = url.searchParams.get('resource');
+      if (resource === 'watchlist') return route.fulfill({ json: { tickers: [] } });
+      if (resource === 'kalshi') return route.fulfill({ json: { connected: false, status: 'not_linked' } });
+      return route.fulfill({ json: { authenticated: true, user: {
+        id: 'fixture-owner', email: 'owner@fixture.invalid', role: 'owner',
+      } } });
+    }
     if (url.pathname === '/api/stream')
       return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
     if (url.pathname === '/api/markets' && url.searchParams.get('view') === 'contract') {
@@ -52,7 +57,7 @@ async function fixture(page: Page, options: {
   return writes;
 }
 
-test.describe('Private owner UI and PWA', () => {
+test.describe('Mobile-First & PWA Verification Suite', () => {
   test('PWA manifest exists and is valid', async ({ request, baseURL }) => {
     const res = await request.get(`${baseURL}/manifest.webmanifest`);
     expect(res.status()).toBe(200);

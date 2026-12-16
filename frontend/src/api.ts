@@ -7,6 +7,7 @@ import type {
   PortfolioSummary,
   CalibrationReport,
 } from './types';
+import type { MemberPortfolio } from './components/MemberPortfolioView';
 
 const BASE = '';
 
@@ -27,8 +28,9 @@ async function fetchStructured(url: string, init?: RequestInit): Promise<any> {
 }
 
 async function rawFetchNoCache(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, {
+  const response = await fetch(url, {
     ...init,
+    credentials: 'same-origin',
     cache: 'no-store',
     headers: {
       'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -36,6 +38,11 @@ async function rawFetchNoCache(url: string, init?: RequestInit): Promise<Respons
       ...(init?.headers || {}),
     },
   });
+  if (response.status === 401) {
+    window.dispatchEvent(new Event('boi:session-expired'));
+    throw new Error('Session expired');
+  }
+  return response;
 }
 
 export async function fetchBestTrade(): Promise<BestTradeResponse> {
@@ -71,6 +78,21 @@ export async function fetchAgents(): Promise<AgentSnapshot[]> {
 
 export async function fetchPortfolio(): Promise<PortfolioSummary> {
   return fetchStructured(`${BASE}/api/portfolio?_t=${Date.now()}`);
+}
+
+export async function fetchKalshiConnectionStatus(): Promise<{ connected: boolean }> {
+  const response = await fetchNoCache('/api/settings/kalshi');
+  return response.json();
+}
+
+/** The signed-in member's own account, separate from the owner connection. */
+export async function fetchMemberPortfolio(): Promise<MemberPortfolio> {
+  const response = await fetchNoCache('/api/auth?resource=kalshi&scope=portfolio');
+  const payload = await response.json();
+  if (typeof payload.connected !== 'boolean' || typeof payload.status !== 'string') {
+    throw new Error('Invalid personal account response');
+  }
+  return payload;
 }
 
 export async function fetchHealth(): Promise<FeedHealth[]> {

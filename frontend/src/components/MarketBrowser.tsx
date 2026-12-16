@@ -4,6 +4,7 @@ import {
   Filter, 
   Layers, 
   ArrowUpDown, 
+  ArrowUpRight,
   ChevronRight, 
   X, 
   LayoutGrid, 
@@ -11,8 +12,7 @@ import {
   TrendingUp, 
   Clock, 
   Activity,
-  DollarSign,
-  ArrowUpRight
+  DollarSign
 } from 'lucide-react';
 import { fetchMarketDetail } from '../api';
 

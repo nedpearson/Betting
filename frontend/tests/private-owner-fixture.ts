@@ -1,18 +1,17 @@
 import type { Page } from '@playwright/test';
 
 export const PRIVATE_WATCHLIST_KEY = 'boi_user_watchlist';
-
-// Seed only an empty browser context. A reload must keep changes made by the UI.
-export async function seedPrivateWatchlist(page: Page, tickers: string[] = []) {
-  await page.addInitScript(({ key, initial }) => {
-    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(initial));
-  }, { key: PRIVATE_WATCHLIST_KEY, initial: tickers });
-}
+const owner = { id: 'fixture-owner', email: 'owner@fixture.invalid', role: 'owner' };
 
 export async function privateOwnerFixture(page: Page, saved: string[] = []) {
   const pendingPortfolio: (() => void)[] = [];
   const state = {
     requests: [] as { method: string; path: string }[],
+    sessionReads: 0,
+    memberAccountReads: 0,
+    saved: [...saved],
+    watchlistReads: 0,
+    watchlistChanges: [] as { method: string; ticker: string }[],
     availableCash: '173.25',
     totalEquity: '182.00',
     portfolioUnavailable: false,
@@ -29,7 +28,6 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
       pendingPortfolio.splice(0).forEach(resolve => resolve());
     },
   };
-  await seedPrivateWatchlist(page, saved);
   const markets = [
     { ticker: 'FIXTURE-OWNER-HOLDING', title: 'Fixture owner holding', category: 'General', status: 'active',
       yes_bid: '0.40', yes_ask: '0.44', no_ask: '0.63', close_time: '2099-12-14T18:30:00Z', is_stale: false },
@@ -40,6 +38,34 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
     const request = route.request();
     const url = new URL(request.url());
     state.requests.push({ method: request.method(), path: url.pathname });
+    if (url.pathname === '/api/auth') {
+      const resource = url.searchParams.get('resource');
+      if (resource === 'watchlist') {
+        if (request.method() === 'GET') {
+          state.watchlistReads += 1;
+          return route.fulfill({ json: { tickers: state.saved } });
+        }
+        if (request.method() === 'POST' || request.method() === 'DELETE') {
+          const { ticker } = request.postDataJSON();
+          if (typeof ticker !== 'string' || !markets.some(market => market.ticker === ticker))
+            return route.fulfill({ status: 400, json: { error: 'Unsupported fixture ticker' } });
+          state.watchlistChanges.push({ method: request.method(), ticker });
+          state.saved = request.method() === 'POST'
+            ? [...new Set([...state.saved, ticker])]
+            : state.saved.filter(savedTicker => savedTicker !== ticker);
+          return route.fulfill({ json: { success: true } });
+        }
+      }
+      if (resource === 'kalshi') {
+        state.memberAccountReads += 1;
+        return route.fulfill({ status: 403, json: { error: 'Owner fixture must use the owner portfolio endpoint' } });
+      }
+      if (!resource && !url.searchParams.has('action') && request.method() === 'GET') {
+        state.sessionReads += 1;
+        return route.fulfill({ json: { authenticated: true, user: owner } });
+      }
+      return route.fulfill({ status: 403, json: { error: 'Unsupported fixture authentication action' } });
+    }
     if (request.method() === 'POST' && url.pathname === '/api/settings/kalshi' && state.allowKeyVerification) {
       state.keyChecks.push(request.postDataJSON());
       return route.fulfill({ json: { connected: true, balance_dollars: '999.99', mode: 'fixture-verification-only' } });
@@ -49,9 +75,7 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
       return route.fulfill({ json: { is_halted: state.isHalted, status: state.isHalted ? 'HALTED' : 'ACTIVE' } });
     }
     if (request.method() !== 'GET')
-      return route.fulfill({ status: 403, json: { error: 'Private owner fixture blocks every write, including orders and settings.' } });
-    if (url.pathname === '/api/auth')
-      return route.fulfill({ status: 404, json: { error: 'Member authentication is not part of this private production release.' } });
+      return route.fulfill({ status: 403, json: { error: 'Owner fixture blocks all other writes, including orders.' } });
     if (url.pathname === '/api/stream')
       return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
     const availableCash = state.availableCash;

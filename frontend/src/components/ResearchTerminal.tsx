@@ -1,6 +1,7 @@
 import { ContractReview, QuotePercentages } from './ContractReview';
 import { MinuteTempPanel } from './MinuteTempPanel';
 import { DiscussionDesk } from './DiscussionDesk';
+import type {WatchlistActions} from '../types';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {CloudSun,BookOpen,Layers,RefreshCw} from 'lucide-react';
 const CITIES=[['nyc','New York'],['chi','Chicago'],['mia','Miami'],['lax','Los Angeles']];
@@ -16,7 +17,7 @@ function age(ts:unknown,now:number){const n=typeof ts==='string'?Date.parse(ts):
 async function request(params:Record<string,string>,signal:AbortSignal){
  const r=await fetch('/api/markets?'+new URLSearchParams(params),{cache:'no-store',signal});if(!r.ok)throw Error('Source unavailable');return r.json();
 }
-function Contracts({rows,mode}:{rows:Contract[];mode:Mode}){
+function Contracts({rows,mode,watchlist}:{rows:Contract[];mode:Mode;watchlist:WatchlistActions}){
  const [search,setSearch]=useState('');
  const filtered=rows.filter(m=>(m.title+' '+m.ticker+' '+(m.yes_sub_title||'')).toLowerCase().includes(search.toLowerCase()));
  return <section className={card} aria-label="Contract research">
@@ -27,6 +28,7 @@ function Contracts({rows,mode}:{rows:Contract[];mode:Mode}){
   {filtered.map(m=><details className="border-t border-slate-800 py-3" key={m.ticker}><summary className="cursor-pointer break-words font-medium text-white">{m.title} <span className="text-xs text-slate-400">{m.yes_sub_title}</span><QuotePercentages market={m} /></summary>
     <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">{[['YES bid',m.yes_bid],['YES ask',m.yes_ask],['NO bid',m.no_bid],['NO ask',m.no_ask]].map(([k,v])=><div className="rounded-lg bg-slate-900 p-2" key={k}><p className="text-xs text-slate-400">{k}</p>{price(v)}</div>)}</div>
     <p className="mt-2 text-xs text-slate-400 break-all">{m.ticker} · {m.status||'Status unknown'} · closes {m.close_time||'Unknown'}</p>
+    <button type="button" aria-pressed={watchlist.isWatchlisted(m.ticker)} aria-label={(watchlist.isWatchlisted(m.ticker)?'Remove ':'Add ')+m.ticker+(watchlist.isWatchlisted(m.ticker)?' from':' to')+' watchlist'} disabled={watchlist.watchlistLoading} onClick={()=>watchlist.onToggleWatchlist(m.ticker)} className={action+' mt-3 disabled:opacity-50'}>{watchlist.isWatchlisted(m.ticker)?'Saved to my watchlist':'Add to my watchlist'}</button>
     {mode!=='Beginner'&&<p className="mt-2 text-sm text-slate-300">Quoted spread {price(m.spread)} · volume {m.volume??'Unavailable'} · open interest {m.open_interest??'Unavailable'} · YES displayed bid/ask size {m.yes_bid_size??'Unavailable'} / {m.yes_ask_size??'Unavailable'}</p>}
     <ContractReview market={m} />
     <h4 className="mt-3 text-sm font-bold">Exchange settlement rule</h4><p className="whitespace-pre-wrap break-words text-sm text-slate-300">{m.rules_primary||'Rule unavailable.'}</p>
@@ -43,7 +45,7 @@ function Learning({mode}:{mode:Mode}){
  {mode==='Advanced'&&<p className="mt-2 text-sm text-slate-300">Inspect station identifiers, UTC issue and valid times, rounding, provenance, and data coverage. Brier score measures mean squared probability error on resolved binary outcomes; repeated thresholds from one day are correlated.</p>}
  </section>
 }
-export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discover'}){
+export function ResearchTerminal({initial='weather',watchlist}:{initial?:'weather'|'discover';watchlist:WatchlistActions}){
  const [mode,setMode]=useState<Mode>('Beginner'),[city,setCity]=useState('nyc'),[data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[now,setNow]=useState(Date.now());
  const [events,setEvents]=useState<EventRow[]>([]),[cursor,setCursor]=useState(''),[category,setCategory]=useState('ALL'),[query,setQuery]=useState(''),[selected,setSelected]=useState(''),[contracts,setContracts]=useState<Contract[]>([]),[contractCursor,setContractCursor]=useState(''),[catalogStamp,setCatalogStamp]=useState(''),[loaded,setLoaded]=useState(false);
  const epoch=useRef(0);const controller=useRef<AbortController|null>(null);
@@ -100,14 +102,14 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
     {mode==='Advanced'&&obs&&<p className="mt-3 text-xs text-slate-400">Original measurement: {obs.original_c} °C · QC {obs.quality} · forecast source NWS gridpoint guidance.</p>}
    </div>
    <MinuteTempPanel key={city} city={city} />
-   <Contracts rows={data?.contracts||[]} mode={mode}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
+   <Contracts rows={data?.contracts||[]} mode={mode} watchlist={watchlist}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
   </>:<>
    <section className={card}><button className={action} disabled={busy} onClick={()=>loadEvents(false)}>{loaded?'Refresh event catalog':'Load exchange event catalog'}</button><p className="mt-2 text-xs text-slate-400">Categories come from loaded exchange event metadata, not a fixed list. Coverage is page-limited and excludes unqueried event types. {catalogStamp?'Last page retrieved '+catalogStamp:''}</p>
    <div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-xs">Category<select className={field+' mt-1'} aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-xs">Search loaded events<input className={field+' mt-1'} value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
    <p className="mt-3 text-xs text-slate-400">{visible.length} matching / {events.length} loaded events {busy?'· Loading':''}</p>
    <div className="max-h-[28rem] overflow-auto mt-2 divide-y divide-slate-800">{visible.map(e=><button disabled={busy} onClick={()=>loadContracts(e.event_ticker)} key={e.event_ticker} className="w-full text-left py-3 px-2 hover:bg-slate-900 break-words"><strong className="block text-sm">{e.title}</strong><small className="text-slate-400">{e.category} · {e.event_ticker}</small></button>)}</div>
    {cursor&&<button disabled={busy} className={action+' mt-3'} onClick={()=>loadEvents(true)}>Load next event page</button>}</section>
-   {selected&&<><p className="text-sm text-slate-400 break-all">Selected event: {selected}</p><Contracts rows={contracts} mode={mode}/>{contractCursor&&<button disabled={busy} className={action} onClick={()=>loadContracts(selected,true)}>Load next contract page</button>}</>}
+   {selected&&<><p className="text-sm text-slate-400 break-all">Selected event: {selected}</p><Contracts rows={contracts} mode={mode} watchlist={watchlist}/>{contractCursor&&<button disabled={busy} className={action} onClick={()=>loadContracts(selected,true)}>Load next contract page</button>}</>}
   </>}
   <DiscussionDesk />
   <Learning mode={mode}/>

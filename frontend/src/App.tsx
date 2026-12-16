@@ -6,6 +6,10 @@ import {
   Header
 } from './components/Header';
 import type { FreshnessState } from './components/Header';
+import { useAuth } from './components/AuthGate';
+import { MemberKalshiModal } from './components/MemberKalshiModal';
+import { MemberPortfolioView } from './components/MemberPortfolioView';
+import type { MemberPortfolio } from './components/MemberPortfolioView';
 import { 
   AgentCommandCenter 
 } from './components/AgentCommandCenter';
@@ -60,6 +64,7 @@ import {
   fetchMarkets,
   fetchAgents,
   fetchPortfolio,
+  fetchMemberPortfolio,
   fetchHealth,
   fetchCalibration,
   triggerKillSwitch,
@@ -85,10 +90,15 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<MainTabType>(() => {
-    const tab = new URLSearchParams(window.location.search).get('tab');
-    return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision';
-  });
+  const { user } = useAuth();
+  // A different verified identity gets fresh account state and no previous private dialogs.
+  return user ? <AccountApp key={`${user.id}:${user.role}`} /> : null;
+};
+
+const AccountApp: React.FC = () => {
+  const { user } = useAuth();
+  const isOwner = user?.role === 'owner';
+  const [activeTab, setActiveTab] = useState<MainTabType>(() => { const tab = new URLSearchParams(window.location.search).get('tab'); return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision'; });
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
@@ -96,16 +106,20 @@ export const App: React.FC = () => {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [agents, setAgents] = useState<AgentSnapshot[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [memberPortfolio, setMemberPortfolio] = useState<MemberPortfolio | null>(null);
   const [feeds, setFeeds] = useState<FeedHealth[]>([]);
   const [calibration, setCalibration] = useState<CalibrationReport | null>(null);
   const [isHalted, setIsHalted] = useState<boolean>(false);
 
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isMemberAccountModalOpen, setIsMemberAccountModalOpen] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
   const [isMoreModalOpen, setIsMoreModalOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
 
-  const isKalshiConnected = portfolio?.status === 'verified_live';
+  const isKalshiConnected = isOwner
+    ? portfolio?.status === 'verified_live' && !portfolio.error
+    : Boolean(memberPortfolio?.connected && memberPortfolio.status === 'verified_live' && !memberPortfolio.error);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refreshInFlight = useRef<Promise<void> | null>(null);
@@ -140,8 +154,8 @@ export const App: React.FC = () => {
   } | null>(null);
 
   // Watchlist integration
-  const { watchlist, isWatchlisted, toggleWatchlist } = useWatchlist();
-  const watchlistActions = { isWatchlisted, onToggleWatchlist: toggleWatchlist, watchlistLoading: false };
+  const { watchlist, isWatchlisted, toggleWatchlist, loading: watchlistLoading, error: watchlistError } = useWatchlist();
+  const watchlistActions = { isWatchlisted, onToggleWatchlist: toggleWatchlist, watchlistLoading };
 
   // Truthful data freshness and connectivity monitoring
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -222,10 +236,10 @@ export const App: React.FC = () => {
           fetchOpportunities(),
           fetchMarkets(),
           fetchAgents(),
-          fetchPortfolio(),
+          isOwner ? fetchPortfolio() : fetchMemberPortfolio(),
           fetchHealth(),
           fetchCalibration(),
-          fetchKillSwitchStatus(),
+          isOwner ? fetchKillSwitchStatus() : Promise.resolve(null),
         ]);
 
         // A confirmed mutation supersedes every read started before it completed.
@@ -237,17 +251,26 @@ export const App: React.FC = () => {
           ...m, is_stale: true, yes_bid: null, yes_ask: null, no_bid: null, no_ask: null, spread: null,
         })));
         setAgents(agts.status === 'fulfilled' ? agts.value : []);
-        const account = port.status === 'fulfilled' ? port.value : null;
-        // A failed read replaces the previous account snapshot, including its cash
-        // and verification state. Other views consume this same result.
-        setPortfolio(account?.status === 'verified_live' && !account.error ? account : {
-          status: account?.status === 'unauthenticated' ? 'unauthenticated' : 'unavailable',
-          error: typeof account?.error === 'string' ? account.error : 'Your account could not be checked. Refresh to try again.',
-          starting_bankroll: null, available_cash: null, portfolio_value: null, total_equity: null,
-          total_cost_basis: null, total_open_risk: null, unrealized_pnl: null, realized_pnl: null,
-          total_fees: null, drawdown_pct: null, open_positions_count: 0, positions: [],
-          orders: [], resting_orders: [], recent_fills: [],
-        });
+        // A failed read replaces the previous account snapshot and verification state.
+        if (isOwner) {
+          const account = port.status === 'fulfilled' ? port.value as PortfolioSummary : null;
+          setPortfolio(account?.status === 'verified_live' && !account.error ? account : {
+            status: account?.status === 'unauthenticated' ? 'unauthenticated' : 'unavailable',
+            error: typeof account?.error === 'string' ? account.error : 'Your account could not be checked. Refresh to try again.',
+            starting_bankroll: null, available_cash: null, portfolio_value: null, total_equity: null,
+            total_cost_basis: null, total_open_risk: null, unrealized_pnl: null, realized_pnl: null,
+            total_fees: null, drawdown_pct: null, open_positions_count: 0, positions: [],
+            orders: [], resting_orders: [], recent_fills: [],
+          });
+          setMemberPortfolio(null);
+        } else {
+          setPortfolio(null);
+          setMemberPortfolio(port.status === 'fulfilled' ? port.value as MemberPortfolio : {
+            connected: false,
+            status: 'unavailable',
+            error: 'Your account could not be checked. Refresh to try again.',
+          });
+        }
         setFeeds(hlt.status === 'fulfilled' ? hlt.value : []);
         setCalibration(cal.status === 'fulfilled' ? cal.value : null);
         if (ks.status === 'fulfilled' && ks.value) {
@@ -260,7 +283,10 @@ export const App: React.FC = () => {
           : [];
         setLastDataReceivedAt(fetchTimes.length ? Math.min(Date.now(), Math.max(...fetchTimes)) : 0);
       } catch (err) {
-        if (requestRevision === mutationRevision.current) setPortfolio(null);
+        if (requestRevision === mutationRevision.current) {
+          setPortfolio(null);
+          setMemberPortfolio(null);
+        }
         console.error('Error refreshing data', err);
       } finally {
         setIsRefreshing(false);
@@ -269,7 +295,7 @@ export const App: React.FC = () => {
     })();
     refreshInFlight.current = refresh.finally(() => { refreshInFlight.current = null; });
     return refreshInFlight.current;
-  }, []);
+  }, [isOwner]);
 
   const refreshAfterMutation = useCallback((): Promise<void> => {
     const revision = ++mutationRevision.current;
@@ -325,12 +351,21 @@ export const App: React.FC = () => {
     };
   }, [refreshAll]);
 
+  const handleOpenAccount = () => {
+    if (isOwner) setIsAccountModalOpen(true);
+    else setIsMemberAccountModalOpen(true);
+  };
+
   const handleOpenTradeDrawer = (
     ticker: string,
     side: 'yes' | 'no',
     contracts: number,
     price: number
   ) => {
+    if (!isOwner) {
+      showToast('Your Kalshi link is read-only. Review and place trades in your own Kalshi account.', 'info');
+      return;
+    }
     const found = markets.find((m) => m.ticker === ticker);
     const m: Market = found || {
       ticker,
@@ -352,6 +387,7 @@ export const App: React.FC = () => {
     contracts: number,
     price: number
   ) => {
+    if (!isOwner) return;
     if (!isOnline) {
       showToast('Cannot execute trade: Device is offline. Reconnect to trade.', 'warn');
       return;
@@ -390,6 +426,7 @@ export const App: React.FC = () => {
   };
 
   const handleResumeTrading = async () => {
+    if (!isOwner) return;
     try {
       const res = await resumeTrading();
       // Trust only the server's confirmed state; never assume the change applied.
@@ -404,6 +441,7 @@ export const App: React.FC = () => {
   };
 
   const handleTriggerKillSwitch = async () => {
+    if (!isOwner) return;
     try {
       const res = await triggerKillSwitch();
       setIsHalted(Boolean(res?.is_halted));
@@ -418,6 +456,9 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#070b0e] text-slate-200 flex flex-col font-sans selection:bg-emerald-500/20 selection:text-emerald-300 relative overflow-x-hidden">
+      {/* Ambient background glow */}
+      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[350px] bg-emerald-500/5 blur-[120px] pointer-events-none rounded-full z-0" />
+
       {/* Offline Status Warning Sticky Bar */}
       {!isOnline && (
         <div className="bg-rose-950/95 border-b border-rose-800 text-rose-200 px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-mono font-bold sticky top-0 z-50 shadow-lg">
@@ -429,13 +470,14 @@ export const App: React.FC = () => {
       {/* Top Header with Truthful Freshness Indicator */}
       <Header
         portfolio={portfolio}
+        memberPortfolio={memberPortfolio}
         feeds={feeds}
         onTriggerKillSwitch={handleTriggerKillSwitch}
         onResumeTrading={handleResumeTrading}
         isHalted={isHalted}
         onRefresh={refreshAll}
         isRefreshing={isRefreshing}
-        onOpenAccount={() => setIsAccountModalOpen(true)}
+        onOpenAccount={handleOpenAccount}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         isKalshiConnected={isKalshiConnected}
         dataFreshness={dataFreshness}
@@ -443,7 +485,7 @@ export const App: React.FC = () => {
       />
 
       {/* Safety Halt Active Sticky Banner */}
-      {isHalted && (
+      {isOwner && isHalted && (
         <div className="bg-rose-950/90 border-b border-rose-850 text-rose-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-30 relative backdrop-blur-sm">
           <div className="flex items-center gap-2.5 text-xs sm:text-sm font-mono font-medium">
             <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0 animate-pulse" />
@@ -461,13 +503,18 @@ export const App: React.FC = () => {
       )}
 
       {/* Account Settings & Kalshi Linking Modal */}
-      <AccountModal
+      {isOwner && <AccountModal
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
         portfolio={portfolio}
         isRefreshing={isRefreshing}
         onRefresh={refreshAll}
-      />
+      />}
+      {!isOwner && <MemberKalshiModal
+        isOpen={isMemberAccountModalOpen}
+        onClose={() => setIsMemberAccountModalOpen(false)}
+        onChanged={() => void refreshAfterMutation()}
+      />}
 
       {/* Install PWA Modal */}
       <InstallPwaModal
@@ -481,15 +528,16 @@ export const App: React.FC = () => {
         isOpen={isMoreModalOpen}
         onClose={() => setIsMoreModalOpen(false)}
         onSelectTab={setActiveTab}
-        onOpenAccount={() => setIsAccountModalOpen(true)}
+        onOpenAccount={handleOpenAccount}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         onTriggerKillSwitch={isHalted ? handleResumeTrading : handleTriggerKillSwitch}
         isHalted={isHalted}
         isKalshiConnected={isKalshiConnected}
+        isOwner={isOwner}
       />
 
       {/* Global Interactive Trade Execution Drawer */}
-      <TradeDrawer
+      {isOwner && <TradeDrawer
         market={activeTradeMarket}
         isOpen={Boolean(activeTradeMarket)}
         onClose={() => setActiveTradeMarket(null)}
@@ -500,10 +548,10 @@ export const App: React.FC = () => {
         initialPrice={tradeDefaults.price}
         availableCash={portfolio?.available_cash}
         isOffline={!isOnline}
-      />
+      />}
 
       {/* Order Execution Live Receipt Modal */}
-      {orderReceipt && (
+      {isOwner && orderReceipt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
           <div className="bg-[#0b1013] border-2 border-emerald-500/50 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-5 animate-in zoom-in-95">
             <div className="flex items-center gap-3">
@@ -574,14 +622,14 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Primary mobile navigation */}
+      {/* Mobile Bottom Navigation Bar (5 Primary Sections + More Drawer) */}
       <MobileNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onOpenMore={() => setIsMoreModalOpen(true)}
         opportunitiesCount={opportunities.length}
         watchlistCount={watchlist.length}
-        positionsCount={portfolio?.open_positions_count || 0}
+        positionsCount={isOwner ? (portfolio?.open_positions_count || 0) : (memberPortfolio?.positions?.length || 0)}
       />
 
       {/* Toast Alert */}
@@ -610,7 +658,7 @@ export const App: React.FC = () => {
         <div className="mx-auto flex max-w-7xl items-center gap-1 py-2">
           {([
             { id: 'decision', label: 'Find bets', icon: Compass, count: 0 },
-            { id: 'portfolio', label: 'My bets', icon: Briefcase, count: portfolio?.open_positions_count || 0 },
+            { id: 'portfolio', label: 'My bets', icon: Briefcase, count: isOwner ? portfolio?.open_positions_count || 0 : memberPortfolio?.positions?.length || 0 },
             { id: 'watchlist', label: 'Saved', icon: Star, count: watchlist.length },
           ] as const).map(tab => <button type="button" key={tab.id} aria-current={activeTab === tab.id ? 'page' : undefined} aria-label={tab.label} onClick={() => setActiveTab(tab.id)} className={`flex min-h-12 items-center gap-2 rounded-xl px-5 text-sm font-semibold ${activeTab === tab.id ? 'bg-emerald-400/10 text-emerald-300' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}><tab.icon className="h-4 w-4" />{tab.label}{tab.count > 0 && <span aria-hidden="true" className="rounded-md bg-zinc-800 px-1.5 text-[11px] text-zinc-400">{tab.count}</span>}</button>)}
           <button type="button" onClick={() => setIsMoreModalOpen(true)} className="ml-auto min-h-12 rounded-xl px-5 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-white">More</button>
@@ -619,26 +667,30 @@ export const App: React.FC = () => {
 
       {/* Main Workspace Body */}
       <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
-        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} />}
+        {watchlistError && <p role="alert" className="rounded-xl border border-amber-700 bg-amber-950/25 p-3 text-sm text-amber-200">{watchlistError}</p>}
+        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} /> }
 
-        {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
+        {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" watchlist={watchlistActions} />}
 
         {activeTab === 'watchlist' && (
           <>
-            {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} refreshRevision={refreshRevision} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
-            <WatchlistView
-              watchlist={watchlist}
-              markets={markets}
-              opportunities={opportunities}
-              onToggleWatchlist={toggleWatchlist}
-              onSelectMarket={setWatchlistSelection}
-              onFindBets={() => setActiveTab('decision')}
-            />
+          {watchlistLoading && <p role="status" className="text-sm text-zinc-400">Loading your saved watchlist…</p>}
+          {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} refreshRevision={refreshRevision} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
+          <WatchlistView
+            watchlist={watchlist}
+            markets={markets}
+            opportunities={opportunities}
+            onToggleWatchlist={toggleWatchlist}
+            onFindBets={() => setActiveTab("decision")}
+            loading={watchlistLoading}
+            onSelectMarket={setWatchlistSelection}
+            readOnly={!isOwner}
+          />
           </>
         )}
 
         {activeTab === 'domains' && (
-          <ResearchTerminal key="weather" initial="weather" />
+          <ResearchTerminal key="weather" initial="weather" watchlist={watchlistActions} />
         )}
 
         {activeTab === 'agents' && (
@@ -646,12 +698,19 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'portfolio' && (
-          <PortfolioView
+          isOwner ? <PortfolioView 
             portfolio={portfolio}
             markets={markets}
             loading={isRefreshing}
             onRefresh={() => void refreshAll()}
-            onOpenSettings={() => setIsAccountModalOpen(true)}
+            onOpenSettings={handleOpenAccount}
+          /> : <MemberPortfolioView
+            connected={isKalshiConnected}
+            portfolio={memberPortfolio}
+            markets={markets}
+            onConnect={handleOpenAccount}
+            onRefresh={() => void refreshAll()}
+            loading={isRefreshing}
           />
         )}
 

@@ -1,10 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const bundled = await build({ entryPoints: [fileURLToPath(new URL('./src/components/portfolioDisplay.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' });
-const { exchangeBalanceDollars, holdingDisplay, portfolioMoney, portfolioCount, portfolioTimestamp, portfolioDate, transactionLabel } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
+const { holdingDisplay, portfolioMoney, portfolioCount, portfolioTimestamp, portfolioDate, transactionLabel } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 
 test('cards use the matching market name and close time, never a title or date invented from a ticker', () => {
   const holding = { ticker: 'KXHIGHTEST-26DEC14-B76', side: 'YES', contracts: '3.00', exposure_dollars: '1.20' };
@@ -55,16 +55,4 @@ test('trade text preserves a real sale or canonical direction without fabricatin
   assert.equal(transactionLabel({ action: 'sell', side: 'no', outcome_side: 'yes' }), 'Sold No');
   assert.equal(transactionLabel({ outcome_side: 'no' }), 'Trade toward No');
   assert.equal(transactionLabel({}), 'Trade details unavailable');
-});
-
-
-test('settings balance fallback uses exact source dollars instead of rounded wrapper values', () => {
-  const balance = { balance: 13725, balance_dollars: '137.2501', portfolio_value: 0, portfolio_value_dollars: '0.0040' };
-  assert.equal(portfolioMoney(exchangeBalanceDollars(balance, 'balance')), '$137.2501');
-  assert.equal(portfolioMoney(exchangeBalanceDollars(balance, 'portfolio_value')), '$0.004');
-  assert.equal(exchangeBalanceDollars({ balance: 0 }, 'balance'), 0);
-  assert.equal(exchangeBalanceDollars({ balance: 125 }, 'balance'), 1.25);
-  for (const value of [undefined, null, {}, { balance_dollars: '' }, { balance_dollars: 'bad', balance: 100 }, { balance: -1 }]) {
-    assert.equal(exchangeBalanceDollars(value, 'balance'), null);
-  }
 });

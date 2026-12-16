@@ -1,4 +1,5 @@
 // Fixed, owner-only service bridge. No provider key, arbitrary URLs or client-supplied auth forwarding.
+import { requireOwner } from './_auth.js';
 const BASE='https://weatheredge.bridgebox.ai';
 const stations:Record<string,string>={nyc:'KNYC',chi:'KMDW',mia:'KMIA',lax:'KLAX'};
 export function weatherRequest(req:any){
@@ -18,6 +19,7 @@ export function validWeather(data:any,action:string,station:string){
  return data.state==='personal_research'&&Array.isArray(data.models)&&Array.isArray(data.errors)&&typeof data.retrieved==='string'&&Number.isFinite(Date.parse(data.retrieved));
 }
 export async function weatherBridge(req:any,res:any){
+ if(!await requireOwner(req, res))return;
  res.setHeader('Cache-Control','private, no-store, max-age=0');
  res.setHeader('Referrer-Policy','no-referrer');
  const q=weatherRequest(req);
@@ -44,9 +46,10 @@ export function observationHealth(d:any,now:number){
 }
 let healthCache:{at:number;row:any}|null=null;
 let healthPending:Promise<any>|null=null;
-export async function privateWeatherHealth(req:any){
+export async function privateWeatherHealth(req:any,isOwner=false){
  const now=Date.now();
  const base={name:'weather_minutetemp',description:'minuteTemp Central Park observation (private bridge)',transport:'protected_rest',stale_after_sec:5400,settlement_grade:false,licensing_note:'Subscriber-only REST observation probe. Browser WebSocket health is reported separately in the weather panel.',latency_ms_p50:null,reliability:null,messages_total:0,errors_total:0,last_update_utc:null,last_source_ts:null,age_sec:null,probe_latency_ms:null,last_error:null};
+ if(!isOwner)return {...base,state:'NOT_CONFIGURED',last_error:'Owner subscription required. Public NWS research remains available.'};
  const token=req.headers?.['x-vercel-oidc-token'];
  if(typeof token!=='string'||!token)return {...base,state:'NOT_CONFIGURED',last_error:'Production service identity unavailable'};
  if(healthCache&&now-healthCache.at<60000){

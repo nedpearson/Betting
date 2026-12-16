@@ -1,6 +1,9 @@
+import { requireAuth } from './_auth.js';
 import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
 export default async function handler(req:any,res:any){
+  const user = await requireAuth(req, res);
+  if (!user) return;
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
   const worker = await researchTelemetry(); if(worker) return res.status(200).json(worker.calibration);
