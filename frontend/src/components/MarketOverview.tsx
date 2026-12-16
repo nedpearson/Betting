@@ -1,18 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CloudSun, Search } from 'lucide-react';
 import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
 
-export function MarketOverview({ markets, opportunities = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist }: {
-  markets: Market[]; opportunities?: Opportunity[]; refreshRevision?: number; refreshing: boolean; onRefresh: () => void; onWeather: () => void; onBrowse?: () => void; watchlist: WatchlistActions;
+export function MarketOverview({ markets, opportunities = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist, voiceFilter }: {
+  markets: Market[]; opportunities?: Opportunity[]; refreshRevision?: number; refreshing: boolean; onRefresh: () => void; onWeather: () => void; onBrowse?: () => void; watchlist: WatchlistActions; voiceFilter?: { query: string; category: string; nonce: number } | null;
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [limit, setLimit] = useState(9);
   const [selected, setSelected] = useState<Market | null>(null);
   const categories = useMemo(() => ['All', ...Array.from(new Set(markets.map(marketCategory))).sort((a, b) => (a === 'Weather' ? -1 : b === 'Weather' ? 1 : a.localeCompare(b)))], [markets]);
+  // Apply a voice search/category the moment it arrives (nonce re-applies repeats).
+  useEffect(() => {
+    if (!voiceFilter) return;
+    setQuery(voiceFilter.query); setCategory(categories.includes(voiceFilter.category) ? voiceFilter.category : 'All'); setLimit(9); setSelected(null);
+  }, [voiceFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const candidates = useMemo(() => new Map(opportunities.map(opp => [opp.ticker, opp])), [opportunities]);
   const rows = useMemo(() => markets.filter(m => (category === 'All' || marketCategory(m) === category)
     && `${m.title} ${m.ticker} ${m.yes_sub_title || ''} ${weatherCityLabel(m.ticker) || ''}`.toLowerCase().includes(query.trim().toLowerCase()))
