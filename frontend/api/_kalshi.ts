@@ -2,7 +2,7 @@
  * Authoritative, Cryptographic Kalshi Client for Vercel Serverless Functions.
  *
  * Signs requests with Ed25519 or RSA-PSS per the Kalshi Trade API v2 specification.
- * Includes intelligent in-memory rate-limit caching to prevent Kalshi 429 Too Many Requests.
+ * Caches unauthenticated public GETs; credential checks always reach the exchange.
  */
 
 import crypto from 'crypto';
@@ -85,35 +85,37 @@ export function signKalshiHeaders(
   }
 }
 
-// In-memory cache for balance and positions to prevent exchange 429 rate-limiting
+// Public responses only. Account data and credential verification must not share this cache.
 interface CacheEntry {
   ts: number;
   data: any;
 }
 const apiCache: Record<string, CacheEntry> = {};
-let lastKnownBalanceData: any = null;
-let lastRateLimitBackoffUntil = 0;
+
+function safeUpstreamError(data: any): { error_code?: string; error_details?: string } {
+  const error = data?.error && typeof data.error === 'object' ? data.error : data;
+  // Keep bounded protocol identifiers, never arbitrary text, headers, PEMs, UUIDs, or signatures.
+  const code = typeof error?.code === 'string' && /^[a-z][a-z_]{0,63}$/.test(error.code) ? error.code : undefined;
+  const details = typeof error?.details === 'string' && /^[A-Z][A-Z_]{0,63}$/.test(error.details) ? error.details : undefined;
+  return { ...(code ? { error_code: code } : {}), ...(details ? { error_details: details } : {}) };
+}
 
 export async function kalshiRequest(
   method: string,
   endpoint: string,
   body?: any,
   creds?: KalshiCredentials | null
-): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+): Promise<{ ok: boolean; status: number; data?: any; error?: string; error_code?: string; error_details?: string }> {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `https://api.elections.kalshi.com/trade-api/v2${cleanEndpoint}`;
   const isGet = method.toUpperCase() === 'GET';
+  const canCache = isGet && !creds && !/^\/portfolio(?:\/|$)/.test(cleanEndpoint.split('?')[0]);
   const cacheKey = `${cleanEndpoint}`;
   const now = Date.now();
 
-  // 1. Return fresh cached response if available (10s TTL for balance/positions)
-  if (isGet && apiCache[cacheKey] && now - apiCache[cacheKey].ts < 10000) {
+  // Return only unauthenticated public responses from the 10-second cache.
+  if (canCache && apiCache[cacheKey] && now - apiCache[cacheKey].ts < 10000) {
     return { ok: true, status: 200, data: apiCache[cacheKey].data };
-  }
-
-  // 2. If currently rate-limited by Kalshi, return last known balance
-  if (isGet && cleanEndpoint.includes('balance') && now < lastRateLimitBackoffUntil && lastKnownBalanceData) {
-    return { ok: true, status: 200, data: lastKnownBalanceData };
   }
 
   let headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -137,37 +139,27 @@ export async function kalshiRequest(
     const data = await resp.json().catch(() => ({}));
 
     if (resp.status === 429) {
-      // Back off for 12 seconds
-      lastRateLimitBackoffUntil = now + 12000;
-      if (cleanEndpoint.includes('balance') && lastKnownBalanceData) {
-        return { ok: true, status: 200, data: lastKnownBalanceData };
-      }
-      return { ok: false, status: 429, error: 'Exchange rate limit: backing off' };
+      return { ok: false, status: 429, error: 'Exchange rate limit: try again shortly', ...safeUpstreamError(data) };
     }
 
     if (!resp.ok) {
-      const errMsg = typeof data.error === 'object' ? (data.error?.message || JSON.stringify(data.error)) : (data.error || data.message);
+      const errMsg = typeof data.error === 'object' ? data.error?.message : (data.error || data.message);
       return {
         ok: false,
         status: resp.status,
         data,
         error: errMsg || `Kalshi HTTP ${resp.status}`,
+        ...safeUpstreamError(data),
       };
     }
 
-    // Cache successful GET responses
-    if (isGet) {
+    // Authenticated results are never cached, even when the endpoint is public.
+    if (canCache) {
       apiCache[cacheKey] = { ts: now, data };
-      if (cleanEndpoint.includes('balance')) {
-        lastKnownBalanceData = data;
-      }
     }
 
     return { ok: true, status: resp.status, data };
   } catch (err: any) {
-    if (isGet && cleanEndpoint.includes('balance') && lastKnownBalanceData) {
-      return { ok: true, status: 200, data: lastKnownBalanceData };
-    }
     return { ok: false, status: 500, error: `Network/Gateway error: ${err.message}` };
   }
 }
