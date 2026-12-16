@@ -88,6 +88,49 @@ test('Fixture account refresh coalesces overlapping triggers and clears stale ca
   expect(state.requests.filter(request => request.method !== 'GET')).toEqual([]);
 });
 
+for (const initiallyHalted of [false, true]) {
+  const action = initiallyHalted ? 'Resume order execution' : 'Pause order execution';
+  test(`Fixture ${action} keeps the confirmed state and queues a fresh read after an older refresh`, async ({ page, isMobile }) => {
+    const state = await privateOwnerFixture(page);
+    state.isHalted = initiallyHalted;
+    state.allowKillSwitchWrites = true;
+    const reads = (path: string) => state.requests.filter(request => request.method === 'GET' && request.path === path).length;
+    const haltBanner = page.getByText('EMERGENCY SAFETY HALT ENGAGED:', { exact: true });
+    await page.goto('/?tab=portfolio');
+    await expect(page.getByRole('button', { name: 'My Kalshi account: $173.25', exact: true })).toBeVisible();
+    await expect(haltBanner).toHaveCount(initiallyHalted ? 1 : 0);
+
+    // Hold the whole old snapshot after its kill-switch read has already completed.
+    state.availableCash = '183.25';
+    state.totalEquity = '192.00';
+    state.holdPortfolio = true;
+    const oldKillRead = page.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/kill_switch');
+    await page.getByRole('button', { name: 'Refresh all market data and portfolios', exact: true }).click();
+    await oldKillRead;
+    await expect.poll(() => reads('/api/portfolio')).toBe(2);
+    await openMoreSection(page, isMobile, action);
+    await expect(haltBanner).toHaveCount(initiallyHalted ? 0 : 1);
+    expect(reads('/api/portfolio')).toBe(2);
+
+    state.availableCash = '193.25';
+    state.totalEquity = '202.00';
+    state.releaseNextPortfolio();
+    await expect.poll(() => reads('/api/portfolio')).toBe(3);
+    // The new read is still held: the old response must not revert the confirmed state.
+    await expect(haltBanner).toHaveCount(initiallyHalted ? 0 : 1);
+    await expect(page.getByText('$183.25', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'My Kalshi account: $173.25', exact: true })).toBeVisible();
+    state.releasePortfolio();
+    await expect(page.getByRole('button', { name: 'My Kalshi account: $193.25', exact: true })).toBeVisible();
+    await expect(haltBanner).toHaveCount(initiallyHalted ? 0 : 1);
+    expect(reads('/api/portfolio')).toBe(3);
+    expect(reads('/api/kill_switch')).toBe(3);
+    expect(state.requests.filter(request => request.method !== 'GET')).toEqual([{ method: 'POST', path: '/api/kill_switch' }]);
+    expect(state.requests.filter(request => request.path === '/api/orders')).toEqual([]);
+  });
+}
+
 test('Fixture temporary key verification never changes or refetches the persistent account', async ({ page }) => {
   const state = await privateOwnerFixture(page);
   state.portfolioUnavailable = true;

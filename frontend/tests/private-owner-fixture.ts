@@ -18,7 +18,12 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
     portfolioUnavailable: false,
     holdPortfolio: false,
     allowKeyVerification: false,
+    allowKillSwitchWrites: false,
+    isHalted: true,
     keyChecks: [] as Record<string, unknown>[],
+    releaseNextPortfolio() {
+      pendingPortfolio.shift()?.();
+    },
     releasePortfolio() {
       state.holdPortfolio = false;
       pendingPortfolio.splice(0).forEach(resolve => resolve());
@@ -39,12 +44,18 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
       state.keyChecks.push(request.postDataJSON());
       return route.fulfill({ json: { connected: true, balance_dollars: '999.99', mode: 'fixture-verification-only' } });
     }
+    if (request.method() === 'POST' && url.pathname === '/api/kill_switch' && state.allowKillSwitchWrites) {
+      state.isHalted = url.searchParams.get('action') !== 'resume';
+      return route.fulfill({ json: { is_halted: state.isHalted, status: state.isHalted ? 'HALTED' : 'ACTIVE' } });
+    }
     if (request.method() !== 'GET')
       return route.fulfill({ status: 403, json: { error: 'Private owner fixture blocks every write, including orders and settings.' } });
     if (url.pathname === '/api/auth')
       return route.fulfill({ status: 404, json: { error: 'Member authentication is not part of this private production release.' } });
     if (url.pathname === '/api/stream')
       return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
+    const availableCash = state.availableCash;
+    const totalEquity = state.totalEquity;
     if (url.pathname === '/api/portfolio') {
       if (state.holdPortfolio) await new Promise<void>(resolve => pendingPortfolio.push(resolve));
       if (state.portfolioUnavailable) return route.fulfill({ status: 503, json: {
@@ -55,7 +66,7 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
     const portfolio = {
       // Match the verified private-owner production response, with no member fields.
       status: 'verified_live',
-      starting_bankroll: null, available_cash: state.availableCash, portfolio_value: '8.75', total_equity: state.totalEquity,
+      starting_bankroll: null, available_cash: availableCash, portfolio_value: '8.75', total_equity: totalEquity,
       total_cost_basis: '0.88', total_open_risk: '0.88', unrealized_pnl: '0.04', realized_pnl: '0.00',
       total_fees: '0.02', drawdown_pct: null, open_positions_count: 1,
       positions: [{ ticker: 'FIXTURE-OWNER-HOLDING', side: 'YES', contracts: '2.00',
@@ -71,7 +82,7 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
       '/api/portfolio': portfolio,
       '/api/settings/kalshi': { connected: true, key_id: 'fixture-owner-key',
         balance_dollars: '173.25', portfolio_value_dollars: '8.75', mode: 'fixture' },
-      '/api/kill_switch': { is_halted: true },
+      '/api/kill_switch': { is_halted: state.isHalted },
       '/api/health': { feeds: [] },
       '/api/agents': { agents: [] },
       '/api/calibration': null,

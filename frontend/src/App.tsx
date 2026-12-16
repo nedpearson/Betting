@@ -109,6 +109,8 @@ export const App: React.FC = () => {
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refreshInFlight = useRef<Promise<void> | null>(null);
+  const mutationRevision = useRef(0);
+  const lastRefreshStart = useRef({ time: -Infinity, mutationRevision: -1 });
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeTradeMarket, setActiveTradeMarket] = useState<Market | null>(null);
@@ -205,9 +207,16 @@ export const App: React.FC = () => {
       return Promise.resolve(); // Do not attempt fetch while device is disconnected
     }
 
+    let requestRevision = mutationRevision.current;
     const refresh = (async () => {
       setIsRefreshing(true);
       try {
+        // Keep balance reads below one per second, including reads queued by writes.
+        // The shared promise also coalesces normal events during this short wait.
+        const delay = Math.max(0, 1100 - (performance.now() - lastRefreshStart.current.time));
+        if (delay > 0) await new Promise<void>(resolve => window.setTimeout(resolve, delay));
+        requestRevision = mutationRevision.current;
+        lastRefreshStart.current = { time: performance.now(), mutationRevision: requestRevision };
         const [bt, opps, mkts, agts, port, hlt, cal, ks] = await Promise.allSettled([
           fetchBestTrade(),
           fetchOpportunities(),
@@ -218,6 +227,9 @@ export const App: React.FC = () => {
           fetchCalibration(),
           fetchKillSwitchStatus(),
         ]);
+
+        // A confirmed mutation supersedes every read started before it completed.
+        if (requestRevision !== mutationRevision.current) return;
 
         setBestTrade(bt.status === 'fulfilled' ? bt.value : null);
         setOpportunities(opps.status === 'fulfilled' ? opps.value : []);
@@ -248,16 +260,28 @@ export const App: React.FC = () => {
           : [];
         setLastDataReceivedAt(fetchTimes.length ? Math.min(Date.now(), Math.max(...fetchTimes)) : 0);
       } catch (err) {
-        setPortfolio(null);
+        if (requestRevision === mutationRevision.current) setPortfolio(null);
         console.error('Error refreshing data', err);
       } finally {
         setIsRefreshing(false);
-        setRefreshRevision(revision => revision + 1);
+        if (requestRevision === mutationRevision.current) setRefreshRevision(revision => revision + 1);
       }
     })();
     refreshInFlight.current = refresh.finally(() => { refreshInFlight.current = null; });
     return refreshInFlight.current;
   }, []);
+
+  const refreshAfterMutation = useCallback((): Promise<void> => {
+    const revision = ++mutationRevision.current;
+    const pending = refreshInFlight.current;
+    // Normal refreshes share a request; completed writes require a later read.
+    // Multiple writes completed during the same request share that later read.
+    return pending ? pending.then(() => {
+      // A refresh waiting for the balance interval may already have read after this write.
+      if (lastRefreshStart.current.mutationRevision >= revision) return refreshInFlight.current ?? undefined;
+      return refreshAll();
+    }) : refreshAll();
+  }, [refreshAll]);
 
   // Mobile Efficiency: Visibility-Aware Polling (stops completely in background)
   useEffect(() => {
@@ -355,7 +379,7 @@ export const App: React.FC = () => {
       } else {
         showToast(`Order response: ${res.status || 'Received'}`, 'info');
       }
-      refreshAll();
+      refreshAfterMutation();
     } catch (err) {
       console.error('Failed to place order', err);
       showToast('Error sending order to engine API', 'warn');
@@ -372,7 +396,7 @@ export const App: React.FC = () => {
       setIsHalted(Boolean(res?.is_halted));
       if (res?.error) showToast(res.error, 'warn');
       else showToast(`TRADING RESUMED: ${res.reason || 'Safety halt cleared'}`, 'success');
-      refreshAll();
+      refreshAfterMutation();
     } catch (err) {
       console.error('Failed to resume trading', err);
       showToast('Failed to resume trading', 'warn');
@@ -385,7 +409,7 @@ export const App: React.FC = () => {
       setIsHalted(Boolean(res?.is_halted));
       if (res?.error) showToast(res.error, 'warn');
       else showToast(`EMERGENCY KILL SWITCH ACTIVATED: ${res.reason || 'All trading paused'}`, 'warn');
-      refreshAll();
+      refreshAfterMutation();
     } catch (err) {
       console.error('Failed to trigger kill switch', err);
       showToast('Failed to trigger kill switch', 'warn');
