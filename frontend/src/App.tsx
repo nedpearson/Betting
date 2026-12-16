@@ -6,6 +6,8 @@ import {
   Header
 } from './components/Header';
 import type { FreshnessState } from './components/Header';
+import { VoiceButton } from './components/VoiceButton';
+import { VOICE_HELP, type VoiceCommand } from './voice/commands';
 import { 
   AgentCommandCenter 
 } from './components/AgentCommandCenter';
@@ -90,6 +92,7 @@ export const App: React.FC = () => {
     return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision';
   });
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
+  const [voiceFilter, setVoiceFilter] = useState<{ query: string; category: string; nonce: number } | null>(null);
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -389,6 +392,20 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleVoiceCommand = (command: VoiceCommand, heard: string) => {
+    switch (command.type) {
+      case 'navigate': setIsMoreModalOpen(false); setActiveTab(command.tab); showToast(command.label, 'success'); break;
+      case 'search': setActiveTab('decision'); setVoiceFilter({ query: command.query, category: command.category || 'All', nonce: Date.now() }); showToast(`Searching “${command.query}”`, 'success'); break;
+      case 'category': setActiveTab('decision'); setVoiceFilter({ query: '', category: command.category, nonce: Date.now() }); showToast(`${command.category} bets`, 'success'); break;
+      case 'clear': setActiveTab('decision'); setVoiceFilter({ query: '', category: 'All', nonce: Date.now() }); showToast('Showing all bets', 'success'); break;
+      case 'refresh': refreshAll(); showToast('Refreshing prices', 'success'); break;
+      case 'account': setIsAccountModalOpen(true); break;
+      case 'help': showToast(VOICE_HELP, 'info'); break;
+      case 'blocked': showToast(command.reason, 'warn'); break;
+      default: showToast(heard ? `Didn't catch a command in “${heard}”. ${VOICE_HELP}` : command.heard, 'warn');
+    }
+  };
+
   const handleResumeTrading = async () => {
     try {
       const res = await resumeTrading();
@@ -440,6 +457,7 @@ export const App: React.FC = () => {
         isKalshiConnected={isKalshiConnected}
         dataFreshness={dataFreshness}
         lastDataAgeSec={lastDataAgeSec}
+        voiceSlot={<VoiceButton onCommand={handleVoiceCommand} />}
       />
 
       {/* Safety Halt Active Sticky Banner */}
@@ -619,7 +637,7 @@ export const App: React.FC = () => {
 
       {/* Main Workspace Body */}
       <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
-        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} />}
+        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} voiceFilter={voiceFilter} />}
 
         {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
 
