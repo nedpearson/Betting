@@ -254,8 +254,20 @@ export function highDistribution(inp: OddsInput) {
   if (!day) return null;
   const { now } = inp;
   const started = now >= day.start, over = now >= day.end;
-  const obs = started ? parseNwsObservations(inp.nwsObservations, day.start, day.end, now) : [];
+  const nwsObs = started ? parseNwsObservations(inp.nwsObservations, day.start, day.end, now) : [];
+  // minuteTemp is the primary source: when it has today's high for this station, the NWS
+  // readings are only a fallback and are not mixed in.
+  const mo = inp.minuteTemp?.observation;
+  // Current reading: minuteTemp first (Central Park only reports about hourly, other stations
+  // every few minutes); NWS only when minuteTemp has nothing recent.
+  const mtTtl = (city.key === 'nyc' ? 90 : 20) * 60000;
+  const mt = mo && typeof mo.temperature_f === 'number' ? Date.parse(mo.time ?? '') : NaN;
+  const mtFresh = Number.isFinite(mt) && mt <= now + 120000 && now - mt <= mtTtl;
+  // A stalled minuteTemp feed must not hide newer NWS readings of a higher temperature.
+  const mtHasHigh = mtFresh && !!mo && mo.day === day.date && typeof mo.high_f === 'number' && Number.isFinite(mo.high_f);
+  const obs = mtHasHigh ? [] : nwsObs;
   const running = started ? runningHigh(obs, inp.minuteTemp ?? null, day.date) : null;
+  const readings: 'minuteTemp' | 'NWS' | null = !started ? null : mtHasHigh ? 'minuteTemp' : nwsObs.length || running ? 'NWS' : null;
   const from = Math.max(now, day.start), hoursLeft = Math.max(0, (day.end - from) / 3600000);
   const series: Record<string, { t: number; f: number }[]> = { ...openMeteoPoints(inp.openMeteo) };
   const nws = nwsHourlyPoints(inp.nwsHourly);
@@ -263,9 +275,11 @@ export function highDistribution(inp: OddsInput) {
   // Include the hour mark just before `now`: hourly values describe the surrounding hour.
   const models = over ? [] : modelMaxes(series, from - 1800000, day.end, city, inp.minuteTemp?.scores);
   const blend = over ? null : blendForecast(models, hoursLeft);
-  let latest: { time: number; f: number; source: string } | null = obs.length ? obs.reduce((a, b) => (b.time > a.time ? b : a)) : null;
-  const mo = inp.minuteTemp?.observation, mt = mo && typeof mo.temperature_f === 'number' ? Date.parse(mo.time ?? '') : NaN;
-  if (started && Number.isFinite(mt) && mt <= now + 120000 && (!latest || mt > latest.time)) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
+  const nwsLatest = nwsObs.length ? nwsObs.reduce((a, b) => (b.time > a.time ? b : a)) : null;
+  let latest: { time: number; f: number; source: string } | null = null;
+  if (mtFresh) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
+  else if (nwsLatest && (!Number.isFinite(mt) || nwsLatest.time > mt)) latest = { time: nwsLatest.time, f: nwsLatest.f, source: 'NWS' };
+  else if (Number.isFinite(mt) && mt <= now + 120000) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
   const dist: HighDist = {
     obsLo: running?.lo ?? null, obsHi: running?.hi ?? null,
     mu: blend ? blend.mu : null, sigma: blend ? blend.sigma : 1,
@@ -281,6 +295,7 @@ export function highDistribution(inp: OddsInput) {
     city, day, hoursLeft, over, dist, running, blend, models,
     current: latest ? { f: latest.f, time: new Date(latest.time).toISOString(), source: latest.source } : null,
     minutetemp: !!inp.minuteTemp,
+    readings,
     warnings,
   };
 }
@@ -295,18 +310,19 @@ export function peakPassed(day: { start: number; end: number }, now: number) {
   return now >= day.start + 17 * 3600000;
 }
 
-export function priceContracts(contracts: ContractRow[], dist: HighDist, opts: { peakPassed?: boolean } = {}) {
+export function priceContracts(contracts: ContractRow[], dist: HighDist, opts: { peakPassed?: boolean; dayAhead?: boolean } = {}) {
   return contracts.map(c => {
     const p = yesProbability(c, dist);
     const e = p === null ? null : edges(p, num(c.yes_ask), num(c.no_ask));
     const yb = num(c.yes_bid), ya = num(c.yes_ask);
     const market = yb !== null && ya !== null && ya >= yb ? (yb + ya) / 2 : ya ?? null;
     let pick: 'YES' | 'NO' | null = null;
-    // When the market contradicts the model by 25+ points and it is nearly settled, or the
-    // day's peak has passed, or by 40+ points at any time, it most likely reflects a reading
+    // When the market contradicts the model by 25+ points and it is nearly settled, the
+    // day's peak has passed, or the day hasn't started (a forecast a day out can be a few
+    // degrees off), or by 40+ points at any time, it most likely reflects a reading
     // the model has not seen; never flag that as an edge.
     const gapAbs = p !== null && market !== null ? Math.abs(p - market) : 0;
-    const conflict = gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed));
+    const conflict = gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed || !!opts.dayAhead));
     if (e && !conflict) {
       const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
       if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';

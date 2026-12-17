@@ -35,9 +35,8 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     </div>
 
     {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
-    {data.sources?.minutetemp ? <p className="text-xs font-semibold text-emerald-300">✓ Using your live minuteTemp station feed (latest reading, climate-day high, NWS reports and per-model error scores), plus NWS and forecast models.</p>
-      : ['nyc','chi','mia','lax'].includes(data.city.key) ? <p className="text-xs font-semibold text-amber-300">minuteTemp feed unavailable right now; odds use public NWS data and forecast models only.</p>
-      : <p className="text-xs text-zinc-400">minuteTemp doesn't cover this city; odds use public NWS data and forecast models.</p>}
+    {data.sources?.minutetemp ? <p className="text-xs font-semibold text-emerald-300">✓ minuteTemp is the primary source: latest reading, today's high, official reports and each model's error score. NWS is used only as a backup.{m.readings === 'NWS' ? ' minuteTemp is behind or has no high for today yet, so NWS readings are filling in.' : ''}</p>
+      : <p className="text-xs font-semibold text-amber-300">minuteTemp isn't available for this city right now; odds use public NWS readings and forecast models.</p>}
 
     {row ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
       <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Our YES chance</p><strong className="text-2xl text-white">{pct(row.model_yes)}</strong><p className="text-xs text-slate-400">fair price {cents(row.model_yes)}</p></div>
