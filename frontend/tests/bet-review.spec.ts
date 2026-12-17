@@ -39,6 +39,7 @@ test('100¢ NO can be reviewed, nothing is preselected, and Review bet always sc
   await page.goto('/');
   const overview = page.getByRole('region', { name: 'Find bets', exact: true });
   const card = overview.getByRole('article', { name: 'Fixture Miami high 75' });
+  await expect(card.getByText(/Miami · KMIA station/)).toBeVisible();
   await card.getByRole('button', { name: 'Review bet' }).click();
   const desk = page.getByRole('region', { name: 'Contract research desk' });
   await expect(desk.getByRole('heading', { name: 'Fixture Miami high 75' })).toBeInViewport();

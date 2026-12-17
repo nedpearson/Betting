@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowUpRight, Bookmark, Clock3 } from 'lucide-react';
 import type { Market, Opportunity } from '../types';
 import { CardOdds } from './CardOdds';
-import { closeLabel, eligibleModelReview, kalshiEventUrl, kalshiTapHint, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
+import { weatherLocationLabel, closeLabel, eligibleModelReview, kalshiEventUrl, kalshiTapHint, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
 import { useWeatherOdds } from '../weatherOddsStore';
 
 interface Props {
@@ -56,7 +56,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
   const hint = kalshiTapHint(market.yes_sub_title || row?.label, side);
   return <article aria-label={market.title} className="flex min-w-0 flex-col rounded-2xl border border-zinc-800 bg-[#10171a] p-4 sm:p-5 transition-colors hover:border-zinc-600">
     <div className="mb-3 flex items-center justify-between gap-2">
-      <span className="text-xs font-medium text-zinc-400">{city ? `${city} · ` : ''}{marketCategory(market)}</span>
+      <span className="min-w-0 text-xs font-medium text-zinc-400">{city ? <><span className="font-semibold text-sky-200">📍 {weatherLocationLabel(market.ticker) || city}</span> · </> : ''}{marketCategory(market)}</span>
       <button type="button" aria-label={`${saved ? 'Remove' : 'Add'} ${market.ticker} ${saved ? 'from' : 'to'} watchlist`} aria-pressed={saved} disabled={saving} onClick={onToggle}
         className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors disabled:opacity-40 ${saved ? 'bg-emerald-400/10 text-emerald-300' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}>
         <Bookmark className={`h-5 w-5 ${saved ? 'fill-current' : ''}`} />

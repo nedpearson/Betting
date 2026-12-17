@@ -1,6 +1,7 @@
 import type { Market, Opportunity } from './types';
 import { quoteNumber } from './quoteMath';
 import { isUncertifiedWeather } from './weatheredge';
+import { cityForTicker } from './weatherOdds';
 
 export function quoteCents(value: unknown): string {
   const price = quoteNumber(value);
@@ -28,6 +29,12 @@ export function weatherCityLabel(ticker: string): string | null {
   const prefix = ticker.split('-')[0];
   const cities: Record<string, string> = { KXHIGHDEN: 'Denver', KXHIGHNY: 'New York', KXHIGHCHI: 'Chicago', KXHIGHMIA: 'Miami', KXHIGHLAX: 'Los Angeles', KXHIGHAUS: 'Austin' };
   return cities[prefix] || null;
+}
+
+/** Where a weather bet is measured, e.g. "New York (Central Park) · KNYC station". */
+export function weatherLocationLabel(ticker: string): string | null {
+  const c = cityForTicker(ticker);
+  return c ? `${c.name} · ${c.station} station` : null;
 }
 
 // Opens the exact event (the right city and date) on Kalshi with the exact bracket
