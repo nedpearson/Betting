@@ -3,7 +3,7 @@ import { ArrowUpRight, Bookmark, Clock3 } from 'lucide-react';
 import type { Market, Opportunity } from '../types';
 import { CardOdds } from './CardOdds';
 import { weatherLocationLabel, closeLabel, eligibleModelReview, kalshiEventUrl, kalshiTapHint, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
-import { useWeatherOdds } from '../weatherOddsStore';
+import { likelyWinner, useWeatherOdds } from '../weatherOddsStore';
 
 interface Props {
   market: Market;
@@ -54,7 +54,8 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
   const row = odds?.data?.contracts?.find((c: any) => c.ticker === market.ticker);
   const side: 'YES' | 'NO' | null = row && row.pick && !row.conflict ? row.pick : null;
   const hint = kalshiTapHint(market.yes_sub_title || row?.label, side);
-  return <article aria-label={market.title} className="flex min-w-0 flex-col rounded-2xl border border-zinc-800 bg-[#10171a] p-4 sm:p-5 transition-colors hover:border-zinc-600">
+  const highlighted = !!side || (!!odds?.data && likelyWinner(odds.data.contracts) === market.ticker);
+  return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : 'border-zinc-800 hover:border-zinc-600'}`}>
     <div className="mb-3 flex items-center justify-between gap-2">
       <span className="min-w-0 text-xs font-medium text-zinc-400">{city ? <><span className="font-semibold text-sky-200">📍 {weatherLocationLabel(market.ticker) || city}</span> · </> : ''}{marketCategory(market)}</span>
       <button type="button" aria-label={`${saved ? 'Remove' : 'Add'} ${market.ticker} ${saved ? 'from' : 'to'} watchlist`} aria-pressed={saved} disabled={saving} onClick={onToggle}

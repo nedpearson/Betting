@@ -29,8 +29,10 @@ export function CardOdds({ ticker, compact = false }: { ticker: string; compact?
 
   const t = liveTemps(odds.data);
   const why = reasonsFor(ticker, odds.data);
-  return <div aria-label="Live odds" className={`mt-3 rounded-xl border px-3 py-2.5 ${winner ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-zinc-800 bg-zinc-900/60'}`}>
-    {winner && <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-emerald-300">★ Most likely bracket</p>}
+  const valuePick = row.pick && !row.conflict ? row.pick : null;
+  const green = winner || !!valuePick;
+  return <div aria-label="Live odds" className={`mt-3 rounded-xl border px-3 py-2.5 ${green ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-zinc-800 bg-zinc-900/60'}`}>
+    {green && <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-emerald-300">{[winner && '★ Most likely bracket', valuePick && `✓ Value pick: ${valuePick}`].filter(Boolean).join(' · ')}</p>}
     {(t.now || t.high) && <div aria-label="Live temperature" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-zinc-950/60 px-2.5 py-1.5">
       <span className="text-sm text-zinc-300">🌡 Now <strong className="text-base tabular-nums text-white">{t.now ?? '—'}</strong>{t.nowAge !== null && <span className="text-[11px] text-zinc-500"> · {agoLabel(now - t.nowAge, now)} · {odds.data.model.current.source}</span>}</span>
       {t.high && <span className="text-xs text-zinc-400">High so far <strong className="tabular-nums text-zinc-100">{t.high}</strong></span>}
