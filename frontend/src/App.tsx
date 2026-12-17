@@ -92,6 +92,7 @@ export const App: React.FC = () => {
     return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision';
   });
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
+  const [watchlistReviewNonce, setWatchlistReviewNonce] = useState(0);
   const [voiceFilter, setVoiceFilter] = useState<{ query: string; category: string; nonce: number } | null>(null);
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
@@ -643,13 +644,13 @@ export const App: React.FC = () => {
 
         {activeTab === 'watchlist' && (
           <>
-            {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} refreshRevision={refreshRevision} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
+            {watchlistSelection && <MarketReviewPanel key={watchlistSelection.ticker} refreshRevision={refreshRevision} focusNonce={watchlistReviewNonce} market={markets.find(m => m.ticker === watchlistSelection.ticker) || watchlistSelection} opportunity={opportunities.find(o => o.ticker === watchlistSelection.ticker)} onClose={() => setWatchlistSelection(null)} />}
             <WatchlistView
               watchlist={watchlist}
               markets={markets}
               opportunities={opportunities}
               onToggleWatchlist={toggleWatchlist}
-              onSelectMarket={setWatchlistSelection}
+              onSelectMarket={m => { setWatchlistSelection(m); setWatchlistReviewNonce(n => n + 1); }}
               onFindBets={() => setActiveTab('decision')}
             />
           </>

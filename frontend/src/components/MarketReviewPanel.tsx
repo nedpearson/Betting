@@ -9,7 +9,7 @@ import {isWeatherTicker} from '../weatheredge';
 import {WeatherOddsCard} from './WeatherOddsCard';
 import {cityForTicker as oddsCity} from '../weatherOdds';
 
-export function MarketReviewPanel({market,opportunity,refreshRevision=0,onClose}:{market:Market;opportunity?:Opportunity;refreshRevision?:number;onClose:()=>void}){
+export function MarketReviewPanel({market,opportunity,refreshRevision=0,focusNonce=0,onClose}:{market:Market;opportunity?:Opportunity;refreshRevision?:number;focusNonce?:number;onClose:()=>void}){
  const root=useRef<HTMLElement>(null);
  const [detail,setDetail]=useState<any>(null),[nws,setNws]=useState<any>(null),[failed,setFailed]=useState(false),[nwsFailed,setNwsFailed]=useState(false);
  const city=weatherCityForTicker(market.ticker);
@@ -31,7 +31,9 @@ export function MarketReviewPanel({market,opportunity,refreshRevision=0,onClose}
   }).catch(()=>{if(!c.signal.aborted){setNwsFailed(true);setNws(null)}});
   return()=>c.abort();
  },[market.ticker,city,refreshRevision]);
- useEffect(()=>{root.current?.scrollIntoView({behavior:'smooth',block:'start'})},[market.ticker]);
+ // Scroll on every Review bet tap, including a second tap on the market already open,
+ // so the panel above the cards never opens out of sight.
+ useEffect(()=>{root.current?.scrollIntoView({behavior:'smooth',block:'start'})},[market.ticker,focusNonce]);
  const observation=nws?.observation;
  const model=eligibleModelReview(market,opportunity);
  return <section ref={root} aria-label="Contract research desk" className="scroll-mt-24 rounded-3xl border border-emerald-500/25 bg-[#10171a] p-4 sm:p-6 space-y-4">

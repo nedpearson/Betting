@@ -8,6 +8,16 @@ export function QuotePercentages({ market }: { market: Quote }) {
   const p = quotePercent(market);
   return <div aria-label="Market-implied percentages" className="mt-2 flex flex-wrap gap-2 text-xs text-zinc-400"><span>YES midpoint <strong className="text-zinc-200">{p ? p.yes.toFixed(1) + '%' : 'Unavailable'}</strong></span><span>· NO midpoint <strong className="text-zinc-200">{p ? p.no.toFixed(1) + '%' : 'Unavailable'}</strong></span><span>· Exchange midpoint, not AI forecast</span></div>;
 }
+// Plain-language reason a side can't be previewed, or null when it can.
+export function unavailableReason(ask: number | null): string | null {
+  if (ask === null) return 'Nobody is selling this side right now, so there is no price to preview.';
+  if (ask <= 0 || ask > 1) return 'No valid price for this side right now.';
+  return null;
+}
+// Selectable, but worth a warning: at 100¢ the side pays back only what it costs.
+export function sideWarning(ask: number | null): string | null {
+  return ask !== null && ask >= 1 ? 'At 100¢ this side costs $1.00 to win $1.00, so it gains nothing even if right. That usually means the market is nearly decided.' : null;
+}
 export function ContractReview({ market }: { market: Quote }) {
   const [side, setSide] = useState<'yes' | 'no' | null>(null);
   const [quantity, setQuantity] = useState('');
@@ -17,8 +27,17 @@ export function ContractReview({ market }: { market: Quote }) {
   const destination = kalshiSeriesUrl(market.ticker);
   const closed = !['open', 'active'].includes(market.status || '') || !market.close_time || !Number.isFinite(Date.parse(market.close_time)) || Date.parse(market.close_time) <= Date.now();
   return <section aria-label="Contract review" className="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-950/30 p-4">
-    <div><h3 className="font-semibold text-white">Preview your bet</h3><p className="mt-1 text-sm text-zinc-400">Choose a side and quantity to see the possible payout.</p></div>
-    <div className="grid grid-cols-2 gap-2">{(['yes', 'no'] as const).map(s => { const a = quoteNumber(s === 'yes' ? market.yes_ask : market.no_ask); return <button type="button" key={s} aria-pressed={side === s} disabled={a === null || a <= 0 || a >= 1} onClick={() => setSide(s)} className={`min-h-14 rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${side === s ? 'border-emerald-400 bg-emerald-400/10 text-emerald-200' : 'border-zinc-700 bg-zinc-900 text-zinc-300'}`}>Review {s.toUpperCase()}<strong className="ml-2 tabular-nums">{a === null ? 'No quote' : `${Number((a * 100).toFixed(2))}¢`}</strong></button>; })}</div>
+    <div><h3 className="font-semibold text-white">Preview your bet</h3><p className="mt-1 text-sm text-zinc-400">Nothing is picked or recommended for you. Tap YES or NO yourself, then enter a quantity to see the possible payout.</p></div>
+    <div className="grid grid-cols-2 gap-2">{(['yes', 'no'] as const).map(s => {
+      const a = quoteNumber(s === 'yes' ? market.yes_ask : market.no_ask);
+      const why = unavailableReason(a);
+      const warn = sideWarning(a);
+      const picked = side === s;
+      return <div key={s} className="flex flex-col gap-1">
+        <button type="button" aria-pressed={picked} disabled={why !== null} aria-describedby={why || warn ? `why-${s}-${market.ticker}` : undefined} onClick={() => setSide(picked ? null : s)} className={`min-h-14 rounded-xl border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${picked ? 'border-emerald-400 bg-emerald-400/10 text-emerald-200' : 'border-zinc-700 bg-zinc-900 text-zinc-300'}`}>{picked ? 'Your pick: ' : 'Review '}{s.toUpperCase()}<strong className="ml-2 tabular-nums">{a === null ? 'No quote' : `${Number((a * 100).toFixed(2))}¢`}</strong></button>
+        {(why || warn) && <p id={`why-${s}-${market.ticker}`} className="px-1 text-xs leading-snug text-amber-300/90">{why || warn}</p>}
+      </div>;
+    })}</div>
     <label className="block text-sm text-zinc-300">Example contract quantity<input type="number" min="1" max="10000" step="1" inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3" placeholder="How many contracts?" /></label>
     {values && <div className="grid grid-cols-2 gap-2 text-sm" aria-label="Illustrative payout calculation">{[['Cost before fees', values.cost], ['Maximum loss before fees', values.maxLoss], ['Gross payout if correct', values.payout], ['Gain if correct before fees', values.gainIfWin]].map(([k, v]) => <div key={String(k)} className="rounded-xl bg-zinc-900 p-3"><p className="text-xs text-zinc-400">{k}</p><strong className="mt-1 block text-lg font-semibold tabular-nums text-white">{usd(Number(v))}</strong></div>)}</div>}
     <p className="text-xs leading-relaxed text-zinc-400">Illustrative arithmetic only. Quote time and available fill are unverified; actual price and fees are confirmed on Kalshi. No order is created here.{closed ? ' Market opening status or closing time is not verified.' : ''}</p>

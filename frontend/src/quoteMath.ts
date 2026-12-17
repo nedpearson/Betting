@@ -10,7 +10,7 @@ export function quotePercent(m:{yes_bid?:unknown;yes_ask?:unknown}){
 }
 export function scenarioAmount(ask:unknown,quantity:unknown){
  const a=quoteNumber(ask);
- if(a===null||a<=0||a>=1||typeof quantity!=='number'||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return null;
+ if(a===null||a<=0||a>1||typeof quantity!=='number'||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return null;
  const cost=Math.round(a*10000)*quantity/10000;
  return {cost,maxLoss:cost,payout:quantity,gainIfWin:quantity-cost};
 }
