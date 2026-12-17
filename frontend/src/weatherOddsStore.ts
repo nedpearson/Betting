@@ -42,9 +42,20 @@ function subscribe(event: string, listener: () => void) {
   };
 }
 
+// Coming back to a hidden tab: refresh every watched event right away instead of waiting for the timer.
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') return;
+    entries.forEach((e, ev) => { if (e.timer && Date.now() - e.at > REFRESH_MS) void load(ev, e); });
+  });
+}
+
 function snapshot(ticker: string) {
   const e = entries.get(eventOf(ticker));
-  return { data: e?.data ?? null, error: e?.error ?? null, at: e?.at ?? 0, loading: !e?.data && !e?.error };
+  // Never expose odds older than STALE_MS as live, whether polling is paused, pending or failing.
+  const fresh = !!e?.data && Date.now() - e.at <= STALE_MS;
+  const data = fresh ? e!.data : null;
+  return { data, error: e?.error ?? null, at: fresh ? e!.at : 0, loading: !data && !e?.error };
 }
 
 /** Live odds for the event of `ticker` (null when not a supported weather market). */
