@@ -77,7 +77,7 @@ export async function weatherOdds(req: any, res: any) {
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current,
         running_high: model.running, forecast: model.blend, models: model.models, warnings: model.warnings,
       },
-      contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now) }) : [],
+      contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now), dayAhead: now < model.day.start }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };
     if (!result.model) return res.status(502).json({ ...result, error: 'Not enough weather data to estimate odds' });

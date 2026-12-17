@@ -9,7 +9,7 @@ export function liveTemps(data: any): { now: string | null; nowAge: number | nul
   let high: string | null = null;
   if (rh && Number.isFinite(rh.lo) && Number.isFinite(rh.hi)) {
     const lo = Math.round(rh.lo), hi = Math.round(rh.hi);
-    high = rh.report != null && hi <= rh.report ? `${rh.report}°F (NWS report)` : lo === hi ? `${lo}°F` : `${lo}–${hi}°F`;
+    high = rh.report != null && hi <= rh.report ? `${rh.report}°F (official report)` : lo === hi ? `${lo}°F` : `${lo}–${hi}°F`;
   }
   return { now, nowAge, high };
 }
@@ -32,11 +32,23 @@ export function reasonsFor(ticker: string, data: any): string[] {
   const best = (data.contracts || []).reduce((a: any, c: any) => (typeof c.model_yes === 'number' && (!a || c.model_yes > a.model_yes) ? c : a), null);
   if (best) out.push(`Most likely final high by our estimate: ${best.label} (${pct(best.model_yes)})${best.conflict ? ', but Kalshi strongly disagrees' : ''}.`);
   if (row && typeof row.model_yes === 'number') {
-    if (row.conflict) out.push(`Kalshi says ${pct(row.market_yes)} here, far from our ${pct(row.model_yes)}. Late in the day or this close to settled, the market likely sees a reading we don't, so no pick.`);
+    if (row.conflict) out.push(!started
+      ? `Kalshi says ${pct(row.market_yes)} here, far from our ${pct(row.model_yes)}. A day out, forecasts can be a few degrees off and traders may know something the models miss, so no pick.`
+      : `Kalshi says ${pct(row.market_yes)} here, far from our ${pct(row.model_yes)}. Late in the day or this close to settled, the market likely sees a reading we don't, so no pick.`);
     else if (row.pick === 'YES') out.push(`Kalshi charges ${Math.round(row.yes_ask * 100)}¢ for YES but we put it at ${pct(row.model_yes)}, so YES looks underpriced.`);
     else if (row.pick === 'NO') out.push(`Kalshi prices YES at ${pct(row.market_yes)}, higher than our ${pct(row.model_yes)}, so NO looks underpriced.`);
     else if (row.market_yes >= 0.9 || row.market_yes <= 0.1) out.push('The market is already 90%+ sure here, so no pick against it.');
     else out.push(`Kalshi's ${pct(row.market_yes)} is close to our ${pct(row.model_yes)}; no edge after fees.`);
   }
   return out;
+}
+
+/** Where the temperature readings come from, for the card footer. */
+export function readingsLabel(data: any): string {
+  const r = data?.model?.readings, cur = data?.model?.current?.source;
+  const fc = data?.model?.forecast ? `forecast: ${data.model.forecast.models} models` : '';
+  const rd = r === 'minuteTemp' || (!r && cur === 'minuteTemp') ? 'readings: minuteTemp'
+    : r === 'NWS' || cur === 'NWS' ? (data?.sources?.minutetemp ? 'readings: NWS (minuteTemp has no high yet)' : 'readings: NWS (minuteTemp unavailable here)')
+    : data?.sources?.minutetemp ? 'minuteTemp connected' : '';
+  return [rd, fc].filter(Boolean).join(' · ');
 }

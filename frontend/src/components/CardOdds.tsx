@@ -1,6 +1,6 @@
 import React from 'react';
 import { agoLabel, likelyWinner, useTick, useWeatherOdds } from '../weatherOddsStore';
-import { liveTemps, reasonsFor } from '../oddsReasoning';
+import { liveTemps, readingsLabel, reasonsFor } from '../oddsReasoning';
 
 const pct = (p: unknown) => (typeof p === 'number' && Number.isFinite(p) ? (p * 100).toFixed(p < 0.1 || p > 0.9 ? 1 : 0) + '%' : '—');
 const pts = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + ' pts' : '—');
@@ -50,7 +50,7 @@ export function CardOdds({ ticker, compact = false }: { ticker: string; compact?
       <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug">{why.map(w => <li key={w}>{w}</li>)}</ul>
     </details>}
     <p className={`mt-0.5 text-[11px] ${odds.error ? 'text-amber-300' : 'text-zinc-500'}`}>
-      {odds.error ? `Refresh failed · last ${updated}` : `Live · ${updated} · ${odds.data.model?.over ? 'day ended' : `${Number(odds.data.model?.hours_left ?? 0).toFixed(1)} h left`} · ${odds.data.sources?.minutetemp ? 'minuteTemp + ' : ''}NWS + models`}
+      {odds.error ? `Refresh failed · last ${updated}` : `Live · ${updated} · ${odds.data.model?.over ? 'day ended' : `${Number(odds.data.model?.hours_left ?? 0).toFixed(1)} h left`} · ${readingsLabel(odds.data)}`}
     </p>
   </div>;
 }
