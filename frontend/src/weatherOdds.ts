@@ -144,8 +144,9 @@ export function runningHigh(obs: Obs[], mt: MinuteTempSnapshot | null, date: str
     const c = (mo.high_f - 32) * 5 / 9, whole = Math.abs(c - Math.round(c)) < 0.02;
     const half = whole ? 0.9 : 0.1;
     lo = Math.max(lo, mo.high_f - half);
-    // A climate-day high at or below the report adds nothing new above it.
-    if (report === null || mo.high_f - half > report + 0.49) hi = Math.max(hi, mo.high_f + half + (whole ? UNSEEN_PEAK_F : 0));
+    // A climate-day high that rounds to the report (or below) is the reading the report
+    // already counted; one that rounds higher is newer evidence and keeps its full range.
+    if (report === null || Math.round(mo.high_f) > report) hi = Math.max(hi, mo.high_f + half + (whole ? UNSEEN_PEAK_F : 0));
     sources.push('minuteTemp climate-day high');
   }
   if (mo && mo.day === date && typeof mo.temperature_f === 'number' && Number.isFinite(mo.temperature_f) && !(Date.parse(mo.time ?? '') <= reportAt)) {
