@@ -250,7 +250,10 @@ export function highDistribution(inp: OddsInput) {
   const warnings: string[] = [];
   if (started && !running) warnings.push('No station observations for today yet; using forecasts only.');
   if (!over && !blend) warnings.push('No forecast data for the rest of the day.');
-  if (!over && !blend && !running) return null;
+  // Missing data must never read as certainty: an active day needs a rest-of-day
+  // forecast, and a finished day needs observations.
+  if (!over && !blend) return null;
+  if (over && !running) return null;
   return {
     city, day, hoursLeft, over, dist, running, blend, models,
     current: latest ? { f: latest.f, time: new Date(latest.time).toISOString(), source: latest.source } : null,
