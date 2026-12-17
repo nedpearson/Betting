@@ -19,10 +19,12 @@ export function reasonsFor(ticker: string, data: any): string[] {
   const row = data.contracts?.find((c: any) => c.ticker === ticker);
   const out: string[] = [];
   const rh = m.running_high, fc = m.forecast;
-  const started = !!rh || !!m.current;
+  const start = Date.parse(data.climate_day?.start ?? '');
+  const started = Number.isFinite(start) ? Date.now() >= start : !!rh || !!m.current;
   if (m.over) out.push('The climate day is over; the final number comes from the official report.');
   else if (!started) out.push(`This day hasn't started yet. ${fc ? `${fc.models} forecast models, corrected for their past errors at ${data.city?.station}, put the high near ${f0(fc.mu)} (give or take ${fc.sigma.toFixed(1)}°).` : ''}`.trim());
-  else if (fc && rh) {
+  else if (!rh) out.push(`No station readings for today are available right now, so this uses forecasts only${fc ? ` (peak near ${f0(fc.mu)} in the ${m.hours_left.toFixed(1)} h left)` : ''}. Treat it with extra caution.`);
+  else if (fc) {
     if (fc.mu + fc.sigma < rh.lo) out.push(`It's cooling off: the rest of the day should peak near ${f0(fc.mu)}, below today's high, so the high is most likely already set.`);
     else if (fc.mu > rh.hi) out.push(`It can still warm up: models expect up to about ${f0(fc.mu)} in the ${m.hours_left.toFixed(1)} h left, above today's high so far.`);
     else out.push(`The rest of the day should peak near ${f0(fc.mu)}, about the same as today's high so far.`);
