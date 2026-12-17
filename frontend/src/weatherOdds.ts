@@ -116,29 +116,43 @@ export type MinuteTempSnapshot = {
   reports?: { type: string; date: string; issued?: string; max_f: number | null; min_f: number | null }[];
 };
 
+/** Extra room above a whole-°C 5-minute reading: a short peak can fall between samples,
+ *  and Kalshi now settles on The Weather Company's figure, which can read a degree higher. */
+export const UNSEEN_PEAK_F = 0.9;
+
 /** Running observed high so far: [lo, hi] bounds for the true max, plus what set it. */
 export function runningHigh(obs: Obs[], mt: MinuteTempSnapshot | null, date: string) {
+  // Intraday CLI / DSM reports are whole °F and settlement-grade up to their issue time.
+  let report: number | null = null, reportAt = -Infinity;
+  for (const r of mt?.reports ?? []) {
+    if (r.date === date && (r.type === 'cli' || r.type === 'dsm') && typeof r.max_f === 'number' && Number.isFinite(r.max_f) && (report === null || r.max_f >= report)) {
+      report = r.max_f; const t = Date.parse(r.issued ?? ''); reportAt = Number.isFinite(t) ? Math.max(reportAt, t) : reportAt;
+    }
+  }
+  const coarse = (o: Obs) => o.hi - o.lo > 1;
   let lo = -Infinity, hi = -Infinity, best: Obs | null = null;
   const sources: string[] = [];
-  for (const o of obs) { if (o.lo > lo) lo = o.lo; if (o.hi > hi) { hi = o.hi; best = o; } }
+  for (const o of obs) {
+    if (o.lo > lo) lo = o.lo;
+    if (o.time <= reportAt) continue; // the report already accounts for earlier readings
+    const top = o.hi + (coarse(o) ? UNSEEN_PEAK_F : 0);
+    if (top > hi) { hi = top; best = o; }
+  }
   if (obs.length) sources.push(`NWS observations (${obs.length})`);
   const mo = mt?.observation;
   if (mo && mo.day === date && typeof mo.high_f === 'number' && Number.isFinite(mo.high_f)) {
     const c = (mo.high_f - 32) * 5 / 9, whole = Math.abs(c - Math.round(c)) < 0.02;
     const half = whole ? 0.9 : 0.1;
-    lo = Math.max(lo, mo.high_f - half); hi = Math.max(hi, mo.high_f + half);
+    lo = Math.max(lo, mo.high_f - half);
+    // A climate-day high that rounds to the report (or below) is the reading the report
+    // already counted; one that rounds higher is newer evidence and keeps its full range.
+    if (report === null || Math.round(mo.high_f) > report) hi = Math.max(hi, mo.high_f + half + (whole ? UNSEEN_PEAK_F : 0));
     sources.push('minuteTemp climate-day high');
   }
-  // minuteTemp's latest reading often arrives before NWS publishes it; it carries its own precision bounds.
-  if (mo && mo.day === date && typeof mo.temperature_f === 'number' && Number.isFinite(mo.temperature_f)) {
+  if (mo && mo.day === date && typeof mo.temperature_f === 'number' && Number.isFinite(mo.temperature_f) && !(Date.parse(mo.time ?? '') <= reportAt)) {
     const lo2 = typeof mo.min_f === 'number' && Number.isFinite(mo.min_f) ? mo.min_f : mo.temperature_f - 0.9;
     const hi2 = typeof mo.max_f === 'number' && Number.isFinite(mo.max_f) ? mo.max_f : mo.temperature_f + 0.9;
-    lo = Math.max(lo, lo2); hi = Math.max(hi, hi2);
-  }
-  // Intraday CLI / DSM reports are whole °F, settlement-grade, so far: floor only.
-  let report: number | null = null;
-  for (const r of mt?.reports ?? []) {
-    if (r.date === date && (r.type === 'cli' || r.type === 'dsm') && typeof r.max_f === 'number' && Number.isFinite(r.max_f)) report = Math.max(report ?? -Infinity, r.max_f);
+    lo = Math.max(lo, lo2); hi = Math.max(hi, hi2 + (hi2 - lo2 > 1 ? UNSEEN_PEAK_F : 0));
   }
   if (report !== null) { lo = Math.max(lo, report - 0.5); hi = Math.max(hi, report + 0.49); sources.push('NWS CLI/DSM so far'); }
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
@@ -273,11 +287,14 @@ export function priceContracts(contracts: ContractRow[], dist: HighDist) {
     const yb = num(c.yes_bid), ya = num(c.yes_ask);
     const market = yb !== null && ya !== null && ya >= yb ? (yb + ya) / 2 : ya ?? null;
     let pick: 'YES' | 'NO' | null = null;
-    if (e) {
+    // A nearly settled market that the model contradicts by 25+ points most likely
+    // reflects a reading the model has not seen; never flag that as an edge.
+    const conflict = p !== null && market !== null && (market >= 0.9 || market <= 0.1) && Math.abs(p - market) >= 0.25;
+    if (e && !conflict) {
       const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
       if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';
     }
     return { ticker: c.ticker, label: c.yes_sub_title || c.title || c.ticker, strike_type: c.strike_type, floor_strike: c.floor_strike, cap_strike: c.cap_strike,
-      model_yes: p, market_yes: market, yes_ask: ya, no_ask: num(c.no_ask), edge: e, pick };
+      model_yes: p, market_yes: market, gap: p !== null && market !== null ? p - market : null, yes_ask: ya, no_ask: num(c.no_ask), edge: e, pick, conflict };
   }).sort((a, b) => (a.floor_strike ?? a.cap_strike ?? 0) - (b.floor_strike ?? b.cap_strike ?? 0) || (a.cap_strike ?? 999) - (b.cap_strike ?? 999));
 }
