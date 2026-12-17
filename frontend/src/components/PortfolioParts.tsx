@@ -2,6 +2,9 @@ import { ExternalLink, RefreshCw } from 'lucide-react';
 import type { Market } from '../types';
 import { holdingDisplay, portfolioMoney, portfolioCount, portfolioTimestamp, portfolioNumber } from './portfolioDisplay';
 import type { HoldingInput } from './portfolioDisplay';
+import { HoldingLive } from './HoldingLive';
+import { MapPin } from 'lucide-react';
+import { weatherLocationLabel } from '../marketPresentation';
 
 export function PortfolioHeading({ onRefresh, onConnect, loading, connected, personal = false }: {
   onRefresh?: () => void; onConnect?: () => void; loading?: boolean; connected?: boolean; personal?: boolean;
@@ -71,13 +74,15 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
           <p className="font-medium text-zinc-200">No current bets returned by Kalshi.</p>
           <p className="mt-2 text-sm leading-relaxed text-zinc-400">Save bets to your watchlist while you compare them. Review and place any order on Kalshi.</p>
         </div>
-        : <div className="grid gap-4 xl:grid-cols-2">{visible.map((position, index) => {
+        : <div className="grid gap-4 2xl:grid-cols-2">{visible.map((position, index) => {
           const bet = holdingDisplay(position, markets);
+          const location = bet.ticker ? weatherLocationLabel(bet.ticker) : null;
           const closed = bet.status === 'closed' || bet.status === 'settled' || bet.status === 'determined';
           return (
             <article key={`${bet.ticker}-${index}`} className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-5 sm:p-6">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
+                  {location && <p aria-label="Location" className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg bg-sky-400/10 px-2 py-1 text-sm font-semibold text-sky-200"><MapPin className="h-4 w-4 shrink-0" />{location}</p>}
                   <h4 className="break-words text-base font-semibold leading-relaxed text-zinc-100">{bet.title}</h4>
                   {bet.subtitle && bet.subtitle !== bet.title && <p className="mt-1 text-sm text-zinc-400">Yes means: {bet.subtitle}</p>}
                   {bet.ticker && bet.title !== bet.ticker && <p className="mt-2 break-all text-xs text-zinc-500">{bet.ticker}</p>}
@@ -89,6 +94,7 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
                 <div><dt className="text-xs text-zinc-500">Paid (cost basis)</dt><dd className="mt-1 text-lg font-medium tabular-nums text-zinc-100">{portfolioMoney(bet.cost)}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Payout if {bet.side?.toLowerCase() || 'your side'} wins</dt><dd className="mt-1 text-lg font-medium tabular-nums text-emerald-300">{portfolioMoney(bet.payout)}</dd></div>
               </dl>
+              {!closed && bet.ticker && <HoldingLive ticker={bet.ticker} side={bet.side as 'Yes' | 'No' | null} contracts={bet.contracts} cost={bet.cost} payout={bet.payout} market={markets.find(m => m.ticker === bet.ticker)} />}
               <p className="mt-3 text-xs leading-relaxed text-zinc-500">Cost basis excludes fees. Payout assumes $1 per winning contract under the market rules; it is not profit.</p>
               <div className="mt-5 border-t border-zinc-800 pt-4 text-sm text-zinc-400">
                 <p>{closed ? 'Trading closed' : 'Trading closes'}: <span className="text-zinc-300">{portfolioTimestamp(bet.closeTime?.toISOString())}</span></p>

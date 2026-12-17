@@ -18,6 +18,14 @@ test('Fixture private My bets and account settings share one verified portfolio 
   await expect(holding.getByText('Yes holding', { exact: true })).toBeVisible();
   await expect(holding.getByText('$0.88', { exact: true })).toBeVisible();
   await expect(holding.getByText('$2.00', { exact: true })).toBeVisible();
+  // Live position numbers from the current quote (bid 40¢, ask 44¢, 2 contracts, paid $0.88).
+  const live = holding.getByLabel('Live position data');
+  await expect(live.getByText('Live now', { exact: true })).toBeVisible();
+  await expect(live.getByText('40¢', { exact: true })).toBeVisible();
+  await expect(live.getByText('$0.80', { exact: true })).toBeVisible();
+  await expect(live.getByText('−$0.08', { exact: true })).toBeVisible();
+  await expect(live.getByText('+$1.12', { exact: true })).toBeVisible();
+  await expect(live.getByText('42%', { exact: true })).toBeVisible();
   if (isMobile) {
     const bounds = await holding.boundingBox();
     expect(bounds).not.toBeNull();
