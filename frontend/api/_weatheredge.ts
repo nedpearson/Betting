@@ -1,6 +1,6 @@
 // Fixed, owner-only service bridge. No provider key, arbitrary URLs or client-supplied auth forwarding.
 const BASE='https://weatheredge.bridgebox.ai';
-const stations:Record<string,string>={nyc:'KNYC',chi:'KMDW',mia:'KMIA',lax:'KLAX',den:'KDEN',aus:'KAUS'};
+const stations:Record<string,string>={nyc:'KNYC',chi:'KMDW',mia:'KMIA',lax:'KLAX'};
 export function weatherRequest(req:any){
  const city=req.query?.city,action=req.query?.action??'snapshot';
  if(typeof city!=='string'||!Object.prototype.hasOwnProperty.call(stations,city)||!['snapshot','audit','ticket'].includes(action))return null;
