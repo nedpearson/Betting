@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
 
 const pct = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? (p * 100).toFixed(p < 0.1 || p > 0.9 ? 1 : 0) + '%' : '—');
 const cents = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? Math.round(p * 100) + '¢' : '—');
@@ -14,23 +15,12 @@ function bestEdge(row: any): { side: 'YES' | 'NO'; e: any } | null {
 }
 
 export function WeatherOddsCard({ ticker }: { ticker: string }) {
-  const [data, setData] = useState<any>(null), [error, setError] = useState(''), [tick, setTick] = useState(0);
-  useEffect(() => { const t = setInterval(() => setTick(x => x + 1), 60000); return () => clearInterval(t); }, []);
-  useEffect(() => {
-    const c = new AbortController();
-    fetch('/api/markets?' + new URLSearchParams({ view: 'weather_odds', ticker }), { cache: 'no-store', signal: c.signal })
-      .then(async r => { const d = await r.json().catch(() => null); if (!r.ok || !d?.model) throw Error(d?.error || 'Unavailable'); return d; })
-      .then(d => { if (!c.signal.aborted) { setData(d); setError(''); } })
-      .catch(e => { if (!c.signal.aborted) setError(e?.message || 'Unavailable'); });
-    return () => c.abort();
-  }, [ticker, tick]);
-
+  const odds = useWeatherOdds(ticker), now = useTick(5000);
+  const data = odds?.data ?? null, error = odds?.error ?? '';
   if (error && !data) return <section aria-label="Recommended odds" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">Recommended odds unavailable: {error}. No estimate substituted.</section>;
   if (!data) return <section aria-label="Recommended odds" className="rounded-2xl border border-zinc-800 p-4 text-sm text-zinc-400" role="status">Calculating recommended odds from live station data and forecasts…</section>;
 
   // A failed refresh must not leave old prices looking live.
-  const ageMin = (Date.now() - Date.parse(data.retrieved)) / 60000;
-  if (error && ageMin > 3) return <section aria-label="Recommended odds" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">Recommended odds unavailable: {error}. Last good estimate is {Math.round(ageMin)} min old and has been hidden.</section>;
 
   const m = data.model, rh = m.running_high, fc = m.forecast;
   const row = data.contracts.find((c: any) => c.ticker === ticker);
@@ -40,7 +30,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
   return <section aria-label="Recommended odds" className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 sm:p-5 space-y-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-lg font-bold text-sky-200">Recommended odds</h3>
-      <span className="text-xs text-zinc-400">{data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
+      <span className="text-xs text-zinc-400">Live · updated {agoLabel(odds!.at, now)} · {data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
     </div>
 
     {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
@@ -82,7 +72,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
         {(m.models || []).map((x: any) => <p key={x.id}>{x.label}: {deg(x.max)} (bias {x.bias >= 0 ? '+' : ''}{x.bias.toFixed(1)}° {x.biasSource}, MAE {x.mae.toFixed(1)}°)</p>)}
         <p>Sources: {Object.entries(data.sources).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v ? '✓' : '✗'}`).join(' · ')}</p>
         {(m.warnings || []).map((w: string) => <p key={w} className="text-amber-300">{w}</p>)}
-        <p>Updated {new Date(data.retrieved).toLocaleTimeString()} · refreshes every minute.</p>
+        <p>Updated {new Date(data.retrieved).toLocaleTimeString()} · refreshes every 30 seconds; the model is recomputed with the time left on every refresh.</p>
       </div>
     </details>
     <p className="text-xs text-zinc-500">{data.disclaimer}</p>
