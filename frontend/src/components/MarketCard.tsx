@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowUpRight, Bookmark, Clock3 } from 'lucide-react';
 import type { Market, Opportunity } from '../types';
+import { CardOdds } from './CardOdds';
 import { closeLabel, eligibleModelReview, kalshiSeriesUrl, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
 
 interface Props {
@@ -38,6 +39,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
       <div className="rounded-xl bg-zinc-800/80 px-3 py-3"><span className="text-xs font-semibold text-zinc-300">NO</span><strong className="mt-1 block text-2xl font-semibold tabular-nums text-zinc-100">{quoteCents(market.no_ask)}</strong></div>
     </div>
     <p className="mt-2 text-xs text-zinc-500">Quoted ask · before fees</p>
+    <CardOdds ticker={market.ticker} />
     {model && <p className="mt-3 rounded-lg bg-emerald-500/5 px-3 py-2 text-sm text-emerald-300">Model estimate (uncertified) · {model.action === 'BUY_YES' ? 'YES' : 'NO'} <span className="text-zinc-400">· review evidence below</span></p>}
     <div className="mb-4 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
       <span className="flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" /><span>Closes {closeLabel(market.close_time)}</span></span>

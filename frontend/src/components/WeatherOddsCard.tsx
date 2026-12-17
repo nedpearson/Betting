@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 const pct = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? (p * 100).toFixed(p < 0.1 || p > 0.9 ? 1 : 0) + '%' : '—');
 const cents = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? Math.round(p * 100) + '¢' : '—');
 const deg = (f: number | null | undefined) => (typeof f === 'number' && Number.isFinite(f) ? f.toFixed(1) + '°F' : '—');
+const pts = (x: number | null | undefined) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + ' pts' : '—');
 const signed = (x: number | null | undefined) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(Math.round(x * 100)) + '¢' : '—');
 
 function bestEdge(row: any): { side: 'YES' | 'NO'; e: any } | null {
@@ -49,13 +50,13 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
 
     {row ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
       <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Our YES chance</p><strong className="text-2xl text-white">{pct(row.model_yes)}</strong><p className="text-xs text-slate-400">fair price {cents(row.model_yes)}</p></div>
-      <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Kalshi YES</p><strong className="text-2xl text-white">{cents(row.yes_ask)}</strong><p className="text-xs text-slate-400">to buy · implied {pct(row.market_yes)}</p></div>
+      <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Kalshi's YES chance</p><strong className="text-2xl text-white">{pct(row.market_yes)}</strong><p className="text-xs text-slate-400">gap {pts(row.gap)} · YES costs {cents(row.yes_ask)}</p></div>
       <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Edge on YES</p><strong className={'text-2xl ' + ((row.edge?.yes?.edgeAfterFee ?? -1) > 0 ? 'text-emerald-300' : 'text-zinc-300')}>{signed(row.edge?.yes?.edgeAfterFee)}</strong><p className="text-xs text-slate-400">per contract, after fee</p></div>
       <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Edge on NO</p><strong className={'text-2xl ' + ((row.edge?.no?.edgeAfterFee ?? -1) > 0 ? 'text-emerald-300' : 'text-zinc-300')}>{signed(row.edge?.no?.edgeAfterFee)}</strong><p className="text-xs text-slate-400">NO costs {cents(row.no_ask)}</p></div>
     </div> : <p className="text-sm text-zinc-400">This contract is not in the current event list.</p>}
 
-    {row && <p className={'rounded-xl p-3 text-sm font-semibold ' + (value ? 'bg-emerald-500/10 text-emerald-200' : 'bg-zinc-800/60 text-zinc-300')}>
-      {value ? `Model sees value on ${value.side}: about ${signed(value.e.edgeAfterFee)} per $1 contract after fees (${Math.round(value.e.roi * 100)}% expected return). Information only.` : 'No clear edge here (under 3¢ after fees). Price looks fair to the model.'}
+    {row && <p className={'rounded-xl p-3 text-sm font-semibold ' + (value ? 'bg-emerald-500/10 text-emerald-200' : row.conflict ? 'bg-amber-500/10 text-amber-200' : 'bg-zinc-800/60 text-zinc-300')}>
+      {row.conflict ? 'The market is nearly settled and strongly disagrees with the model. It most likely knows a reading the model has not seen, so no edge is flagged.' : value ? `Model sees value on ${value.side}: about ${signed(value.e.edgeAfterFee)} per $1 contract after fees (${Math.round(value.e.roi * 100)}% expected return). Information only.` : 'No clear edge here (under 3¢ after fees). Price looks fair to the model.'}
     </p>}
 
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
@@ -67,10 +68,10 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     <details open>
       <summary className="cursor-pointer text-sm font-bold">All brackets for this day</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 pr-2">Bracket</th><th className="pr-2">Our YES</th><th className="pr-2">Kalshi YES</th><th>Best edge</th></tr></thead>
+        <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 pr-2">Bracket</th><th className="pr-2">Our chance</th><th className="pr-2">Kalshi</th><th className="pr-2">Gap</th><th>Best edge</th></tr></thead>
         <tbody>{data.contracts.map((c: any) => { const b = bestEdge(c); return <tr key={c.ticker} className={'border-t border-slate-800 ' + (c.ticker === ticker ? 'bg-sky-500/10' : '')}>
-          <td className="py-1.5 pr-2">{c.label}</td><td className="pr-2">{pct(c.model_yes)}</td><td className="pr-2">{cents(c.yes_ask)}</td>
-          <td className={c.pick ? 'text-emerald-300 font-semibold' : 'text-zinc-400'}>{b && b.e ? `${b.side} ${signed(b.e.edgeAfterFee)}` : '—'}</td></tr>; })}</tbody>
+          <td className="py-1.5 pr-2">{c.label}</td><td className="pr-2">{pct(c.model_yes)}</td><td className="pr-2">{pct(c.market_yes)}</td><td className="pr-2">{pts(c.gap)}</td>
+          <td className={c.pick ? 'text-emerald-300 font-semibold' : 'text-zinc-400'}>{c.conflict ? 'market disagrees' : b && b.e ? `${b.side} ${signed(b.e.edgeAfterFee)}` : '—'}</td></tr>; })}</tbody>
       </table></div>
     </details>
 
