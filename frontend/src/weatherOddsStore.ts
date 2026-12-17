@@ -5,7 +5,7 @@ import { cityForTicker } from './weatherOdds';
 
 type Entry = { data: any | null; error: string | null; at: number; listeners: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: boolean };
 const entries = new Map<string, Entry>();
-export const REFRESH_MS = 30000;
+export const REFRESH_MS = 15000;
 const STALE_MS = 3 * 60000;
 
 export const eventOf = (ticker: string) => ticker.split('-').slice(0, 2).join('-');

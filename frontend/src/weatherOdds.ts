@@ -310,6 +310,9 @@ export function priceContracts(contracts: ContractRow[], dist: HighDist, opts: {
     if (e && !conflict) {
       const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
       if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';
+      // Never bet against a market that is 90%+ sure: the model's small tail
+      // (rounding, settlement source) is not information the market lacks.
+      if (market !== null && ((market >= 0.9 && pick === 'NO') || (market <= 0.1 && pick === 'YES'))) pick = null;
     }
     return { ticker: c.ticker, label: c.yes_sub_title || c.title || c.ticker, strike_type: c.strike_type, floor_strike: c.floor_strike, cap_strike: c.cap_strike,
       model_yes: p, market_yes: market, gap: p !== null && market !== null ? p - market : null, yes_ask: ya, no_ask: num(c.no_ask), edge: e, pick, conflict };
