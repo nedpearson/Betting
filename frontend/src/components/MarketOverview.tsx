@@ -12,6 +12,7 @@ export function MarketOverview({ markets, opportunities = [], refreshRevision = 
   const [category, setCategory] = useState('All');
   const [limit, setLimit] = useState(9);
   const [selected, setSelected] = useState<Market | null>(null);
+  const [reviewNonce, setReviewNonce] = useState(0);
   const categories = useMemo(() => ['All', ...Array.from(new Set(markets.map(marketCategory))).sort((a, b) => (a === 'Weather' ? -1 : b === 'Weather' ? 1 : a.localeCompare(b)))], [markets]);
   // Apply a voice search/category the moment it arrives (nonce re-applies repeats).
   useEffect(() => {
@@ -36,9 +37,9 @@ export function MarketOverview({ markets, opportunities = [], refreshRevision = 
       <div aria-label="Market categories" className="flex flex-wrap gap-1.5">{categories.map(c => <button type="button" key={c} aria-pressed={category === c} onClick={() => { setCategory(c); setLimit(9); }} className={`min-h-11 rounded-xl px-3 text-sm transition-colors ${category === c ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}>{c}</button>)}</div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p><button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button></div>
-    {selectedMarket && <MarketReviewPanel key={selectedMarket.ticker} refreshRevision={refreshRevision} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
+    {selectedMarket && <MarketReviewPanel key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {rows.slice(0, limit).map(m => <MarketCard key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => setSelected(m)} />)}
+      {rows.slice(0, limit).map(m => <MarketCard key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => { setSelected(m); setReviewNonce(n => n + 1); }} />)}
     </div>
     {!rows.length && <div role="status" className="rounded-2xl border border-zinc-800 bg-[#10171a] p-8 text-center"><p className="text-zinc-300">{refreshing ? 'Loading markets…' : markets.length ? 'No markets match this search.' : 'Markets are unavailable right now.'}</p>{!refreshing && <button type="button" onClick={() => markets.length ? (setCategory('All'), setQuery('')) : onRefresh()} className="mt-3 min-h-11 rounded-xl border border-zinc-700 px-4 text-sm">{markets.length ? 'Clear filters' : 'Try again'}</button>}</div>}
     {rows.length > limit && <div className="text-center"><button type="button" className="min-h-11 rounded-xl border border-zinc-700 px-5 text-sm text-zinc-200 hover:bg-zinc-800" onClick={() => setLimit(n => n + 9)}>Show more markets</button></div>}

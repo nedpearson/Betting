@@ -66,8 +66,11 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
   await expect(home.getByText('Fixture settlement rule')).toBeVisible();
   await expect(home.getByText('YES ask',{exact:true}).locator('..')).toContainText('Unavailable');
   const review=home.getByRole('region',{name:'Contract review'});
+  await expect(review.getByText(/Nothing is picked or recommended/)).toBeVisible();
   await expect(review.getByRole('button',{name:/Review YES/})).toBeDisabled();
+  await expect(review.getByText(/Nobody is selling this side right now/)).toBeVisible();
   await review.getByRole('button',{name:/Review NO/}).click();
+  await expect(review.getByRole('button',{name:/Your pick: NO/})).toHaveAttribute('aria-pressed','true');
   await review.getByLabel('Example contract quantity').fill('2');
   await expect(review.locator('[aria-label="Illustrative payout calculation"]')).toContainText('1.58');
   await expect(review.getByText(/No order is created here/)).toBeVisible();
