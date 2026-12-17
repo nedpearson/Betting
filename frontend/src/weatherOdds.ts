@@ -258,7 +258,13 @@ export function highDistribution(inp: OddsInput) {
   // minuteTemp is the primary source: when it has today's high for this station, the NWS
   // readings are only a fallback and are not mixed in.
   const mo = inp.minuteTemp?.observation;
-  const mtHasHigh = !!mo && mo.day === day.date && typeof mo.high_f === 'number' && Number.isFinite(mo.high_f);
+  // Current reading: minuteTemp first (Central Park only reports about hourly, other stations
+  // every few minutes); NWS only when minuteTemp has nothing recent.
+  const mtTtl = (city.key === 'nyc' ? 90 : 20) * 60000;
+  const mt = mo && typeof mo.temperature_f === 'number' ? Date.parse(mo.time ?? '') : NaN;
+  const mtFresh = Number.isFinite(mt) && mt <= now + 120000 && now - mt <= mtTtl;
+  // A stalled minuteTemp feed must not hide newer NWS readings of a higher temperature.
+  const mtHasHigh = mtFresh && !!mo && mo.day === day.date && typeof mo.high_f === 'number' && Number.isFinite(mo.high_f);
   const obs = mtHasHigh ? [] : nwsObs;
   const running = started ? runningHigh(obs, inp.minuteTemp ?? null, day.date) : null;
   const readings: 'minuteTemp' | 'NWS' | null = !started ? null : mtHasHigh ? 'minuteTemp' : nwsObs.length || running ? 'NWS' : null;
@@ -269,13 +275,9 @@ export function highDistribution(inp: OddsInput) {
   // Include the hour mark just before `now`: hourly values describe the surrounding hour.
   const models = over ? [] : modelMaxes(series, from - 1800000, day.end, city, inp.minuteTemp?.scores);
   const blend = over ? null : blendForecast(models, hoursLeft);
-  // Current reading: minuteTemp first (Central Park only reports about hourly, other stations
-  // every few minutes); NWS only when minuteTemp has nothing recent.
-  const mtTtl = (city.key === 'nyc' ? 90 : 20) * 60000;
-  const mt = mo && typeof mo.temperature_f === 'number' ? Date.parse(mo.time ?? '') : NaN;
   const nwsLatest = nwsObs.length ? nwsObs.reduce((a, b) => (b.time > a.time ? b : a)) : null;
   let latest: { time: number; f: number; source: string } | null = null;
-  if (Number.isFinite(mt) && mt <= now + 120000 && now - mt <= mtTtl) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
+  if (mtFresh) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
   else if (nwsLatest && (!Number.isFinite(mt) || nwsLatest.time > mt)) latest = { time: nwsLatest.time, f: nwsLatest.f, source: 'NWS' };
   else if (Number.isFinite(mt) && mt <= now + 120000) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
   const dist: HighDist = {

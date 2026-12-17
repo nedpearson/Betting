@@ -35,7 +35,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     </div>
 
     {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
-    {data.sources?.minutetemp ? <p className="text-xs font-semibold text-emerald-300">✓ minuteTemp is the primary source: latest reading, today's high, official reports and each model's error score. NWS is used only as a backup.{m.readings === 'NWS' ? ' minuteTemp has no high for today yet, so NWS readings are filling in.' : ''}</p>
+    {data.sources?.minutetemp ? <p className="text-xs font-semibold text-emerald-300">✓ minuteTemp is the primary source: latest reading, today's high, official reports and each model's error score. NWS is used only as a backup.{m.readings === 'NWS' ? ' minuteTemp is behind or has no high for today yet, so NWS readings are filling in.' : ''}</p>
       : <p className="text-xs font-semibold text-amber-300">minuteTemp isn't available for this city right now; odds use public NWS readings and forecast models.</p>}
 
     {row ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

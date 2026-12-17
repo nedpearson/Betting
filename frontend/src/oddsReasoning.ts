@@ -48,7 +48,7 @@ export function readingsLabel(data: any): string {
   const r = data?.model?.readings, cur = data?.model?.current?.source;
   const fc = data?.model?.forecast ? `forecast: ${data.model.forecast.models} models` : '';
   const rd = r === 'minuteTemp' || (!r && cur === 'minuteTemp') ? 'readings: minuteTemp'
-    : r === 'NWS' || cur === 'NWS' ? (data?.sources?.minutetemp ? 'readings: NWS (minuteTemp has no high yet)' : 'readings: NWS (minuteTemp unavailable here)')
+    : r === 'NWS' || cur === 'NWS' ? (data?.sources?.minutetemp ? 'readings: NWS (minuteTemp is behind or has no high yet)' : 'readings: NWS (minuteTemp unavailable here)')
     : data?.sources?.minutetemp ? 'minuteTemp connected' : '';
   return [rd, fc].filter(Boolean).join(' · ');
 }
