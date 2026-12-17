@@ -40,6 +40,9 @@ export interface Market {
   no_ask?: string | null;
   event_ticker?: string | null;
   spread?: string | null;
+  volume_24h?: string | null;
+  volume_total?: string | null;
+  open_interest?: string | null;
   is_stale: boolean;
   /** When the server fetched this quote from Kalshi (not the quote issuance time). */
   fetched_at?: string | null;

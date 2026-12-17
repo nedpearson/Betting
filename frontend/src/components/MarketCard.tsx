@@ -14,6 +14,31 @@ interface Props {
   onReview: () => void;
 }
 
+const compactNum = (x: unknown) => { const n = typeof x === 'string' && x.trim() ? Number(x) : NaN; return Number.isFinite(n) ? new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : null; };
+
+function timeLeft(close?: string | null, now = Date.now()): string | null {
+  const t = typeof close === 'string' ? Date.parse(close) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const m = Math.round((t - now) / 60000);
+  if (m <= 0) return 'Closed';
+  return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.round(m / 1440)}d`;
+}
+
+/** Extra market facts: how long it has left, how wide the price gap is, and how active it is. */
+function MarketStats({ market }: { market: Market }) {
+  const spread = typeof market.spread === 'string' && market.spread.trim() ? Number(market.spread) : NaN;
+  const stats = [
+    ['Time left', timeLeft(market.close_time)],
+    ['Spread', Number.isFinite(spread) ? `${Math.round(spread * 1000) / 10}¢` : null],
+    ['24h volume', compactNum(market.volume_24h)],
+    ['Open interest', compactNum(market.open_interest)],
+  ].filter(([, v]) => v !== null) as [string, string][];
+  if (!stats.length) return null;
+  return <dl aria-label="Market stats" className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-zinc-900/60 px-2 py-1.5 text-center">
+    {stats.map(([k, v]) => <div key={k} className="min-w-0"><dt className="truncate text-[10px] text-zinc-500">{k}</dt><dd className="text-xs font-semibold tabular-nums text-zinc-200">{v}</dd></div>)}
+  </dl>;
+}
+
 function fetchedLabel(fetchedAt?: string | null): string {
   const t = typeof fetchedAt === 'string' ? Date.parse(fetchedAt) : NaN;
   if (!Number.isFinite(t)) return 'Quote time unverified · check latest price';
@@ -44,6 +69,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
       <div className="rounded-xl bg-zinc-800/80 px-3 py-3"><span className="text-xs font-semibold text-zinc-300">NO</span><strong className="mt-1 block text-2xl font-semibold tabular-nums text-zinc-100">{quoteCents(market.no_ask)}</strong></div>
     </div>
     <p className="mt-2 text-xs text-zinc-500">Quoted ask · before fees</p>
+    <MarketStats market={market} />
     <CardOdds ticker={market.ticker} />
     {model && <p className="mt-3 rounded-lg bg-emerald-500/5 px-3 py-2 text-sm text-emerald-300">Model estimate (uncertified) · {model.action === 'BUY_YES' ? 'YES' : 'NO'} <span className="text-zinc-400">· review evidence below</span></p>}
     <div className="mb-4 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
