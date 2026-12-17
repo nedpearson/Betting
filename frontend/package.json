@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test:mobile": "playwright test",
     "test:research": "node --test test-*.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json"
+    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "astra:check": "node --env-file-if-exists=.env.local scripts/astra-check.mjs",
+    "backtest": "node --env-file-if-exists=.env.local scripts/astra-backtest.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",

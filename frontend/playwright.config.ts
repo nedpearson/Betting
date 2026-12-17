@@ -14,6 +14,7 @@ export default defineConfig({
   workers: 2,
   reporter: 'list',
   use: {
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
     baseURL,
     trace: 'on-first-retry',
   },

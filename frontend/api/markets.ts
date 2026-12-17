@@ -1,5 +1,6 @@
 import { weatherBridge } from './_weatheredge.js';
 import { weatherOdds } from './_weather_odds.js';
+import { astraReview } from './_astra.mjs';
 import { review } from './_evidence_review.js';
 import { discussion, discussionSearch } from './_discussion.js';
 import { terminal } from './_terminal.js';
@@ -188,6 +189,7 @@ export default async function handler(req: any, res: any) {
 
   if(req.query?.view==="weatheredge")return weatherBridge(req,res);
   if(req.query?.view==="weather_odds")return weatherOdds(req,res);
+  if(req.query?.view==="astra")return astraReview(req,res);
   if(req.query?.view==="evidence_review")return review(req,res);
   if(req.query?.view==="discussion_search")return discussionSearch(req,res);
   if(req.query?.view==="discussion")return discussion(req,res);
