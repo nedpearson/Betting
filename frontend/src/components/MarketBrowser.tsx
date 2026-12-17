@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CardOdds } from './CardOdds';
 import { 
   Search, 
   Filter, 
@@ -275,6 +276,7 @@ export const MarketBrowser: React.FC<MarketBrowserProps> = ({
                       <span className="text-zinc-300 font-bold">Spread: ${m.spread}</span>
                     )}
                   </div>
+                  <CardOdds ticker={m.ticker} />
                 </div>
 
                 {/* Card Bottom: Big Actionable YES / NO Buttons */}
@@ -330,6 +332,7 @@ export const MarketBrowser: React.FC<MarketBrowserProps> = ({
                   <th className="py-3 px-4 font-semibold">YES Bid</th>
                   <th className="py-3 px-4 font-semibold">YES Ask</th>
                   <th className="py-3 px-4 font-semibold">Spread</th>
+                  <th className="py-3 px-4 font-semibold">Live odds (ours vs Kalshi)</th>
                   <th className="py-3 px-4 font-semibold text-right">Action</th>
                 </tr>
               </thead>
@@ -362,6 +365,7 @@ export const MarketBrowser: React.FC<MarketBrowserProps> = ({
                     <td className="py-3 px-4 text-zinc-500">
                       {m.spread ? `$${m.spread}` : '—'}
                     </td>
+                    <td className="py-3 px-4"><CardOdds ticker={m.ticker} compact /></td>
                     <td className="py-3 px-4 text-right">
                       <button
                         onClick={() => {

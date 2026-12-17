@@ -3,6 +3,7 @@ import { ArrowRight, CloudSun, Search } from 'lucide-react';
 import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
+import { liveRank, useWeatherOddsMany } from '../weatherOddsStore';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
 
 export function MarketOverview({ markets, opportunities = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist, voiceFilter }: {
@@ -20,12 +21,21 @@ export function MarketOverview({ markets, opportunities = [], refreshRevision = 
     setQuery(voiceFilter.query); setCategory(categories.includes(voiceFilter.category) ? voiceFilter.category : 'All'); setLimit(9); setSelected(null);
   }, [voiceFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const candidates = useMemo(() => new Map(opportunities.map(opp => [opp.ticker, opp])), [opportunities]);
-  const rows = useMemo(() => markets.filter(m => (category === 'All' || marketCategory(m) === category)
+  // Live odds for every weather market in view; ranking re-sorts as they refresh.
+  const oddsFor = useWeatherOddsMany(markets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker));
+  const rank = (m: Market) => liveRank(m.ticker, oddsFor(m.ticker)?.data);
+  const baseRows = useMemo(() => markets.filter(m => (category === 'All' || marketCategory(m) === category)
     && `${m.title} ${m.ticker} ${m.yes_sub_title || ''} ${weatherCityLabel(m.ticker) || ''}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => Number(marketStatus(b) === 'Open') - Number(marketStatus(a) === 'Open')
       || Number(marketCategory(b) === 'Weather') - Number(marketCategory(a) === 'Weather')
       || Number(Boolean(eligibleModelReview(b, candidates.get(b.ticker)))) - Number(Boolean(eligibleModelReview(a, candidates.get(a.ticker))))
       || (Date.parse(a.close_time || '') || Infinity) - (Date.parse(b.close_time || '') || Infinity)), [markets, category, query, candidates]);
+  // Stable re-rank by live odds: value picks, then most-likely brackets, rise within their group.
+  const groupOf = (m: Market) => `${marketStatus(m) === 'Open'}|${marketCategory(m) === 'Weather'}`;
+  const groupOrder = new Map<string, number>();
+  baseRows.forEach(m => { if (!groupOrder.has(groupOf(m))) groupOrder.set(groupOf(m), groupOrder.size); });
+  const rows = baseRows.map((m, i) => ({ m, i, g: groupOrder.get(groupOf(m))!, r: rank(m) }))
+    .sort((a, b) => a.g - b.g || b.r - a.r || a.i - b.i).map(x => x.m);
   const selectedMarket = selected ? markets.find(m => m.ticker === selected.ticker) || selected : null;
   return <section aria-label="Find bets" className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">

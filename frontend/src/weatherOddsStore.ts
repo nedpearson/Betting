@@ -1,11 +1,12 @@
-// Shared, live-refreshing cache of weather odds per Kalshi event, so every market
-// card for the same day/city makes one request a minute between them.
+// Shared, live-refreshing cache of weather odds per Kalshi event. Every card for the
+// same city/day shares one request; the server recomputes the model each time.
 import { useEffect, useState } from 'react';
 import { cityForTicker } from './weatherOdds';
 
 type Entry = { data: any | null; error: string | null; at: number; listeners: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: boolean };
 const entries = new Map<string, Entry>();
-const REFRESH_MS = 60000;
+export const REFRESH_MS = 30000;
+const STALE_MS = 3 * 60000;
 
 export const eventOf = (ticker: string) => ticker.split('-').slice(0, 2).join('-');
 
@@ -19,11 +20,31 @@ async function load(event: string, e: Entry) {
     e.data = d; e.error = null; e.at = Date.now();
   } catch (err: any) {
     e.error = err?.message || 'Unavailable';
-    if (e.data && Date.now() - e.at > 3 * 60000) e.data = null; // never show stale odds as live
+    if (e.data && Date.now() - e.at > STALE_MS) e.data = null; // never show stale odds as live
   } finally {
     e.inflight = false;
     e.listeners.forEach(l => l());
   }
+}
+
+function subscribe(event: string, listener: () => void) {
+  let e = entries.get(event);
+  if (!e) { e = { data: null, error: null, at: 0, listeners: new Set(), timer: null, inflight: false }; entries.set(event, e); }
+  const entry = e;
+  entry.listeners.add(listener);
+  if (!entry.timer) {
+    if (!entry.data || Date.now() - entry.at > REFRESH_MS) void load(event, entry);
+    entry.timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load(event, entry); }, REFRESH_MS);
+  }
+  return () => {
+    entry.listeners.delete(listener);
+    if (!entry.listeners.size && entry.timer) { clearInterval(entry.timer); entry.timer = null; }
+  };
+}
+
+function snapshot(ticker: string) {
+  const e = entries.get(eventOf(ticker));
+  return { data: e?.data ?? null, error: e?.error ?? null, at: e?.at ?? 0, loading: !e?.data && !e?.error };
 }
 
 /** Live odds for the event of `ticker` (null when not a supported weather market). */
@@ -31,21 +52,20 @@ export function useWeatherOdds(ticker: string) {
   const supported = !!cityForTicker(ticker);
   const event = eventOf(ticker);
   const [, force] = useState(0);
+  useEffect(() => (supported ? subscribe(event, () => force(n => n + 1)) : undefined), [event, supported]);
+  return supported ? snapshot(ticker) : null;
+}
+
+/** Subscribe to many markets at once; returns a lookup that re-renders on every update. */
+export function useWeatherOddsMany(tickers: string[]) {
+  const events = Array.from(new Set(tickers.filter(t => cityForTicker(t)).map(eventOf))).sort();
+  const key = events.join(',');
+  const [, force] = useState(0);
   useEffect(() => {
-    if (!supported) return;
-    let e = entries.get(event);
-    if (!e) { e = { data: null, error: null, at: 0, listeners: new Set(), timer: null, inflight: false }; entries.set(event, e); }
-    const entry = e, listener = () => force(n => n + 1);
-    entry.listeners.add(listener);
-    if (!entry.timer) { void load(event, entry); entry.timer = setInterval(() => void load(event, entry), REFRESH_MS); }
-    return () => {
-      entry.listeners.delete(listener);
-      if (!entry.listeners.size && entry.timer) { clearInterval(entry.timer); entry.timer = null; }
-    };
-  }, [event, supported]);
-  if (!supported) return null;
-  const e = entries.get(event);
-  return { data: e?.data ?? null, error: e?.error ?? null, loading: !e?.data && !e?.error };
+    const offs = events.map(ev => subscribe(ev, () => force(n => n + 1)));
+    return () => offs.forEach(off => off());
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (ticker: string) => (cityForTicker(ticker) ? snapshot(ticker) : null);
 }
 
 /** The bracket the model rates most likely in an event, when it clears 50% and the market isn't contradicting it. */
@@ -53,4 +73,26 @@ export function likelyWinner(contracts: any[]): string | null {
   let best: any = null;
   for (const c of contracts ?? []) if (typeof c.model_yes === 'number' && (!best || c.model_yes > best.model_yes)) best = c;
   return best && best.model_yes >= 0.5 && !best.conflict ? best.ticker : null;
+}
+
+/** Live ranking score for a market: value picks first (by edge), then most-likely brackets, then the rest. */
+export function liveRank(ticker: string, data: any): number {
+  const row = data?.contracts?.find((c: any) => c.ticker === ticker);
+  if (!row) return 0;
+  const edge = row.pick ? Math.max(row.edge?.yes?.edgeAfterFee ?? 0, row.edge?.no?.edgeAfterFee ?? 0) : 0;
+  return (row.pick ? 2 + edge : 0) + (likelyWinner(data.contracts) === ticker ? 1 : 0) + (row.model_yes ?? 0) * 0.01;
+}
+
+/** "12s ago" style label that the caller re-renders on a timer. */
+export function agoLabel(at: number, now = Date.now()) {
+  if (!at) return '';
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ${s % 60}s ago`;
+}
+
+/** Re-render every `ms` so "updated X ago" labels tick. */
+export function useTick(ms = 5000) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
 }
