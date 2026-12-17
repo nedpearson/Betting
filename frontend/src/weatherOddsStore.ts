@@ -79,11 +79,20 @@ export function useWeatherOddsMany(tickers: string[]) {
   return (ticker: string) => (cityForTicker(ticker) ? snapshot(ticker) : null);
 }
 
-/** The bracket the model rates most likely in an event, when it clears 50% and the market isn't contradicting it. */
+/**
+ * The bracket the model rates most likely in an event. Highlighted when the model gives it 50%+
+ * and the market isn't contradicting it, or when Kalshi's favourite is the same bracket (both agree).
+ * A "conflict" only blocks it when the market rates the bracket lower than the model does.
+ */
 export function likelyWinner(contracts: any[]): string | null {
-  let best: any = null;
-  for (const c of contracts ?? []) if (typeof c.model_yes === 'number' && (!best || c.model_yes > best.model_yes)) best = c;
-  return best && best.model_yes >= 0.5 && !best.conflict ? best.ticker : null;
+  let best: any = null, fav: any = null;
+  for (const c of contracts ?? []) {
+    if (typeof c.model_yes === 'number' && (!best || c.model_yes > best.model_yes)) best = c;
+    if (typeof c.market_yes === 'number' && (!fav || c.market_yes > fav.market_yes)) fav = c;
+  }
+  if (!best || best.model_yes < 0.2) return null;
+  if (fav && fav.ticker === best.ticker) return best.ticker;
+  return best.model_yes >= 0.5 && !best.conflict ? best.ticker : null;
 }
 
 /** Live ranking score for a market: value picks first (by edge), then most-likely brackets, then the rest. */
