@@ -67,3 +67,15 @@ export async function privateWeatherHealth(req:any){
  })().finally(()=>{healthPending=null});
  return healthPending;
 }
+
+/** Server-side minuteTemp snapshot for the odds model; null when unavailable. Never throws. */
+export async function minuteTempSnapshot(req:any,city:string):Promise<any|null>{
+ const station=stations[city],token=req.headers?.['x-vercel-oidc-token'];
+ if(!station||typeof token!=='string'||!token)return null;
+ try{
+  const r=await fetch(BASE+'/api/minutetemp?'+new URLSearchParams({city,action:'snapshot'}),{headers:{Accept:'application/json','x-vercel-trusted-oidc-idp-token':token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+  if(!r.ok)return null;
+  const d=await r.json();
+  return validWeather(d,'snapshot',station)?d:null;
+ }catch{return null}
+}
