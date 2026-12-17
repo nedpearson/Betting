@@ -30,10 +30,22 @@ export function weatherCityLabel(ticker: string): string | null {
   return cities[prefix] || null;
 }
 
-// This destination opens a series, not a preselected contract or an order ticket.
+// Opens the exact event (the right city and date) on Kalshi, using Kalshi's documented
+// kalshi.com/markets/<series>/<event> form. Kalshi has no documented link that preselects
+// a single bracket or a YES/NO side, so cards also say which row and side to tap.
 export function kalshiSeriesUrl(ticker: string): string | null {
-  const series = /^([A-Z0-9_]+)-[A-Z0-9_.-]+$/.exec(ticker)?.[1];
-  return series ? `https://kalshi.com/markets/${series.toLowerCase()}` : null;
+  if (!/^[A-Z0-9_]+-[A-Z0-9_.-]+$/.test(ticker)) return null;
+  const parts = ticker.split('-');
+  const event = parts.length >= 3 ? parts.slice(0, 2).join('-') : ticker;
+  return `https://kalshi.com/markets/${parts[0].toLowerCase()}/${event.toLowerCase()}`;
+}
+export const kalshiEventUrl = kalshiSeriesUrl;
+
+/** What to tap on Kalshi's event page so the right contract gets picked. */
+export function kalshiTapHint(label: string | null | undefined, side?: 'YES' | 'NO' | null): string | null {
+  const row = (label || '').trim();
+  if (!row) return null;
+  return side ? `On Kalshi, tap ${side === 'YES' ? 'Yes' : 'No'} on the “${row}” row` : `On Kalshi, find the “${row}” row`;
 }
 
 export function eligibleModelReview(market: Market, opportunity?: Opportunity): Opportunity | null {

@@ -19,6 +19,7 @@ import {
   ChevronUp
 } from 'lucide-react';
 import type { BestTradeResponse, Opportunity, Market, Position } from '../types';
+import { kalshiEventUrl } from '../marketPresentation';
 
 interface BestTradeCardProps {
   data: BestTradeResponse | null;
@@ -149,8 +150,7 @@ export const BestTradeCard: React.FC<BestTradeCardProps> = ({
   const displayTitle = marketTitle || matchedMarket?.title || opp.ticker;
 
   // Verified Kalshi Destination URL
-  const seriesTicker = opp.ticker.split('-')[0].toLowerCase();
-  const verifiedKalshiUrl = `https://kalshi.com/markets/${seriesTicker}`;
+  const verifiedKalshiUrl = kalshiEventUrl(opp.ticker) || `https://kalshi.com/markets/${opp.ticker.split('-')[0].toLowerCase()}`;
 
   // Navigation handlers
   const handlePrev = () => {

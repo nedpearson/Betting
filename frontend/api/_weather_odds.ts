@@ -1,6 +1,6 @@
 // Information-only odds for Kalshi daily-high weather markets. Read-only public data
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
-import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, priceContracts, type City } from '../src/weatherOdds.js';
+import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, peakPassed, priceContracts, type City } from '../src/weatherOdds.js';
 import { normalizeContract } from './_terminal.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
 
@@ -77,7 +77,7 @@ export async function weatherOdds(req: any, res: any) {
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current,
         running_high: model.running, forecast: model.blend, models: model.models, warnings: model.warnings,
       },
-      contracts: model ? priceContracts(contracts, model.dist) : [],
+      contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now) }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };
     if (!result.model) return res.status(502).json({ ...result, error: 'Not enough weather data to estimate odds' });

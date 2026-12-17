@@ -2,7 +2,8 @@ import React from 'react';
 import { ArrowUpRight, Bookmark, Clock3 } from 'lucide-react';
 import type { Market, Opportunity } from '../types';
 import { CardOdds } from './CardOdds';
-import { closeLabel, eligibleModelReview, kalshiSeriesUrl, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
+import { closeLabel, eligibleModelReview, kalshiEventUrl, kalshiTapHint, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
+import { useWeatherOdds } from '../weatherOddsStore';
 
 interface Props {
   market: Market;
@@ -23,7 +24,11 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
   const model = eligibleModelReview(market, opportunity);
   const status = marketStatus(market);
   const city = weatherCityLabel(market.ticker);
-  const destination = kalshiSeriesUrl(market.ticker);
+  const destination = kalshiEventUrl(market.ticker);
+  const odds = useWeatherOdds(market.ticker);
+  const row = odds?.data?.contracts?.find((c: any) => c.ticker === market.ticker);
+  const side: 'YES' | 'NO' | null = row && row.pick && !row.conflict ? row.pick : null;
+  const hint = kalshiTapHint(market.yes_sub_title || row?.label, side);
   return <article aria-label={market.title} className="flex min-w-0 flex-col rounded-2xl border border-zinc-800 bg-[#10171a] p-4 sm:p-5 transition-colors hover:border-zinc-600">
     <div className="mb-3 flex items-center justify-between gap-2">
       <span className="text-xs font-medium text-zinc-400">{city ? `${city} · ` : ''}{marketCategory(market)}</span>
@@ -48,8 +53,9 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
     <p className={`mb-4 text-xs ${market.is_stale ? 'text-amber-300' : 'text-zinc-500'}`}>{market.is_stale ? 'Stale snapshot · check latest price' : fetchedLabel(market.fetched_at)}</p>
     <div className="mt-auto grid grid-cols-2 gap-2 border-t border-zinc-800 pt-4">
       <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-emerald-400 px-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-300">Review bet</button>
-      {destination ? <a href={destination} target="_blank" rel="noopener noreferrer" title="Opens the Kalshi series. Confirm the date and exact contract there." className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-zinc-700 px-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">Open in Kalshi<ArrowUpRight className="h-4 w-4 shrink-0" /></a>
+      {destination ? <a href={destination} target="_blank" rel="noopener noreferrer" title={hint ? `Opens this exact event (city and date) on Kalshi. ${hint}.` : 'Opens this event on Kalshi. Confirm the exact contract there.'} aria-describedby={hint ? `tap-${market.ticker}` : undefined} className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-zinc-700 px-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">Open in Kalshi<ArrowUpRight className="h-4 w-4 shrink-0" /></a>
         : <button type="button" onClick={onReview} className="min-h-11 rounded-xl border border-zinc-700 px-2 text-sm text-zinc-300">View details</button>}
     </div>
+    {destination && hint && <p id={`tap-${market.ticker}`} className={`mt-2 text-center text-xs ${side ? 'font-semibold text-emerald-300' : 'text-zinc-400'}`}>{hint}{side ? ` · ${quoteCents(side === 'YES' ? market.yes_ask : market.no_ask)}` : ''}</p>}
   </article>;
 }
