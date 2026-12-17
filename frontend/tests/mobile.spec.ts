@@ -135,10 +135,10 @@ test.describe('Private owner UI and PWA', () => {
     await expect(card.getByText(/Model estimate/)).toHaveCount(0);
     await expect(card.getByText(/^Closes Dec 14, /)).toBeVisible();
     const kalshi = card.getByRole('link', { name: 'Open in Kalshi', exact: true });
-    await expect(kalshi).toHaveAttribute('href', 'https://kalshi.com/markets/fixture');
+    await expect(kalshi).toHaveAttribute('href', 'https://kalshi.com/markets/fixture/fixture-research');
     await expect(kalshi).toHaveAttribute('target', '_blank');
     await expect(kalshi).toHaveAttribute('rel', /noopener/);
-    await expect(overview.getByText(/Links open the market series; confirm the date and contract/)).toBeVisible();
+    await expect(overview.getByText(/Links open the exact event on Kalshi/)).toBeVisible();
     await card.getByRole('button', { name: 'Review bet', exact: true }).click();
     const desk = overview.getByRole('region', { name: 'Contract research desk' });
     await expect(desk.getByRole('region', { name: 'Contract review' })).toBeVisible();

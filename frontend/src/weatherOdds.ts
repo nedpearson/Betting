@@ -63,8 +63,17 @@ export function highCdf(x: number, d: HighDist): number {
 
 export type Strike = { strike_type: string | null; floor_strike: number | null; cap_strike: number | null };
 
-/** Probability the contract settles YES. Settlement value is a whole °F (CLI report). */
+/** Kalshi settles on The Weather Company's figure, which can differ from the NWS
+ *  station reading by a degree. Keep that share of probability on each neighbour. */
+export const SETTLE_SHIFT_P = 0.05;
+function settleCdf(x: number, d: HighDist): number {
+  // settled = true high + shift, shift in {-1, 0, +1} °F
+  return (1 - 2 * SETTLE_SHIFT_P) * highCdf(x, d) + SETTLE_SHIFT_P * (highCdf(x - 1, d) + highCdf(x + 1, d));
+}
+
+/** Probability the contract settles YES. Settlement value is a whole °F. */
 export function yesProbability(s: Strike, d: HighDist): number | null {
+  const highCdf = settleCdf;
   const t = (s.strike_type || '').toLowerCase();
   let p: number;
   if (t === 'less' && s.cap_strike !== null) p = highCdf(s.cap_strike - 0.5, d);
@@ -280,16 +289,24 @@ export type ContractRow = Strike & { ticker: string; yes_sub_title?: string | nu
 
 const num = (x: string | null | undefined) => { const n = typeof x === 'string' ? Number(x) : NaN; return Number.isFinite(n) ? n : null; };
 
-export function priceContracts(contracts: ContractRow[], dist: HighDist) {
+/** True once the climate day is past 5 PM local standard time: the high is then mostly
+ *  set by readings the market can see before we do. */
+export function peakPassed(day: { start: number; end: number }, now: number) {
+  return now >= day.start + 17 * 3600000;
+}
+
+export function priceContracts(contracts: ContractRow[], dist: HighDist, opts: { peakPassed?: boolean } = {}) {
   return contracts.map(c => {
     const p = yesProbability(c, dist);
     const e = p === null ? null : edges(p, num(c.yes_ask), num(c.no_ask));
     const yb = num(c.yes_bid), ya = num(c.yes_ask);
     const market = yb !== null && ya !== null && ya >= yb ? (yb + ya) / 2 : ya ?? null;
     let pick: 'YES' | 'NO' | null = null;
-    // A nearly settled market that the model contradicts by 25+ points most likely
-    // reflects a reading the model has not seen; never flag that as an edge.
-    const conflict = p !== null && market !== null && (market >= 0.9 || market <= 0.1) && Math.abs(p - market) >= 0.25;
+    // When the market contradicts the model by 25+ points and it is nearly settled, or the
+    // day's peak has passed, or by 40+ points at any time, it most likely reflects a reading
+    // the model has not seen; never flag that as an edge.
+    const gapAbs = p !== null && market !== null ? Math.abs(p - market) : 0;
+    const conflict = gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed));
     if (e && !conflict) {
       const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
       if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';

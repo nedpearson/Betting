@@ -53,6 +53,6 @@ export function MarketOverview({ markets, opportunities = [], refreshRevision = 
     </div>
     {!rows.length && <div role="status" className="rounded-2xl border border-zinc-800 bg-[#10171a] p-8 text-center"><p className="text-zinc-300">{refreshing ? 'Loading markets…' : markets.length ? 'No markets match this search.' : 'Markets are unavailable right now.'}</p>{!refreshing && <button type="button" onClick={() => markets.length ? (setCategory('All'), setQuery('')) : onRefresh()} className="mt-3 min-h-11 rounded-xl border border-zinc-700 px-4 text-sm">{markets.length ? 'Clear filters' : 'Try again'}</button>}</div>}
     {rows.length > limit && <div className="text-center"><button type="button" className="min-h-11 rounded-xl border border-zinc-700 px-5 text-sm text-zinc-200 hover:bg-zinc-800" onClick={() => setLimit(n => n + 9)}>Show more markets</button></div>}
-    <p className="text-center text-xs leading-relaxed text-zinc-500">Review and place bets in your own Kalshi account. Links open the market series; confirm the date and contract. A winning contract normally pays $1 before fees; settlement rules apply.</p>
+    <p className="text-center text-xs leading-relaxed text-zinc-500">Review and place bets in your own Kalshi account. Links open the exact event on Kalshi; each card says which row and side to tap. A winning contract normally pays $1 before fees; settlement rules apply.</p>
   </section>;
 }
