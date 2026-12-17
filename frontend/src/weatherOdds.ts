@@ -129,6 +129,12 @@ export function runningHigh(obs: Obs[], mt: MinuteTempSnapshot | null, date: str
     lo = Math.max(lo, mo.high_f - half); hi = Math.max(hi, mo.high_f + half);
     sources.push('minuteTemp climate-day high');
   }
+  // minuteTemp's latest reading often arrives before NWS publishes it; it carries its own precision bounds.
+  if (mo && mo.day === date && typeof mo.temperature_f === 'number' && Number.isFinite(mo.temperature_f)) {
+    const lo2 = typeof mo.min_f === 'number' && Number.isFinite(mo.min_f) ? mo.min_f : mo.temperature_f - 0.9;
+    const hi2 = typeof mo.max_f === 'number' && Number.isFinite(mo.max_f) ? mo.max_f : mo.temperature_f + 0.9;
+    lo = Math.max(lo, lo2); hi = Math.max(hi, hi2);
+  }
   // Intraday CLI / DSM reports are whole °F, settlement-grade, so far: floor only.
   let report: number | null = null;
   for (const r of mt?.reports ?? []) {
@@ -234,7 +240,9 @@ export function highDistribution(inp: OddsInput) {
   // Include the hour mark just before `now`: hourly values describe the surrounding hour.
   const models = over ? [] : modelMaxes(series, from - 1800000, day.end, city, inp.minuteTemp?.scores);
   const blend = over ? null : blendForecast(models, hoursLeft);
-  const latest = obs.length ? obs.reduce((a, b) => (b.time > a.time ? b : a)) : null;
+  let latest: { time: number; f: number; source: string } | null = obs.length ? obs.reduce((a, b) => (b.time > a.time ? b : a)) : null;
+  const mo = inp.minuteTemp?.observation, mt = mo && typeof mo.temperature_f === 'number' ? Date.parse(mo.time ?? '') : NaN;
+  if (started && Number.isFinite(mt) && mt <= now + 120000 && (!latest || mt > latest.time)) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
   const dist: HighDist = {
     obsLo: running?.lo ?? null, obsHi: running?.hi ?? null,
     mu: blend ? blend.mu : null, sigma: blend ? blend.sigma : 1,
@@ -245,7 +253,8 @@ export function highDistribution(inp: OddsInput) {
   if (!over && !blend && !running) return null;
   return {
     city, day, hoursLeft, over, dist, running, blend, models,
-    current: latest ? { f: latest.f, time: new Date(latest.time).toISOString() } : null,
+    current: latest ? { f: latest.f, time: new Date(latest.time).toISOString(), source: latest.source } : null,
+    minutetemp: !!inp.minuteTemp,
     warnings,
   };
 }

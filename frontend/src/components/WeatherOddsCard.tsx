@@ -38,6 +38,10 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
       <span className="text-xs text-zinc-400">{data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
     </div>
 
+    {data.sources?.minutetemp ? <p className="text-xs font-semibold text-emerald-300">✓ Using your live minuteTemp station feed (latest reading, climate-day high, NWS reports and per-model error scores), plus NWS and forecast models.</p>
+      : ['nyc','chi','mia','lax'].includes(data.city.key) ? <p className="text-xs font-semibold text-amber-300">minuteTemp feed unavailable right now; odds use public NWS data and forecast models only.</p>
+      : <p className="text-xs text-zinc-400">minuteTemp doesn't cover this city; odds use public NWS data and forecast models.</p>}
+
     {row ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
       <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Our YES chance</p><strong className="text-2xl text-white">{pct(row.model_yes)}</strong><p className="text-xs text-slate-400">fair price {cents(row.model_yes)}</p></div>
       <div className="rounded-xl bg-slate-900 p-3"><p className="text-xs text-slate-400">Kalshi YES</p><strong className="text-2xl text-white">{cents(row.yes_ask)}</strong><p className="text-xs text-slate-400">to buy · implied {pct(row.market_yes)}</p></div>
@@ -50,7 +54,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     </p>}
 
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-      <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">High so far today</p><strong>{rh ? (Math.abs(rh.hi - rh.lo) < 0.3 ? deg(rh.point) : `${deg(rh.lo)} – ${deg(rh.hi)}`) : m.over ? '—' : 'Day not started'}</strong>{rh?.report != null && <p className="text-xs text-slate-400">NWS report so far: {rh.report}°F</p>}{m.current && <p className="text-xs text-slate-400">Now {deg(m.current.f)} at {new Date(m.current.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
+      <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">High so far today</p><strong>{rh ? (Math.abs(rh.hi - rh.lo) < 0.3 ? deg(rh.point) : `${deg(rh.lo)} – ${deg(rh.hi)}`) : m.over ? '—' : 'Day not started'}</strong>{rh?.report != null && <p className="text-xs text-slate-400">NWS report so far: {rh.report}°F</p>}{m.current && <p className="text-xs text-slate-400">Now {deg(m.current.f)} ({m.current.source}) at {new Date(m.current.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
       <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">Forecast peak, rest of day</p><strong>{fc ? `${deg(fc.mu)} ± ${fc.sigma.toFixed(1)}` : m.over ? 'Day over' : '—'}</strong>{fc && <p className="text-xs text-slate-400">{fc.models} models, bias-corrected · spread {fc.spread.toFixed(1)}°</p>}</div>
       <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">Time left in climate day</p><strong>{m.over ? 'Ended (waiting on final report)' : `${m.hours_left.toFixed(1)} h`}</strong><p className="text-xs text-slate-400">Ends {new Date(data.climate_day.end).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</p></div>
     </div>

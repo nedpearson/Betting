@@ -27,3 +27,4 @@ test('end to end: Miami evening with a warm late reading',()=>{
  const b69=rows.find(x=>x.ticker.endsWith('B69.5'));assert.ok(b69.model_yes<0.2);assert.equal(b69.pick,'NO');
  console.log(rows.map(x=>x.ticker+' '+(x.model_yes*100).toFixed(1)+'%'),r.dist);
 });
+test('minuteTemp latest reading is used when newer than NWS',()=>{const now=Date.parse('2026-12-17T01:20:00Z');const r=highDistribution({ticker:'KXHIGHMIA-26DEC16-T67',now,nwsObservations:{features:[]},nwsHourly:{properties:{periods:[{startTime:'2026-12-17T01:00:00Z',temperature:70,temperatureUnit:'F'}]}},minuteTemp:{observation:{time:'2026-12-17T01:16:00Z',temperature_f:71.6,min_f:70.7,max_f:72.5,day:'2026-12-16'}}});assert.equal(r.current.source,'minuteTemp');assert.equal(r.minutetemp,true);assert.ok(r.running.lo>=70.7)});
