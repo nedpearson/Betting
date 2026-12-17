@@ -27,6 +27,10 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
   if (error && !data) return <section aria-label="Recommended odds" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">Recommended odds unavailable: {error}. No estimate substituted.</section>;
   if (!data) return <section aria-label="Recommended odds" className="rounded-2xl border border-zinc-800 p-4 text-sm text-zinc-400" role="status">Calculating recommended odds from live station data and forecasts…</section>;
 
+  // A failed refresh must not leave old prices looking live.
+  const ageMin = (Date.now() - Date.parse(data.retrieved)) / 60000;
+  if (error && ageMin > 3) return <section aria-label="Recommended odds" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">Recommended odds unavailable: {error}. Last good estimate is {Math.round(ageMin)} min old and has been hidden.</section>;
+
   const m = data.model, rh = m.running_high, fc = m.forecast;
   const row = data.contracts.find((c: any) => c.ticker === ticker);
   const best = row ? bestEdge(row) : null;
@@ -38,6 +42,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
       <span className="text-xs text-zinc-400">{data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
     </div>
 
+    {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
     {data.sources?.minutetemp ? <p className="text-xs font-semibold text-emerald-300">✓ Using your live minuteTemp station feed (latest reading, climate-day high, NWS reports and per-model error scores), plus NWS and forecast models.</p>
       : ['nyc','chi','mia','lax'].includes(data.city.key) ? <p className="text-xs font-semibold text-amber-300">minuteTemp feed unavailable right now; odds use public NWS data and forecast models only.</p>
       : <p className="text-xs text-zinc-400">minuteTemp doesn't cover this city; odds use public NWS data and forecast models.</p>}
