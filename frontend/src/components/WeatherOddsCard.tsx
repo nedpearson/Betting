@@ -1,5 +1,6 @@
 import React from 'react';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
+import { reasonsFor } from '../oddsReasoning';
 
 const pct = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? (p * 100).toFixed(p < 0.1 || p > 0.9 ? 1 : 0) + '%' : '—');
 const cents = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? Math.round(p * 100) + '¢' : '—');
@@ -46,9 +47,10 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     </div> : <p className="text-sm text-zinc-400">This contract is not in the current event list.</p>}
 
     {row && <p className={'rounded-xl p-3 text-sm font-semibold ' + (value ? 'bg-emerald-500/10 text-emerald-200' : row.conflict ? 'bg-amber-500/10 text-amber-200' : 'bg-zinc-800/60 text-zinc-300')}>
-      {row.conflict ? 'The market is nearly settled and strongly disagrees with the model. It most likely knows a reading the model has not seen, so no edge is flagged.' : value ? `Model sees value on ${value.side}: about ${signed(value.e.edgeAfterFee)} per $1 contract after fees (${Math.round(value.e.roi * 100)}% expected return). Information only.` : 'No clear edge here (under 3¢ after fees). Price looks fair to the model.'}
+      {row.conflict ? 'The market strongly disagrees with the model (it is nearly settled, the day’s peak has passed, or the gap is 40+ points). It most likely knows a reading the model has not seen, so no edge is flagged.' : value ? `Model sees value on ${value.side}: about ${signed(value.e.edgeAfterFee)} per $1 contract after fees (${Math.round(value.e.roi * 100)}% expected return). Information only.` : 'No clear edge here (under 3¢ after fees). Price looks fair to the model.'}
     </p>}
 
+    {row && <div className="rounded-xl border border-slate-800 p-3 text-sm"><p className="mb-1 text-xs font-bold text-slate-300">Why</p><ul className="list-disc space-y-1 pl-4 text-slate-300">{reasonsFor(ticker, data).map(w => <li key={w}>{w}</li>)}</ul></div>}
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
       <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">High so far today</p><strong>{rh ? (Math.abs(rh.hi - rh.lo) < 0.3 ? deg(rh.point) : `${deg(rh.lo)} – ${deg(rh.hi)}`) : m.over ? '—' : 'Day not started'}</strong>{rh?.report != null && <p className="text-xs text-slate-400">NWS report so far: {rh.report}°F</p>}{m.current && <p className="text-xs text-slate-400">Now {deg(m.current.f)} ({m.current.source}) at {new Date(m.current.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
       <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">Forecast peak, rest of day</p><strong>{fc ? `${deg(fc.mu)} ± ${fc.sigma.toFixed(1)}` : m.over ? 'Day over' : '—'}</strong>{fc && <p className="text-xs text-slate-400">{fc.models} models, bias-corrected · spread {fc.spread.toFixed(1)}°</p>}</div>
@@ -72,7 +74,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
         {(m.models || []).map((x: any) => <p key={x.id}>{x.label}: {deg(x.max)} (bias {x.bias >= 0 ? '+' : ''}{x.bias.toFixed(1)}° {x.biasSource}, MAE {x.mae.toFixed(1)}°)</p>)}
         <p>Sources: {Object.entries(data.sources).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v ? '✓' : '✗'}`).join(' · ')}</p>
         {(m.warnings || []).map((w: string) => <p key={w} className="text-amber-300">{w}</p>)}
-        <p>Updated {new Date(data.retrieved).toLocaleTimeString()} · refreshes every 30 seconds; the model is recomputed with the time left on every refresh.</p>
+        <p>Updated {new Date(data.retrieved).toLocaleTimeString()} · refreshes every 15 seconds; the model is recomputed with the time left on every refresh.</p>
       </div>
     </details>
     <p className="text-xs text-zinc-500">{data.disclaimer}</p>
