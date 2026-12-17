@@ -14,7 +14,7 @@ export function price(x:unknown):string|null {
   return x;
 }
 function size(x:unknown){return typeof x==='string'&&/^\d+(\.\d+)?$/.test(x)&&Number.isFinite(Number(x))?x:null}
-function ticket(x:unknown):x is string{return typeof x==='string'&&/^[A-Z0-9_-]{1,128}$/.test(x)}
+function ticket(x:unknown):x is string{return typeof x==='string'&&/^[A-Z0-9_.-]{1,128}$/.test(x)}
 export function normalizeContract(m:any,event?:string){
   if(!ticket(m?.ticker)||!ticket(m.event_ticker)||(event&&m.event_ticker!==event))return null;
   const bid=price(m.yes_bid_dollars),ask=price(m.yes_ask_dollars);
