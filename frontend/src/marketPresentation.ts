@@ -30,14 +30,16 @@ export function weatherCityLabel(ticker: string): string | null {
   return cities[prefix] || null;
 }
 
-// Opens the exact event (the right city and date) on Kalshi, using Kalshi's documented
-// kalshi.com/markets/<series>/<event> form. Kalshi has no documented link that preselects
-// a single bracket or a YES/NO side, so cards also say which row and side to tap.
+// Opens the exact event (the right city and date) on Kalshi with the exact bracket
+// selected in Kalshi's trade panel. Kalshi's own site selects a bracket with the
+// op_market_ticker query parameter; without it Kalshi selects some other bracket
+// (often the last row), which looked like the wrong bet. Cards still say which row to tap.
 export function kalshiSeriesUrl(ticker: string): string | null {
   if (!/^[A-Z0-9_]+-[A-Z0-9_.-]+$/.test(ticker)) return null;
   const parts = ticker.split('-');
   const event = parts.length >= 3 ? parts.slice(0, 2).join('-') : ticker;
-  return `https://kalshi.com/markets/${parts[0].toLowerCase()}/${event.toLowerCase()}`;
+  const base = `https://kalshi.com/markets/${parts[0].toLowerCase()}/${event.toLowerCase()}`;
+  return parts.length >= 3 ? `${base}?op_market_ticker=${encodeURIComponent(ticker)}` : base;
 }
 export const kalshiEventUrl = kalshiSeriesUrl;
 
