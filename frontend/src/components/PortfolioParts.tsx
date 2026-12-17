@@ -2,6 +2,7 @@ import { ExternalLink, RefreshCw } from 'lucide-react';
 import type { Market } from '../types';
 import { holdingDisplay, portfolioMoney, portfolioCount, portfolioTimestamp, portfolioNumber } from './portfolioDisplay';
 import type { HoldingInput } from './portfolioDisplay';
+import { HoldingLive } from './HoldingLive';
 
 export function PortfolioHeading({ onRefresh, onConnect, loading, connected, personal = false }: {
   onRefresh?: () => void; onConnect?: () => void; loading?: boolean; connected?: boolean; personal?: boolean;
@@ -71,7 +72,7 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
           <p className="font-medium text-zinc-200">No current bets returned by Kalshi.</p>
           <p className="mt-2 text-sm leading-relaxed text-zinc-400">Save bets to your watchlist while you compare them. Review and place any order on Kalshi.</p>
         </div>
-        : <div className="grid gap-4 xl:grid-cols-2">{visible.map((position, index) => {
+        : <div className="grid gap-4 2xl:grid-cols-2">{visible.map((position, index) => {
           const bet = holdingDisplay(position, markets);
           const closed = bet.status === 'closed' || bet.status === 'settled' || bet.status === 'determined';
           return (
@@ -89,6 +90,7 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
                 <div><dt className="text-xs text-zinc-500">Paid (cost basis)</dt><dd className="mt-1 text-lg font-medium tabular-nums text-zinc-100">{portfolioMoney(bet.cost)}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Payout if {bet.side?.toLowerCase() || 'your side'} wins</dt><dd className="mt-1 text-lg font-medium tabular-nums text-emerald-300">{portfolioMoney(bet.payout)}</dd></div>
               </dl>
+              {!closed && bet.ticker && <HoldingLive ticker={bet.ticker} side={bet.side as 'Yes' | 'No' | null} contracts={bet.contracts} cost={bet.cost} payout={bet.payout} market={markets.find(m => m.ticker === bet.ticker)} />}
               <p className="mt-3 text-xs leading-relaxed text-zinc-500">Cost basis excludes fees. Payout assumes $1 per winning contract under the market rules; it is not profit.</p>
               <div className="mt-5 border-t border-zinc-800 pt-4 text-sm text-zinc-400">
                 <p>{closed ? 'Trading closed' : 'Trading closes'}: <span className="text-zinc-300">{portfolioTimestamp(bet.closeTime?.toISOString())}</span></p>

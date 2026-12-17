@@ -315,6 +315,6 @@ export function priceContracts(contracts: ContractRow[], dist: HighDist, opts: {
       if (market !== null && ((market >= 0.9 && pick === 'NO') || (market <= 0.1 && pick === 'YES'))) pick = null;
     }
     return { ticker: c.ticker, label: c.yes_sub_title || c.title || c.ticker, strike_type: c.strike_type, floor_strike: c.floor_strike, cap_strike: c.cap_strike,
-      model_yes: p, market_yes: market, gap: p !== null && market !== null ? p - market : null, yes_ask: ya, no_ask: num(c.no_ask), edge: e, pick, conflict };
+      model_yes: p, market_yes: market, gap: p !== null && market !== null ? p - market : null, yes_ask: ya, no_ask: num(c.no_ask), yes_bid: yb, no_bid: num(c.no_bid), edge: e, pick, conflict };
   }).sort((a, b) => (a.floor_strike ?? a.cap_strike ?? 0) - (b.floor_strike ?? b.cap_strike ?? 0) || (a.cap_strike ?? 999) - (b.cap_strike ?? 999));
 }

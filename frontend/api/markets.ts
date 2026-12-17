@@ -163,6 +163,8 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
       no_ask: quote(m.no_ask_dollars, m.no_ask),
       event_ticker: typeof m.event_ticker === 'string' ? m.event_ticker : null,
       spread,
+      volume_24h: typeof m.volume_24h_fp === 'string' ? m.volume_24h_fp : Number.isFinite(m.volume_24h) ? String(m.volume_24h) : null,
+      open_interest: typeof m.open_interest_fp === 'string' ? m.open_interest_fp : Number.isFinite(m.open_interest) ? String(m.open_interest) : null,
       is_stale: false,
       // When this server pulled the quote from Kalshi. Kalshi's REST market list
       // does not report when each quote was issued, so this is a fetch time.
