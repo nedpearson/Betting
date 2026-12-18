@@ -1,0 +1,52 @@
+name: Winner paper notifications
+
+on:
+  workflow_run:
+    workflows: ["Forward paper test"]
+    branches: [main]
+    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/paper-notifications.yml'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send test notification
+        type: boolean
+        default: false
+
+# Never delay a forecast lock. Only this worker writes the report branch.
+permissions: {}
+concurrency:
+  group: winner-paper-notifications
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'nedpearson/Betting' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.path == '.github/workflows/model-forward.yml' &&
+       github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: write
+    steps:
+      # Never execute code from a workflow_run payload, artifact or results branch.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 332b98fdb9729be56eb94f00fb8055b9cc03787b
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Record completed days and send confirmed paper events
+        working-directory: frontend
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAPER_NTFY_TOPIC: ${{ secrets.PAPER_NTFY_TOPIC }}
+          SEND_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
+        run: node scripts/paper-alerts.mjs

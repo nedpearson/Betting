@@ -56,3 +56,19 @@ JS
 ```
 
 The workflow writes only the journal and summary on the dedicated results branch. Its push is a fast-forward. Overlapping runs are serialized. **Run workflow** on main performs an immediate pass without waiting for a scheduled cutoff. **Disable workflow** stops future scheduled runs. A disabled workflow leaves the last dated tracker available.
+
+## Winner + value phone alerts
+
+In the protected app open **More → Model accuracy → Phone alerts**. Install ntfy, allow phone notifications and subscribe on the default ntfy.sh server to a fresh, long random topic. **Generate topic** creates 20 random bytes locally and displays the 40-character hex name until the panel closes. Keep that name private. Anyone with the topic can read or post messages. The service receives simulated public market information. No account data belongs in a topic or alert.
+
+Save the same topic name in the [Actions repository secrets](https://github.com/nedpearson/Betting/settings/secrets/actions/new) under `PAPER_NTFY_TOPIC`. Use only the 32–64 character name, with no URL. On its first configured run the [notification workflow](https://github.com/nedpearson/Betting/actions/workflows/paper-notifications.yml) sends a setup message. To check immediately, choose **Run workflow**, select **main**, check **Send test notification** and run. To rotate, subscribe to a fresh name and update the secret. To stop phone delivery, remove the secret and cancel any running notification job. The chat backup and study operate independently.
+
+The worker starts after the collector finishes successfully on main. A pinned revision reads and validates the published journal. For each Winner + value YES or NO it sends a one-contract entry and later the verified net versus Current and Revised for that exact ticker. Skipped controls contribute zero. Earlier eligible trades without receipts can arrive during initial setup or recovery. During an active watch it checks unresolved closed Bitcoin trades about every 15 seconds and weather about every 45 seconds using the study’s exchange checks. An exchange confirmation can precede the next dashboard refresh. The worker never writes a forecast or settlement into the study.
+
+GitHub Actions queues, missing cutoffs, gaps between workers, exchange delays, provider limits and device settings can delay alerts. No exact delivery time is guaranteed. Successful ntfy responses get separate entry and result [receipts](https://github.com/nedpearson/Betting/blob/paper-reports/forward/receipts.jsonl). These are service acknowledgments, not device confirmations. A lost response or a failure saving a receipt can cause a repeated message. Check the ticker and event type before interpreting multiple alerts. Phone alerts are informational only.
+
+## Daily record
+
+The [paper-reports branch](https://github.com/nedpearson/Betting/tree/paper-reports/forward) holds an append-only daily.jsonl file and receipts.jsonl, separate from the collector. The report starts empty and runs even when no phone topic is configured. Day 1 begins at the matched start at 02:55 UTC. A completed period appears once the journal has advanced through its end. The final collection period is 22 hours, followed by three days for late settlements. Final shutdown closes any remaining periods.
+
+Each row stores the period boundaries, the last journal digest through that period and daily and cumulative statistics for all three strategies, both markets, each weather city and the combined sample. Results count on the day they enter the journal. New recordings, settlements and misses are daily flows, while pending is the outstanding count at the end of the day. A late settlement can resolve yesterday’s trade without changing yesterday’s record. Reporting is descriptive and leaves model settings, thresholds and live picks unchanged.
