@@ -51,13 +51,13 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
   const model = eligibleModelReview(market, opportunity);
   const status = marketStatus(market);
   const city = weatherCityLabel(market.ticker);
-  const destination = kalshiEventUrl(market.ticker);
   const odds = useWeatherOdds(market.ticker, market);
   const row = odds?.data?.contracts?.find((c: any) => c.ticker === market.ticker);
   const view = row ? weatherView(row) : null;
   const side = view?.pick;
   const modelSide = model ? model.action === 'BUY_YES' ? 'YES' : 'NO' : null;
   const highlighted = side ?? modelSide;
+  const destination = kalshiEventUrl(market.ticker, { eventTicker: market.event_ticker, side: highlighted });
   const hint = kalshiTapHint(market.yes_sub_title || row?.label, highlighted);
   const value = model && modelValue(market, model);
   return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : 'border-zinc-800 hover:border-zinc-600'}`}>
@@ -93,7 +93,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
     <p className={`mb-4 text-xs ${market.is_stale ? 'text-amber-300' : 'text-zinc-500'}`}>{market.is_stale ? 'Stale snapshot · check latest price' : fetchedLabel(market.fetched_at)}</p>
     <div className="mt-auto grid grid-cols-2 gap-2 border-t border-zinc-800 pt-4">
       <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-emerald-400 px-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-300">Review bet</button>
-      {destination ? <a href={destination} target="_blank" rel="noopener noreferrer" title={hint ? `Opens this exact event (city and date) on Kalshi. ${hint}.` : 'Opens this event on Kalshi. Confirm the exact contract there.'} aria-describedby={hint ? `tap-${market.ticker}` : undefined} className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-zinc-700 px-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">Open in Kalshi<ArrowUpRight className="h-4 w-4 shrink-0" /></a>
+      {destination ? <a href={destination} target="_blank" rel="noopener noreferrer" title={`Opens ${market.yes_sub_title || market.title}${highlighted ? ` · ${highlighted}` : ''} on Kalshi. Contract: ${market.ticker}`} aria-describedby={hint ? `tap-${market.ticker}` : undefined} className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-zinc-700 px-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{highlighted ? `Open ${highlighted} in Kalshi` : 'Open in Kalshi'}<ArrowUpRight className="h-4 w-4 shrink-0" /></a>
         : <button type="button" onClick={onReview} className="min-h-11 rounded-xl border border-zinc-700 px-2 text-sm text-zinc-300">View details</button>}
     </div>
     {destination && hint && <p id={`tap-${market.ticker}`} className={`mt-2 text-center text-xs ${highlighted ? 'font-semibold text-emerald-300' : 'text-zinc-400'}`}>{hint}{highlighted ? ` · ${quoteCents(highlighted === 'YES' ? market.yes_ask : market.no_ask)} · ${pct(value?.chance ?? view?.chance)} chance to win` : ''}</p>}

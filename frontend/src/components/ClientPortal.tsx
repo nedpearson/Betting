@@ -153,7 +153,7 @@ function Shortcuts() {
   const [input, setInput] = useState('');
   const update = (ticker: string, save: boolean) => run(async () => {
     if (!/^[A-Z0-9][A-Z0-9._-]{1,99}$/.test(ticker) || (save && !kalshiSeriesUrl(ticker)))
-      throw new Error('Enter a Kalshi event or contract ticker with a hyphen.');
+      throw new Error('Enter the full Kalshi contract ticker, including its outcome. For other ticker formats, open the contract from Find bets.');
     const result = await memberRequest<{tickers: string[]}>('watchlist', { ticker, save });
     setData(result);
     if (save) setInput('');

@@ -8,7 +8,7 @@ import { seedPrivateWatchlist } from './private-owner-fixture';
 test.use({ serviceWorkers: 'block' });
 
 const fixtureMarket = {
-  ticker: 'FIXTURE-RESEARCH', title: 'Fixture research contract',
+  ticker: 'FIXTURE-99DEC14-OUTCOME', title: 'Fixture research contract',
   category: 'General', status: 'active', yes_bid: '0.40', yes_ask: '0.44', no_ask: '0.63',
   close_time: '2099-12-14T18:30:00Z', is_stale: true,
 };
@@ -137,13 +137,15 @@ test.describe('Private owner UI and PWA', () => {
     await expect(card.getByText(/Model estimate/)).toHaveCount(0);
     await expect(card.getByText(/^Closes Dec 14, /)).toBeVisible();
     const kalshi = card.getByRole('link', { name: 'Open in Kalshi', exact: true });
-    await expect(kalshi).toHaveAttribute('href', 'https://kalshi.com/markets/fixture/fixture-research');
+    const exactContractUrl = 'https://kalshi.com/markets/fixture/fixture-99dec14?op_market_ticker=FIXTURE-99DEC14-OUTCOME';
+    await expect(kalshi).toHaveAttribute('href', exactContractUrl);
     await expect(kalshi).toHaveAttribute('target', '_blank');
     await expect(kalshi).toHaveAttribute('rel', /noopener/);
-    await expect(overview.getByText(/Links open the exact event on Kalshi/)).toBeVisible();
+    await expect(overview.getByText(/Links open the exact contract on Kalshi/)).toBeVisible();
     await card.getByRole('button', { name: 'Review bet', exact: true }).click();
     const desk = overview.getByRole('region', { name: 'Contract research desk' });
     await expect(desk.getByRole('region', { name: 'Contract review' })).toBeVisible();
+    await expect(desk.getByRole('link', { name: 'Continue on Kalshi', exact: true })).toHaveAttribute('href', exactContractUrl);
     await expect(desk.getByText(/No order is created here/)).toBeVisible();
     await expect(desk.getByText('Exchange midpoint, not AI forecast', { exact: false })).not.toBeVisible();
     await desk.getByText('Price details', { exact: true }).click();
@@ -166,7 +168,7 @@ test.describe('Private owner UI and PWA', () => {
     const writes = await fixture(page, { detailUnavailable: true });
     await page.goto('/');
     const overview = page.getByRole('region', { name: 'Find bets', exact: true });
-    await expect(overview.getByText(/Review and place bets in your own Kalshi account/)).toBeVisible();
+    await expect(overview.getByText(/Links open the exact contract on Kalshi/)).toBeVisible();
     await overview.getByRole('button', { name: 'Review bet', exact: true }).click();
     const desk = overview.getByRole('region', { name: 'Contract research desk' });
     await expect(desk.getByRole('alert')).toContainText('Contract details unavailable. No prices or rules substituted.');

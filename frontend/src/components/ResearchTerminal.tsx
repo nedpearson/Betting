@@ -9,7 +9,7 @@ const field='w-full min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-
 const card='rounded-2xl border border-slate-800 bg-slate-950/75 p-4 sm:p-5';
 const action='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200';
 type Mode='Beginner'|'Intermediate'|'Advanced';
-type Contract={ticker:string;title:string;yes_sub_title?:string;status:string;close_time?:string;yes_bid?:string;yes_ask?:string;no_bid?:string;no_ask?:string;spread?:string;volume?:string;open_interest?:string;yes_bid_size?:string;yes_ask_size?:string;rules_primary?:string;rules_secondary?:string;metadata_updated?:string};
+type Contract={ticker:string;event_ticker?:string|null;title:string;yes_sub_title?:string;status:string;close_time?:string;yes_bid?:string;yes_ask?:string;no_bid?:string;no_ask?:string;spread?:string;volume?:string;open_interest?:string;yes_bid_size?:string;yes_ask_size?:string;rules_primary?:string;rules_secondary?:string;metadata_updated?:string};
 type EventRow={event_ticker:string;series_ticker:string;title:string;category:string};
 const price=(v:unknown)=>typeof v==='string'&&/^\d+(\.\d+)?$/.test(v)&&Number(v)<=1?Number(v).toFixed(4)+' USD':'Unavailable';
 const temp=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(1)+' °F':'Unavailable';
