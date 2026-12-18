@@ -11,7 +11,8 @@
     "test:research": "node --test test-*.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "astra:check": "node --env-file-if-exists=.env.local scripts/astra-check.mjs",
-    "backtest": "node --env-file-if-exists=.env.local scripts/astra-backtest.mjs"
+    "backtest": "node --env-file-if-exists=.env.local scripts/astra-backtest.mjs",
+    "backtest:models": "node scripts/model-backtest.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",

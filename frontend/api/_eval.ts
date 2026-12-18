@@ -85,6 +85,11 @@ export function evaluateBtcContract(
   }
 
   pPoint = Math.max(0.005, Math.min(0.995, pPoint));
+  return evaluateBtcProbability(pPoint, yesAsk);
+}
+
+/** Legacy decision, cost and sizing rules shared by both forecast versions. */
+export function evaluateBtcProbability(pPoint: number, yesAsk: number) {
   const pCons = Math.max(0.001, pPoint - 0.04);
   const takerFee = calculateQuadraticTakerFee(10, yesAsk) / 10;
   const edge = (pCons - yesAsk) - takerFee - 0.005;
@@ -101,6 +106,59 @@ export function evaluateBtcContract(
     return { pPoint, pCons, takerFee, edge, roi, isStrong, recommendedContracts };
   }
   return { pPoint, pCons, takerFee, edge, roi, isStrong: false, recommendedContracts: 0 };
+}
+
+type BtcMinutes = { spot: number; realizedVariance: number; ewmaVariance: number };
+type BtcFeatures = BtcMinutes & { floor: number; cap: number; minutes: number };
+
+/** Estimate daily variances using only the 60 completed one-minute candles at nowMs. */
+export function btcMinuteFeatures(candles: unknown, nowMs: number): BtcMinutes | null {
+  if (!Array.isArray(candles) || !Number.isFinite(nowMs)) return null;
+  const end = Math.floor(nowMs / 60000) * 60;
+  const byTime = new Map<number, number[]>();
+  for (const row of candles) {
+    if (!Array.isArray(row) || !Number.isInteger(row[0])) return null;
+    const t = row[0];
+    if (t < end - 3600 || t >= end) continue;
+    const [, low, high, open, close, volume] = row;
+    if (byTime.has(t) || t % 60 !== 0 ||
+        ![low, high, open, close, volume].every(n => Number.isFinite(n) && n > 0) ||
+        low > Math.min(open, close) || high < Math.max(open, close)) return null;
+    byTime.set(t, row);
+  }
+  let spot = 0, realized = 0, ewma = 0, weight = 0;
+  const decay = 2 ** (-1 / 15); // 15-minute half-life, normalized over the observed window
+  for (let t = end - 3600; t < end; t += 60) {
+    const bar = byTime.get(t);
+    if (!bar) return null;
+    const squared = Math.log(bar[4] / (spot || bar[3])) ** 2;
+    realized += squared;
+    ewma = decay * ewma + squared;
+    weight = decay * weight + 1;
+    spot = bar[4];
+  }
+  if (spot <= 10000 || !Number.isFinite(realized)) return null;
+  return { spot, realizedVariance: 24 * realized, ewmaVariance: 1440 * ewma / weight };
+}
+
+// Equal weights on long-run prior, trailing realized variance and recent variation.
+// Fixed in advance. No market quote or settlement value enters the raw forecast.
+function btcDailyVariance(f: BtcMinutes) {
+  return (0.035 ** 2 + f.realizedVariance + f.ewmaVariance) / 3;
+}
+
+export function btcRawProbability(f: BtcFeatures): number | null {
+  const { spot, floor, cap, minutes, realizedVariance, ewmaVariance } = f;
+  if (![spot, floor, cap, minutes, realizedVariance, ewmaVariance].every(Number.isFinite) ||
+      spot <= 10000 || floor <= 0 || cap <= floor || minutes < 1 || minutes > 60 ||
+      realizedVariance < 0 || ewmaVariance < 0) return null;
+  // Approximate final-minute BRTI averaging by a lognormal with effective
+  // Brownian variance time (T - 1) + 1/3. Coinbase remains a proxy for BRTI.
+  const variance = btcDailyVariance(f) * (minutes - 2 / 3) / 1440;
+  if (!Number.isFinite(variance)) return null;
+  const above = (strike: number) =>
+    normalCdf((Math.log(spot / strike) - 0.5 * variance) / Math.sqrt(variance));
+  return Math.max(0.01, Math.min(0.99, above(floor) - above(cap)));
 }
 
 export async function evaluateLiveMarkets(): Promise<{

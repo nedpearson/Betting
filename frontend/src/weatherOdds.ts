@@ -7,8 +7,8 @@ export type City = {
   lat: number; lon: number; lstOffset: number; grid?: string;
 };
 
-// lstOffset = hours from UTC in local STANDARD time. NWS climate days (the CLI
-// report Kalshi settles on) run midnight to midnight local standard time, all year.
+// lstOffset = hours from UTC in local STANDARD time. Model climate days run
+// midnight to midnight standard time. Settlement figures come from exchange rules.
 export const CITIES: Record<string, City> = {
   nyc: { key: 'nyc', name: 'New York (Central Park)', station: 'KNYC', series: 'KXHIGHNY', lat: 40.7789, lon: -73.9692, lstOffset: -5, grid: 'OKX/34,45' },
   chi: { key: 'chi', name: 'Chicago (Midway)', station: 'KMDW', series: 'KXHIGHCHI', lat: 41.7861, lon: -87.7522, lstOffset: -6, grid: 'LOT/72,69' },
@@ -73,7 +73,10 @@ function settleCdf(x: number, d: HighDist): number {
 
 /** Probability the contract settles YES. Settlement value is a whole °F. */
 export function yesProbability(s: Strike, d: HighDist): number | null {
-  const highCdf = settleCdf;
+  return strikeProbability(s, d, settleCdf);
+}
+
+function strikeProbability(s: Strike, d: HighDist, highCdf: (x: number, d: HighDist) => number): number | null {
   const t = (s.strike_type || '').toLowerCase();
   let p: number;
   if (t === 'less' && s.cap_strike !== null) p = highCdf(s.cap_strike - 0.5, d);
@@ -310,27 +313,81 @@ export function peakPassed(day: { start: number; end: number }, now: number) {
   return now >= day.start + 17 * 3600000;
 }
 
+/** Identical edge filters for the legacy model and alternative research inputs. */
+export function priceWeatherContract(c: ContractRow, p: number | null, opts: { peakPassed?: boolean; dayAhead?: boolean } = {}) {
+  if (p !== null && (!Number.isFinite(p) || p < 0 || p > 1)) p = null;
+  const e = p === null ? null : edges(p, num(c.yes_ask), num(c.no_ask));
+  const yb = num(c.yes_bid), ya = num(c.yes_ask);
+  const market = yb !== null && ya !== null && ya >= yb ? (yb + ya) / 2 : ya ?? null;
+  let pick: 'YES' | 'NO' | null = null;
+  // When the market contradicts the model by 25+ points and it is nearly settled, the
+  // day's peak has passed, or the day hasn't started (a forecast a day out can be a few
+  // degrees off), or by 40+ points at any time, it most likely reflects a reading
+  // the model has not seen; never flag that as an edge.
+  const gapAbs = p !== null && market !== null ? Math.abs(p - market) : 0;
+  const conflict = gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed || !!opts.dayAhead));
+  if (e && !conflict) {
+    const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
+    if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';
+    // Never bet against a market that is 90%+ sure: the model's small tail
+    // (rounding, settlement source) is not information the market lacks.
+    if (market !== null && ((market >= 0.9 && pick === 'NO') || (market <= 0.1 && pick === 'YES'))) pick = null;
+  }
+  return { ticker: c.ticker, label: c.yes_sub_title || c.title || c.ticker, strike_type: c.strike_type, floor_strike: c.floor_strike, cap_strike: c.cap_strike,
+    model_yes: p, market_yes: market, gap: p !== null && market !== null ? p - market : null, yes_ask: ya, no_ask: num(c.no_ask), yes_bid: yb, no_bid: num(c.no_bid), edge: e, pick, conflict };
+}
+
 export function priceContracts(contracts: ContractRow[], dist: HighDist, opts: { peakPassed?: boolean; dayAhead?: boolean } = {}) {
-  return contracts.map(c => {
-    const p = yesProbability(c, dist);
-    const e = p === null ? null : edges(p, num(c.yes_ask), num(c.no_ask));
-    const yb = num(c.yes_bid), ya = num(c.yes_ask);
-    const market = yb !== null && ya !== null && ya >= yb ? (yb + ya) / 2 : ya ?? null;
-    let pick: 'YES' | 'NO' | null = null;
-    // When the market contradicts the model by 25+ points and it is nearly settled, the
-    // day's peak has passed, or the day hasn't started (a forecast a day out can be a few
-    // degrees off), or by 40+ points at any time, it most likely reflects a reading
-    // the model has not seen; never flag that as an edge.
-    const gapAbs = p !== null && market !== null ? Math.abs(p - market) : 0;
-    const conflict = gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed || !!opts.dayAhead));
-    if (e && !conflict) {
-      const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
-      if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';
-      // Never bet against a market that is 90%+ sure: the model's small tail
-      // (rounding, settlement source) is not information the market lacks.
-      if (market !== null && ((market >= 0.9 && pick === 'NO') || (market <= 0.1 && pick === 'YES'))) pick = null;
-    }
-    return { ticker: c.ticker, label: c.yes_sub_title || c.title || c.ticker, strike_type: c.strike_type, floor_strike: c.floor_strike, cap_strike: c.cap_strike,
-      model_yes: p, market_yes: market, gap: p !== null && market !== null ? p - market : null, yes_ask: ya, no_ask: num(c.no_ask), yes_bid: yb, no_bid: num(c.no_bid), edge: e, pick, conflict };
-  }).sort((a, b) => (a.floor_strike ?? a.cap_strike ?? 0) - (b.floor_strike ?? b.cap_strike ?? 0) || (a.cap_strike ?? 999) - (b.cap_strike ?? 999));
+  return contracts.map(c => priceWeatherContract(c, yesProbability(c, dist), opts))
+    .sort((a, b) => (a.floor_strike ?? a.cap_strike ?? 0) - (b.floor_strike ?? b.cap_strike ?? 0) || (a.cap_strike ?? 999) - (b.cap_strike ?? 999));
+}
+
+// The day-ahead study uses unadjusted whole-day maxima from a single vintage.
+// Residuals are against final exchange values and already include both station
+// offsets and the gap between hourly and true daily maxima.
+export const WEATHER_CALIBRATION_MODELS = ['gfs_global', 'ecmwf_ifs025', 'icon_global'] as const;
+export type WeatherCalibration = {
+  cutoff: string;
+  lastSettlement: string;
+  cycleUTC: number;
+  priorDays: number;
+  spreadSlope: number;
+  cities: Record<string, { n: number; bias: number; variance: number; meanSpread2: number }>;
+};
+
+export function weatherPredictors(models: ModelMax[]) {
+  const highs: number[] = [];
+  for (const id of WEATHER_CALIBRATION_MODELS) {
+    const matches = models.filter(m => m.id === id);
+    if (matches.length !== 1) return null;
+    const { max, bias } = matches[0];
+    if (!Number.isFinite(max) || !Number.isFinite(bias)) return null;
+    highs.push(max - bias);
+  }
+  const mean = highs.reduce((sum, v) => sum + v, 0) / highs.length;
+  const spread2 = highs.reduce((sum, v) => sum + (v - mean) ** 2, 0) / highs.length;
+  return { mean, spread2 };
+}
+
+/** For complete day-ahead runs only. Caller checks forecast vintage and cutoff. */
+export function calibratedWeatherDist(models: ModelMax[], cityKey: string, fit: WeatherCalibration): HighDist | null {
+  const city = fit.cities[cityKey];
+  const inputs = weatherPredictors(models);
+  if (!inputs || !city || !(city.n > 0) || !(fit.priorDays > 0) || !(city.variance > 0) ||
+    !(fit.spreadSlope >= 0 && fit.spreadSlope <= 1) || !(city.meanSpread2 >= 0)) return null;
+  // Spread is centered on the training average so ordinary disagreement isn't
+  // counted twice. Include location-estimation uncertainty and a 1 °F floor.
+  const variance = city.variance * (1 + 1 / (city.n + fit.priorDays)) +
+    fit.spreadSlope * (inputs.spread2 - city.meanSpread2);
+  const mu = inputs.mean + city.bias;
+  if (!Number.isFinite(variance) || !Number.isFinite(mu)) return null;
+  return { mu, sigma: Math.sqrt(Math.max(1, variance)), obsLo: null, obsHi: null };
+}
+
+/** One whole-degree continuity correction. No second station-shift kernel. */
+export function weatherRawProbability(strike: Strike, dist: HighDist | null): number | null {
+  if (!dist || dist.mu === null || !Number.isFinite(dist.mu) || !Number.isFinite(dist.sigma) ||
+    dist.sigma <= 0 || dist.obsLo !== null || dist.obsHi !== null) return null;
+  const p = strikeProbability(strike, dist, highCdf);
+  return Number.isFinite(p) ? p : null;
 }

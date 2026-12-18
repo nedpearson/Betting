@@ -1,0 +1,829 @@
+{
+  "version": 1,
+  "cohorts": {
+    "prior": {
+      "all": {
+        "n": 94,
+        "start": "2026-12-02",
+        "end": "2026-12-17",
+        "prior": {
+          "accuracy": 0.478723,
+          "brier": 0.306015,
+          "logLoss": 0.830891,
+          "paper": {
+            "trades": 21,
+            "wins": 4,
+            "contracts": 948,
+            "cost": 64.45,
+            "fees": 4.03,
+            "net": -39.48,
+            "netWithHalfCentSlippage": -44.22
+          },
+          "oneContract": {
+            "trades": 21,
+            "wins": 4,
+            "contracts": 21,
+            "cost": 5.99,
+            "fees": 0.31,
+            "net": -2.3,
+            "netWithHalfCentSlippage": -2.405
+          }
+        },
+        "raw": {
+          "accuracy": 0.531915,
+          "brier": 0.291092,
+          "logLoss": 0.906441,
+          "paper": {
+            "trades": 17,
+            "wins": 4,
+            "contracts": 115,
+            "cost": 16.26,
+            "fees": 0.93,
+            "net": -13.19,
+            "netWithHalfCentSlippage": -13.765
+          },
+          "oneContract": {
+            "trades": 17,
+            "wins": 4,
+            "contracts": 17,
+            "cost": 6.56,
+            "fees": 0.32,
+            "net": -2.88,
+            "netWithHalfCentSlippage": -2.965
+          }
+        },
+        "blend": {
+          "accuracy": 0.585106,
+          "brier": 0.224142,
+          "logLoss": 0.631029,
+          "paper": {
+            "trades": 33,
+            "wins": 15,
+            "contracts": 33,
+            "cost": 14.23,
+            "fees": 0.66,
+            "net": 0.11,
+            "netWithHalfCentSlippage": -0.055
+          },
+          "oneContract": {
+            "trades": 33,
+            "wins": 15,
+            "contracts": 33,
+            "cost": 14.23,
+            "fees": 0.66,
+            "net": 0.11,
+            "netWithHalfCentSlippage": -0.055
+          }
+        },
+        "priorBlend": {
+          "accuracy": 0.553191,
+          "brier": 0.228378,
+          "logLoss": 0.639641,
+          "paper": {
+            "trades": 44,
+            "wins": 15,
+            "contracts": 44,
+            "cost": 18.49,
+            "fees": 0.88,
+            "net": -4.37,
+            "netWithHalfCentSlippage": -4.59
+          },
+          "oneContract": {
+            "trades": 44,
+            "wins": 15,
+            "contracts": 44,
+            "cost": 18.49,
+            "fees": 0.88,
+            "net": -4.37,
+            "netWithHalfCentSlippage": -4.59
+          }
+        },
+        "market": {
+          "accuracy": 0.659574,
+          "brier": 0.214164,
+          "logLoss": 0.607554,
+          "paper": null,
+          "oneContract": null
+        }
+      },
+      "btc": {
+        "n": 50,
+        "start": "2026-12-15",
+        "end": "2026-12-17",
+        "prior": {
+          "accuracy": 0.6,
+          "brier": 0.214184,
+          "logLoss": 0.610549,
+          "paper": {
+            "trades": 12,
+            "wins": 1,
+            "contracts": 939,
+            "cost": 59.56,
+            "fees": 3.85,
+            "net": -37.41,
+            "netWithHalfCentSlippage": -42.105
+          },
+          "oneContract": {
+            "trades": 12,
+            "wins": 1,
+            "contracts": 12,
+            "cost": 1.1,
+            "fees": 0.13,
+            "net": -0.23,
+            "netWithHalfCentSlippage": -0.29
+          }
+        },
+        "raw": {
+          "accuracy": 0.62,
+          "brier": 0.207276,
+          "logLoss": 0.593687,
+          "paper": {
+            "trades": 2,
+            "wins": 0,
+            "contracts": 100,
+            "cost": 9.9,
+            "fees": 0.63,
+            "net": -10.53,
+            "netWithHalfCentSlippage": -11.03
+          },
+          "oneContract": {
+            "trades": 2,
+            "wins": 0,
+            "contracts": 2,
+            "cost": 0.2,
+            "fees": 0.02,
+            "net": -0.22,
+            "netWithHalfCentSlippage": -0.23
+          }
+        },
+        "blend": {
+          "accuracy": 0.66,
+          "brier": 0.195166,
+          "logLoss": 0.561887,
+          "paper": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          },
+          "oneContract": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          }
+        },
+        "priorBlend": {
+          "accuracy": 0.62,
+          "brier": 0.196701,
+          "logLoss": 0.56582,
+          "paper": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          },
+          "oneContract": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          }
+        },
+        "market": {
+          "accuracy": 0.7,
+          "brier": 0.193203,
+          "logLoss": 0.553767,
+          "paper": null,
+          "oneContract": null
+        }
+      },
+      "weather": {
+        "n": 44,
+        "start": "2026-12-02",
+        "end": "2026-12-16",
+        "prior": {
+          "accuracy": 0.340909,
+          "brier": 0.410368,
+          "logLoss": 1.08128,
+          "paper": {
+            "trades": 9,
+            "wins": 3,
+            "contracts": 9,
+            "cost": 4.89,
+            "fees": 0.18,
+            "net": -2.07,
+            "netWithHalfCentSlippage": -2.115
+          },
+          "oneContract": {
+            "trades": 9,
+            "wins": 3,
+            "contracts": 9,
+            "cost": 4.89,
+            "fees": 0.18,
+            "net": -2.07,
+            "netWithHalfCentSlippage": -2.115
+          }
+        },
+        "raw": {
+          "accuracy": 0.431818,
+          "brier": 0.386336,
+          "logLoss": 1.261843,
+          "paper": {
+            "trades": 15,
+            "wins": 4,
+            "contracts": 15,
+            "cost": 6.36,
+            "fees": 0.3,
+            "net": -2.66,
+            "netWithHalfCentSlippage": -2.735
+          },
+          "oneContract": {
+            "trades": 15,
+            "wins": 4,
+            "contracts": 15,
+            "cost": 6.36,
+            "fees": 0.3,
+            "net": -2.66,
+            "netWithHalfCentSlippage": -2.735
+          }
+        },
+        "blend": {
+          "accuracy": 0.5,
+          "brier": 0.257069,
+          "logLoss": 0.709599,
+          "paper": {
+            "trades": 33,
+            "wins": 15,
+            "contracts": 33,
+            "cost": 14.23,
+            "fees": 0.66,
+            "net": 0.11,
+            "netWithHalfCentSlippage": -0.055
+          },
+          "oneContract": {
+            "trades": 33,
+            "wins": 15,
+            "contracts": 33,
+            "cost": 14.23,
+            "fees": 0.66,
+            "net": 0.11,
+            "netWithHalfCentSlippage": -0.055
+          }
+        },
+        "priorBlend": {
+          "accuracy": 0.477273,
+          "brier": 0.264374,
+          "logLoss": 0.723529,
+          "paper": {
+            "trades": 44,
+            "wins": 15,
+            "contracts": 44,
+            "cost": 18.49,
+            "fees": 0.88,
+            "net": -4.37,
+            "netWithHalfCentSlippage": -4.59
+          },
+          "oneContract": {
+            "trades": 44,
+            "wins": 15,
+            "contracts": 44,
+            "cost": 18.49,
+            "fees": 0.88,
+            "net": -4.37,
+            "netWithHalfCentSlippage": -4.59
+          }
+        },
+        "market": {
+          "accuracy": 0.613636,
+          "brier": 0.237984,
+          "logLoss": 0.668675,
+          "paper": null,
+          "oneContract": null
+        },
+        "sameRunPrior": {
+          "accuracy": 0.340909,
+          "brier": 0.394134,
+          "logLoss": 1.027342,
+          "paper": {
+            "trades": 7,
+            "wins": 2,
+            "contracts": 7,
+            "cost": 3.85,
+            "fees": 0.14,
+            "net": -1.99,
+            "netWithHalfCentSlippage": -2.025
+          },
+          "oneContract": {
+            "trades": 7,
+            "wins": 2,
+            "contracts": 7,
+            "cost": 3.85,
+            "fees": 0.14,
+            "net": -1.99,
+            "netWithHalfCentSlippage": -2.025
+          }
+        },
+        "rolling": {
+          "accuracy": 0.409091,
+          "brier": 0.32919,
+          "logLoss": 0.90699,
+          "paper": {
+            "trades": 18,
+            "wins": 8,
+            "contracts": 18,
+            "cost": 7.75,
+            "fees": 0.36,
+            "net": -0.11,
+            "netWithHalfCentSlippage": -0.2
+          },
+          "oneContract": {
+            "trades": 18,
+            "wins": 8,
+            "contracts": 18,
+            "cost": 7.75,
+            "fees": 0.36,
+            "net": -0.11,
+            "netWithHalfCentSlippage": -0.2
+          }
+        }
+      }
+    },
+    "fresh": {
+      "all": {
+        "n": 204,
+        "start": "2026-11-01",
+        "end": "2026-12-15",
+        "prior": {
+          "accuracy": 0.598039,
+          "brier": 0.246338,
+          "logLoss": 0.687221,
+          "paper": {
+            "trades": 94,
+            "wins": 23,
+            "contracts": 7399,
+            "cost": 294.28,
+            "fees": 19.09,
+            "net": 276.63,
+            "netWithHalfCentSlippage": 239.635
+          },
+          "oneContract": {
+            "trades": 94,
+            "wins": 23,
+            "contracts": 94,
+            "cost": 23.73,
+            "fees": 1.36,
+            "net": -2.09,
+            "netWithHalfCentSlippage": -2.56
+          }
+        },
+        "raw": {
+          "accuracy": 0.588235,
+          "brier": 0.242766,
+          "logLoss": 0.68631,
+          "paper": {
+            "trades": 60,
+            "wins": 21,
+            "contracts": 1502,
+            "cost": 91.83,
+            "fees": 5.57,
+            "net": -76.4,
+            "netWithHalfCentSlippage": -83.91
+          },
+          "oneContract": {
+            "trades": 60,
+            "wins": 21,
+            "contracts": 60,
+            "cost": 22.9,
+            "fees": 1.05,
+            "net": -2.95,
+            "netWithHalfCentSlippage": -3.25
+          }
+        },
+        "blend": {
+          "accuracy": 0.607843,
+          "brier": 0.201112,
+          "logLoss": 0.575899,
+          "paper": {
+            "trades": 82,
+            "wins": 38,
+            "contracts": 82,
+            "cost": 36.4,
+            "fees": 1.63,
+            "net": -0.03,
+            "netWithHalfCentSlippage": -0.44
+          },
+          "oneContract": {
+            "trades": 82,
+            "wins": 38,
+            "contracts": 82,
+            "cost": 36.4,
+            "fees": 1.63,
+            "net": -0.03,
+            "netWithHalfCentSlippage": -0.44
+          }
+        },
+        "priorBlend": {
+          "accuracy": 0.656863,
+          "brier": 0.199704,
+          "logLoss": 0.57249,
+          "paper": {
+            "trades": 103,
+            "wins": 46,
+            "contracts": 103,
+            "cost": 45.17,
+            "fees": 2.06,
+            "net": -1.23,
+            "netWithHalfCentSlippage": -1.745
+          },
+          "oneContract": {
+            "trades": 103,
+            "wins": 46,
+            "contracts": 103,
+            "cost": 45.17,
+            "fees": 2.06,
+            "net": -1.23,
+            "netWithHalfCentSlippage": -1.745
+          }
+        },
+        "market": {
+          "accuracy": 0.642157,
+          "brier": 0.197596,
+          "logLoss": 0.572694,
+          "paper": null,
+          "oneContract": null
+        }
+      },
+      "btc": {
+        "n": 92,
+        "start": "2026-12-11",
+        "end": "2026-12-15",
+        "prior": {
+          "accuracy": 0.76087,
+          "brier": 0.149505,
+          "logLoss": 0.464406,
+          "paper": {
+            "trades": 55,
+            "wins": 4,
+            "contracts": 7360,
+            "cost": 273.66,
+            "fees": 18.31,
+            "net": 279.03,
+            "netWithHalfCentSlippage": 242.23
+          },
+          "oneContract": {
+            "trades": 55,
+            "wins": 4,
+            "contracts": 55,
+            "cost": 3.11,
+            "fees": 0.58,
+            "net": 0.31,
+            "netWithHalfCentSlippage": 0.035
+          }
+        },
+        "raw": {
+          "accuracy": 0.73913,
+          "brier": 0.150783,
+          "logLoss": 0.46075,
+          "paper": {
+            "trades": 14,
+            "wins": 0,
+            "contracts": 1456,
+            "cost": 69.74,
+            "fees": 4.66,
+            "net": -74.4,
+            "netWithHalfCentSlippage": -81.68
+          },
+          "oneContract": {
+            "trades": 14,
+            "wins": 0,
+            "contracts": 14,
+            "cost": 0.81,
+            "fees": 0.14,
+            "net": -0.95,
+            "netWithHalfCentSlippage": -1.02
+          }
+        },
+        "blend": {
+          "accuracy": 0.73913,
+          "brier": 0.14487,
+          "logLoss": 0.441789,
+          "paper": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          },
+          "oneContract": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          }
+        },
+        "priorBlend": {
+          "accuracy": 0.76087,
+          "brier": 0.141535,
+          "logLoss": 0.432381,
+          "paper": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          },
+          "oneContract": {
+            "trades": 0,
+            "wins": 0,
+            "contracts": 0,
+            "cost": 0,
+            "fees": 0,
+            "net": 0,
+            "netWithHalfCentSlippage": 0
+          }
+        },
+        "market": {
+          "accuracy": 0.728261,
+          "brier": 0.144945,
+          "logLoss": 0.448293,
+          "paper": null,
+          "oneContract": null
+        }
+      },
+      "weather": {
+        "n": 112,
+        "start": "2026-11-01",
+        "end": "2026-11-29",
+        "prior": {
+          "accuracy": 0.464286,
+          "brier": 0.32588,
+          "logLoss": 0.870248,
+          "paper": {
+            "trades": 39,
+            "wins": 19,
+            "contracts": 39,
+            "cost": 20.62,
+            "fees": 0.78,
+            "net": -2.4,
+            "netWithHalfCentSlippage": -2.595
+          },
+          "oneContract": {
+            "trades": 39,
+            "wins": 19,
+            "contracts": 39,
+            "cost": 20.62,
+            "fees": 0.78,
+            "net": -2.4,
+            "netWithHalfCentSlippage": -2.595
+          }
+        },
+        "raw": {
+          "accuracy": 0.464286,
+          "brier": 0.318324,
+          "logLoss": 0.871591,
+          "paper": {
+            "trades": 46,
+            "wins": 21,
+            "contracts": 46,
+            "cost": 22.09,
+            "fees": 0.91,
+            "net": -2,
+            "netWithHalfCentSlippage": -2.23
+          },
+          "oneContract": {
+            "trades": 46,
+            "wins": 21,
+            "contracts": 46,
+            "cost": 22.09,
+            "fees": 0.91,
+            "net": -2,
+            "netWithHalfCentSlippage": -2.23
+          }
+        },
+        "blend": {
+          "accuracy": 0.5,
+          "brier": 0.247311,
+          "logLoss": 0.68606,
+          "paper": {
+            "trades": 82,
+            "wins": 38,
+            "contracts": 82,
+            "cost": 36.4,
+            "fees": 1.63,
+            "net": -0.03,
+            "netWithHalfCentSlippage": -0.44
+          },
+          "oneContract": {
+            "trades": 82,
+            "wins": 38,
+            "contracts": 82,
+            "cost": 36.4,
+            "fees": 1.63,
+            "net": -0.03,
+            "netWithHalfCentSlippage": -0.44
+          }
+        },
+        "priorBlend": {
+          "accuracy": 0.571429,
+          "brier": 0.247486,
+          "logLoss": 0.687579,
+          "paper": {
+            "trades": 103,
+            "wins": 46,
+            "contracts": 103,
+            "cost": 45.17,
+            "fees": 2.06,
+            "net": -1.23,
+            "netWithHalfCentSlippage": -1.745
+          },
+          "oneContract": {
+            "trades": 103,
+            "wins": 46,
+            "contracts": 103,
+            "cost": 45.17,
+            "fees": 2.06,
+            "net": -1.23,
+            "netWithHalfCentSlippage": -1.745
+          }
+        },
+        "market": {
+          "accuracy": 0.571429,
+          "brier": 0.240846,
+          "logLoss": 0.674881,
+          "paper": null,
+          "oneContract": null
+        },
+        "sameRunPrior": {
+          "accuracy": 0.473214,
+          "brier": 0.31994,
+          "logLoss": 0.853536,
+          "paper": {
+            "trades": 34,
+            "wins": 17,
+            "contracts": 34,
+            "cost": 17.55,
+            "fees": 0.68,
+            "net": -1.23,
+            "netWithHalfCentSlippage": -1.4
+          },
+          "oneContract": {
+            "trades": 34,
+            "wins": 17,
+            "contracts": 34,
+            "cost": 17.55,
+            "fees": 0.68,
+            "net": -1.23,
+            "netWithHalfCentSlippage": -1.4
+          }
+        },
+        "rolling": {
+          "accuracy": 0.491071,
+          "brier": 0.294279,
+          "logLoss": 0.804133,
+          "paper": {
+            "trades": 56,
+            "wins": 29,
+            "contracts": 56,
+            "cost": 26.37,
+            "fees": 1.11,
+            "net": 1.52,
+            "netWithHalfCentSlippage": 1.24
+          },
+          "oneContract": {
+            "trades": 56,
+            "wins": 29,
+            "contracts": 56,
+            "cost": 26.37,
+            "fees": 1.11,
+            "net": 1.52,
+            "netWithHalfCentSlippage": 1.24
+          }
+        }
+      }
+    }
+  },
+  "week": {
+    "n": 163,
+    "start": "2026-12-04",
+    "end": "2026-12-11",
+    "prior": {
+      "accuracy": 0.619632,
+      "brier": 0.233309,
+      "logLoss": 0.657934,
+      "paper": {
+        "trades": 32,
+        "wins": 6,
+        "contracts": 1092,
+        "cost": 156.88,
+        "fees": 9.2,
+        "net": -38.08,
+        "netWithHalfCentSlippage": -43.54
+      },
+      "oneContract": {
+        "trades": 32,
+        "wins": 6,
+        "contracts": 32,
+        "cost": 5.68,
+        "fees": 0.51,
+        "net": -0.19,
+        "netWithHalfCentSlippage": -0.35
+      }
+    },
+    "raw": {
+      "accuracy": 0.631902,
+      "brier": 0.224334,
+      "logLoss": 0.637127,
+      "paper": {
+        "trades": 2,
+        "wins": 0,
+        "contracts": 85,
+        "cost": 9.79,
+        "fees": 0.59,
+        "net": -10.38,
+        "netWithHalfCentSlippage": -10.805
+      },
+      "oneContract": {
+        "trades": 2,
+        "wins": 0,
+        "contracts": 2,
+        "cost": 0.29,
+        "fees": 0.03,
+        "net": -0.32,
+        "netWithHalfCentSlippage": -0.33
+      }
+    },
+    "blend": {
+      "accuracy": 0.619632,
+      "brier": 0.216032,
+      "logLoss": 0.616439,
+      "paper": {
+        "trades": 0,
+        "wins": 0,
+        "contracts": 0,
+        "cost": 0,
+        "fees": 0,
+        "net": 0,
+        "netWithHalfCentSlippage": 0
+      },
+      "oneContract": {
+        "trades": 0,
+        "wins": 0,
+        "contracts": 0,
+        "cost": 0,
+        "fees": 0,
+        "net": 0,
+        "netWithHalfCentSlippage": 0
+      }
+    },
+    "priorBlend": {
+      "accuracy": 0.631902,
+      "brier": 0.21677,
+      "logLoss": 0.620058,
+      "paper": {
+        "trades": 0,
+        "wins": 0,
+        "contracts": 0,
+        "cost": 0,
+        "fees": 0,
+        "net": 0,
+        "netWithHalfCentSlippage": 0
+      },
+      "oneContract": {
+        "trades": 0,
+        "wins": 0,
+        "contracts": 0,
+        "cost": 0,
+        "fees": 0,
+        "net": 0,
+        "netWithHalfCentSlippage": 0
+      }
+    },
+    "market": {
+      "accuracy": 0.613497,
+      "brier": 0.213945,
+      "logLoss": 0.610859,
+      "paper": null,
+      "oneContract": null
+    }
+  }
+}
