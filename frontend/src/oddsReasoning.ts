@@ -1,6 +1,28 @@
 // Plain-English reasons behind a live weather estimate and pick. Information only.
 const f0 = (x: number) => `${Math.round(x)}°F`;
-const pct = (p: number) => `${Math.round(p * 100)}%`;
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+const probability = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= 1;
+export const pct = (p: unknown) => probability(p)
+  ? p > 0 && p < .001 ? '<0.1%' : p < 1 && p > .999 ? '>99.9%' : percent.format(p)
+  : '—';
+export const points = (x: number | null) => x === null ? '—'
+  : (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + ' pts';
+
+// The weather feed is YES-based. Rotate both probabilities to the actual
+// pick for presentation only. Quotes and fees are already side-specific.
+type WeatherRow = ReturnType<typeof import('./weatherOdds').priceWeatherContract>;
+export function weatherView(row: WeatherRow) {
+  const pick = !row.conflict && probability(row.model_yes) && (row.pick === 'YES' || row.pick === 'NO')
+    ? row.pick : null;
+  const side = pick ?? 'YES';
+  const orient = (p: number | null) => !probability(p) ? null : side === 'NO' ? 1 - p : p;
+  const chance = orient(row.model_yes), market = orient(row.market_yes);
+  const gap = chance === null || market === null || !Number.isFinite(row.gap)
+    ? null : side === 'NO' ? -row.gap! : row.gap;
+  const ask = side === 'NO' ? row.no_ask : row.yes_ask;
+  const edge = side === 'NO' ? row.edge?.no : row.edge?.yes;
+  return { pick, side, chance, market, gap, ask: probability(ask) ? ask : null, edge };
+}
 
 export function liveTemps(data: any): { now: string | null; nowAge: number | null; high: string | null } {
   const m = data?.model, rh = m?.running_high, cur = m?.current;
@@ -30,15 +52,25 @@ export function reasonsFor(ticker: string, data: any): string[] {
     else out.push(`The rest of the day should peak near ${f0(fc.mu)}, about the same as today's high so far.`);
   }
   const best = (data.contracts || []).reduce((a: any, c: any) => (typeof c.model_yes === 'number' && (!a || c.model_yes > a.model_yes) ? c : a), null);
-  if (best) out.push(`Most likely final high by our estimate: ${best.label} (${pct(best.model_yes)})${best.conflict ? ', but Kalshi strongly disagrees' : ''}.`);
-  if (row && typeof row.model_yes === 'number') {
+  const view = row && weatherView(row);
+  if (best && !view?.pick) out.push(`The most likely high is ${best.label} (${pct(best.model_yes)} for YES)${best.conflict ? ', but Kalshi strongly disagrees' : ''}.`);
+  if (view?.pick) {
+    const { pick, chance, ask } = view;
+    const { floor_strike: low, cap_strike: high } = row;
+    if (row.strike_type === 'between' && Number.isFinite(low) && Number.isFinite(high)) {
+      out.push(pick === 'NO' ? `NO wins if the official high is below ${low}°F or above ${high}°F.`
+        : `YES wins if the official high is ${low}°F through ${high}°F, inclusive.`);
+    } else {
+      out.push(`${pick} wins if the official high is ${pick === 'NO' ? 'outside' : 'in'} the “${row.label}” bracket.`);
+    }
+    if (ask !== null) out.push(`We estimate a ${pct(chance)} chance that ${pick} wins. Kalshi’s asking price is ${Number((ask * 100).toFixed(2))}¢ for ${pick} before fees.`);
+    if (chance < 0.5) out.push('This pick is more likely to lose than win. Its low price is why the model sees value.');
+  } else if (row && probability(row.model_yes) && probability(row.market_yes)) {
     if (row.conflict) out.push(!started
       ? `Kalshi says ${pct(row.market_yes)} here, far from our ${pct(row.model_yes)}. A day out, forecasts can be a few degrees off and traders may know something the models miss, so no pick.`
       : `Kalshi says ${pct(row.market_yes)} here, far from our ${pct(row.model_yes)}. Late in the day or this close to settled, the market likely sees a reading we don't, so no pick.`);
-    else if (row.pick === 'YES') out.push(`Kalshi charges ${Math.round(row.yes_ask * 100)}¢ for YES but we put it at ${pct(row.model_yes)}, so YES looks underpriced.`);
-    else if (row.pick === 'NO') out.push(`Kalshi prices YES at ${pct(row.market_yes)}, higher than our ${pct(row.model_yes)}, so NO looks underpriced.`);
     else if (row.market_yes >= 0.9 || row.market_yes <= 0.1) out.push('The market is already 90%+ sure here, so no pick against it.');
-    else out.push(`Kalshi's ${pct(row.market_yes)} is close to our ${pct(row.model_yes)}; no edge after fees.`);
+    else out.push(`Kalshi estimates ${pct(row.market_yes)} for YES and our model estimates ${pct(row.model_yes)}. No clear edge after fees.`);
   }
   return out;
 }

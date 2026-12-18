@@ -194,7 +194,7 @@ test.describe('Private owner UI and PWA', () => {
     await page.goto('/');
     const overview = page.getByRole('region', { name: 'Find bets', exact: true });
     const eligible = overview.getByRole('article', { name: 'Fixture eligible contract', exact: true });
-    await expect(eligible.getByText('Model estimate (uncertified) · NO', { exact: false })).toBeVisible();
+    await expect(eligible.getByText('Model estimate (uncertified) · NO · 80% win chance', { exact: false })).toBeVisible();
     for (const title of ['Fixture stale contract', 'Fixture weather contract', 'Fixture missing data contract', 'Fixture missing NO ask contract', 'Fixture incomplete model contract'])
       await expect(overview.getByRole('article', { name: title, exact: true }).getByText(/Model estimate/)).toHaveCount(0);
     const missing = overview.getByRole('article', { name: 'Fixture missing data contract', exact: true });

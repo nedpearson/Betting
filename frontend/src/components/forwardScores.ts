@@ -25,7 +25,7 @@ export function timestamp(s: unknown) {
   return Number.isFinite(ms) && new Date(ms).toISOString() === canonical ? ms : NaN;
 }
 
-function validScore(s: Score, n: number, model: Variant | 'winner') {
+export function validScore(s: Score, n: number, model: Variant | 'winner') {
   if (!s || !unit(s.accuracy) || !unit(s.brier) || !Number.isFinite(s.logLoss) || s.logLoss < 0) return false;
   const p = s.paper;
   if (model === 'market') return p === null;

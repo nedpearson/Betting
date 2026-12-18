@@ -4,6 +4,7 @@ import seed from '../forwardSummary.json';
 import { day, models, money, timestamp, utc, validSummary, variants, type Domain, type Group, type Summary } from './forwardScores';
 import { ProfitComparison } from './ProfitComparison';
 import { PhoneAlerts } from './PhoneAlerts';
+import { DailyResults } from './DailyResults';
 
 const source = 'https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json';
 
@@ -38,6 +39,12 @@ function ForwardScores({ scores, domain }: { scores: NonNullable<Group['scores']
 
 export function ForwardTest() {
   const [domain, setDomain] = useState<Domain>('btc');
+  const panel = new URLSearchParams(window.location.search).get('panel');
+  useEffect(() => {
+    if (panel === 'daily' || panel === 'phone') {
+      document.getElementById('paper-' + panel)?.scrollIntoView({ block: 'start' });
+    }
+  }, [panel]);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [remote, setRemote] = useState<Summary | null>(null);
@@ -84,7 +91,8 @@ export function ForwardTest() {
       {loading ? 'Checking GitHub… ' : remote ? 'GitHub summary · ' : 'GitHub update unavailable. '}
       {summary ? <>{!remote && 'Bundled snapshot · '}<time dateTime={summary.updated}>{utc(summary.updated)} UTC</time></> : 'No valid snapshot.'}
     </p>
-    <PhoneAlerts/>
+    <PhoneAlerts initiallyOpen={panel === 'phone'}/>
+    <DailyResults revision={revision} initiallyOpen={panel === 'daily'}/>
     {summary && group && <>
       <div className="space-y-1 text-xs text-zinc-400">
         <progress aria-label="Collection period elapsed at last update" className="block h-1.5 w-full accent-emerald-400" max={30} value={elapsed}/>
