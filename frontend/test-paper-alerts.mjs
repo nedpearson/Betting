@@ -229,3 +229,26 @@ test('setup exposes safe failure categories only and never records unconfirmed p
     assert.deepEqual(keys(), []);
   }
 });
+
+test('dashboard tokens survive copying without accepting another host, a list or an unsafe short topic', async () => {
+  const token = '0123456789abcdef'.repeat(2) + '12345678';
+  const input = { title: 'Test', message: 'Test' };
+  const posted = [];
+  const send = async (url, init) => {
+    posted.push([url, JSON.parse(init.body).topic]);
+    return Response.json({ id: 'accepted', event: 'message', topic: token });
+  };
+  const copies = ['ntfy.sh/' + token, 'https://ntfy.sh/' + token + '/', 'PAPER_NTFY_TOPIC="' + token + '"',
+    '“' + token + '”', token.slice(0, 20) + '\u200b\r\n' + token.slice(20)];
+  for (const value of copies) await publish(value, input, send);
+  assert.deepEqual(posted, copies.map(() => ['https://ntfy.sh/', token]));
+  for (const [value, reason] of [
+    ['short', 'too short'], [token + '\n' + token, 'too long'],
+    ['https://example.org/' + token, 'unexpected characters'],
+    [token + '?' , 'unexpected characters'], [token + '/json', 'unexpected characters'],
+    ['"'+ token + "'", 'unexpected characters'], ['PAPER_NTFY_TOPIC', 'too short'],
+  ]) {
+    await assert.rejects(publish(value, input, send), e => e.message.includes(reason) && !e.stack.includes(token));
+  }
+  assert.equal(posted.length, copies.length);
+});

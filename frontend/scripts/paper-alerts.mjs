@@ -30,12 +30,22 @@ const providerErrors = new Map([
 
 function topicName(value) {
   const raw = typeof value === 'string' ? value : '';
+  // Recognize complete, unambiguous copies only. Never search a block of
+  // arbitrary text for something that looks like a topic or follow a URL.
   const trimmed = raw.trim();
-  // Accept a copied ntfy.sh subscription without ever following a supplied URL.
-  const name = trimmed.match(/^(?:https:\/\/ntfy\.sh\/)?([A-Za-z0-9_-]{32,64})$/)?.[1];
-  if (!name) throw new PushFailure('ntfy configuration error. Expected a single 32–64 character topic.');
-  if (raw !== trimmed) console.log('ntfy removed surrounding whitespace from the configured topic.');
-  if (name !== trimmed) console.log('ntfy used the topic name from a subscription link.');
+  const assigned = trimmed.replace(/^PAPER_NTFY_TOPIC\s*[:=]\s*/, '');
+  const unquoted = assigned.replace(/^(["'`])([\s\S]*)\1$/, '$2').replace(/^“([\s\S]*)”$/, '$1').trim();
+  const candidate = unquoted.replace(/^(?:https:\/\/)?ntfy\.sh\/([^/]+)\/?$/, '$1');
+  // A wrapped dashboard token has a fixed shape. Never join multiple topics
+  // or "repair" ordinary free-form names by dropping invalid characters.
+  const flat = candidate.replace(/[\s\u200b-\u200d\u2060\ufeff]/gu, '');
+  const name = /^[0-9a-f]{40}$/.test(flat) ? flat : candidate;
+  if (!/^[A-Za-z0-9_-]{32,64}$/.test(name)) {
+    const reason = name.length < 32 ? 'saved value is too short'
+      : name.length > 64 ? 'saved value is too long' : 'unexpected characters';
+    throw new PushFailure('ntfy configuration error. ' + reason + '. Use just the subscribed topic name.');
+  }
+  if (name !== raw) console.log('ntfy normalized pasted topic formatting.');
   return name;
 }
 
