@@ -2,7 +2,7 @@
 
 Open **More → Model accuracy → 30-day forward test** in the protected app. Select Bitcoin or Weather. **Refresh results** requests a public, dated [summary](https://github.com/nedpearson/Betting/blob/research-results/forward/summary.json) without credentials or a referrer. GitHub may cache updates. If the download fails validation or is unavailable, the tracker identifies the older snapshot bundled with the app.
 
-The [workflow](https://github.com/nedpearson/Betting/actions/workflows/model-forward.yml) runs the [frozen research code](https://github.com/nedpearson/Betting/commit/435522b3c8698053dba66c4acd212c1cd62e0782) using only public data. The results branch stores the [first forecast](https://github.com/nedpearson/Betting/commit/e5f98f8) and an [append-only journal](https://github.com/nedpearson/Betting/blob/research-results/forward/records.jsonl). A SHA-256 chain links each forecast and later result. The repository history provides an additional check on publication times. A local recording time and hash alone cannot prove when a record became public.
+The [workflow](https://github.com/nedpearson/Betting/actions/workflows/model-forward.yml) runs the [frozen research code](https://github.com/nedpearson/Betting/commit/9a0b176deaa0254c79bb57dc7dea3df43357f9c2) using only public data. The results branch stores the [first forecast](https://github.com/nedpearson/Betting/commit/e5f98f8) and an [append-only journal](https://github.com/nedpearson/Betting/blob/research-results/forward/records.jsonl). A SHA-256 chain links each forecast and later result. The repository history provides an additional check on publication times. A local recording time and hash alone cannot prove when a record became public.
 
 ## Window and exclusions
 
@@ -11,6 +11,21 @@ The [workflow](https://github.com/nedpearson/Betting/actions/workflows/model-for
 - Weather has 120 possible city-days. The four stations use the same 23:00 local standard-time cutoff as the [historical comparison](MODEL_BACKTEST.md). New York and Miami are at 04:00 UTC, Chicago at 05:00 UTC and Los Angeles at 07:00 UTC. Each forecast must be recorded within 15 minutes of the cutoff. Both the previous day's 12 UTC and 18 UTC model runs need complete hourly forecasts for the target day.
 - Scheduled jobs start ahead of the cutoff to absorb queueing delays. GitHub can delay or drop jobs. Missing listings, incomplete candles, one-sided selected quotes and unavailable weather data can also result in missed slots. A later run counts expired slots as missed. There is no retrospective substitution. A forecast with no verified label remains pending.
 - Five BTC hours immediately preceding this study were already settled when retrieved. All five models classified four of five correctly. At one contract per trade, the previous model lost $0.25 on four trades and the revision lost $0.08 on two, before the extra slippage check. Neither blend traded. These five hours and the prior 461 historical cases are excluded from the forward scores.
+
+## Matched profit comparison
+
+**More → Model accuracy → 30-day forward test → Profit comparison** starts on December 18, 2026 at 02:55 UTC. Collection ends with the original study. The two earlier Bitcoin forecasts stay in the full test, including any labels published after the comparison starts. Every eligible new lock contains the probability and action for **Winner + value** before the outcome is known. The journal validates both on replay. There is no historical backfill.
+
+- **Current** and **Revised** use the original forecasts and entry rules on exactly the same contracts as the new strategy. All three share the original ticker selection. A trade can be skipped by any strategy.
+- **Winner + value** takes the current Bitcoin probability and checks the more likely side using the same conservative pricing, edge and return thresholds as the existing Bitcoin scanner. YES uses the ask. NO uses one dollar less the YES bid. Weather uses the rolling forecast and keeps its day-ahead trade only if the selected side has probability above 50%. A tie always skips. The new strategy has the same forecast accuracy as its source model on the same observations. Its evaluation focuses on trade selection and costs.
+- **Combined** pools the matched Bitcoin and weather contracts with one contract per qualifying entry. Select **Weather** for New York, Chicago, Miami and Los Angeles. Each station reports its own net and wins/trades. City and market results can be correlated. This rule was chosen after examining historical results, which are excluded from these totals.
+
+The public summary retains the original top-level scores. The additional `comparison` object gives `start`, `combined`, `btc`, `weather` and `cities` (nyc, mia, chi and lax). Each group counts recorded, pending, missed and settled observations. Until a settlement, its scores are null. Under `scores.prior`, `scores.raw` and `scores.winner`, the `paper` fields include YES and NO trade counts, wins, observed and supported books, and the following measures.
+
+- Cumulative profit uses `netWithHalfCentSlippage` after fees and an extra $0.005 per contract. Outlay includes both costs. ROI is net divided by outlay. Win rate is wins divided by trades. Both rates are null without trades.
+- Maximum drawdown is the largest dollar drop from the running profit peak, starting at zero, in journal result order. It includes losses within one day. The chart samples cumulative net at the end of each 24-hour period from the comparison start, including the latest partial period. Pending entries do not affect profit.
+
+The research collector has no account credentials and never changes live signals. The workflow pins the tested collector. Only the public summary and journal on the results branch change after collection.
 
 ## Reading results
 
