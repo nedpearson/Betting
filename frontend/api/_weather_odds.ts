@@ -14,13 +14,41 @@ async function getJson(url: string, ms = 8000) {
 }
 
 const cache = new Map<string, { at: number; data: any }>();
+const pending = new Map<string, Promise<any>>();
+
+// The board already fetches the entire open weather series. Reuse a complete
+// response for 15s, measured from the original fetch, never from the cache hit.
+export function rememberWeatherSeries(series:string, page:any, at:number) {
+  if (!/^KXHIGH[A-Z]+$/.test(series) || !Array.isArray(page?.markets) || page.cursor !== '' ||
+      !Number.isFinite(at) || Date.now()-at >= 15000 || at>Date.now()) return;
+  const byEvent = new Map<string,any[]>();
+  for (const row of page.markets) {
+    const event = row?.event_ticker;
+    if (typeof event!=='string' || !event.startsWith(series+'-') || !normalizeContract(row,event)) return;
+    if (!byEvent.has(event)) byEvent.set(event,[]);
+    byEvent.get(event)!.push(row);
+  }
+  for (const [event,markets] of byEvent) {
+    const key='kalshi:'+event;
+    if ((cache.get(key)?.at ?? 0) >= at) continue;
+    if (cache.size >= 80) cache.delete(cache.keys().next().value!);
+    cache.set(key,{at,data:{fetchedAt:new Date(at).toISOString(),feed:{markets}}});
+  }
+}
+
 async function cached<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttl) return hit.data;
-  const data = await fn();
-  if (cache.size > 80) cache.delete(cache.keys().next().value!);
-  cache.set(key, { at: Date.now(), data });
-  return data;
+  const running = pending.get(key);
+  if (running) return running;
+  const start = Date.now();
+  const operation = fn().then(data => {
+    if (cache.size >= 80) cache.delete(cache.keys().next().value!);
+    if ((cache.get(key)?.at ?? 0) < start) cache.set(key, { at: start, data });
+    return data;
+  }).finally(() => pending.delete(key));
+  pending.set(key,operation);
+  return operation;
 }
 
 async function hourlyUrl(city: City): Promise<string> {
@@ -88,6 +116,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };
+    if (!contracts.length || k.v?.feed?.cursor) return res.status(502).json({error:'Complete weather quotes are unavailable. No pick.'});
     if (!result.model) return res.status(502).json({ ...result, error: 'Not enough weather data to estimate odds' });
     return res.status(200).json(result);
   } catch {

@@ -1,6 +1,6 @@
 import { protect, identity, marketConsent, forbidden, replyError } from './_access.js';
 import { weatherBridge } from './_weatheredge.js';
-import { weatherOdds } from './_weather_odds.js';
+import { weatherOdds, rememberWeatherSeries } from './_weather_odds.js';
 import { astraReview } from './_astra.mjs';
 import { review } from './_evidence_review.js';
 import { discussion, discussionSearch } from './_discussion.js';
@@ -114,11 +114,12 @@ export async function fetchLiveKalshiMarkets(): Promise<any[]> {
       chunk.map(async (series) => {
         try {
           const res = await fetch(
-            `https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=${series}&status=open&limit=30`,
+            `https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=${series}&status=open&limit=${series === 'KXBTC' ? 1000 : 30}`,
             { cache: 'no-store', signal: AbortSignal.timeout(4000) }
           );
           if (res.ok) {
             const json = await res.json();
+            rememberWeatherSeries(series,json,now);
             return Array.isArray(json?.markets) ? json.markets : [];
           }
         } catch {

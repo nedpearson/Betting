@@ -142,3 +142,18 @@ test('Bitcoin NO research independently clears the one-contract costs without ch
     { floor_strike: 45000, cap_strike: 45600 }].map(patch => ({ ...base, ...patch }));
   assert.deepEqual((await evaluateLiveMarkets()).likelyWinners, []);
 });
+
+test('far-tail first page does not hide two-sided BTC ranges or expand the default live selection', async t => {
+  const close_time = new Date(Date.now() + 300000).toISOString();
+  const base = { status:'active', strike_type:'between', close_time, floor_strike:45200, cap_strike:45299.99 };
+  const tail = Array.from({length:45}, (_,i) => ({...base, ticker:'KXBTC-E-B'+(50000+i),yes_bid_dollars:'0.00',yes_ask_dollars:'0.01',no_ask_dollars:'1.00'}));
+  const yes = {...base,floor_strike:45150,cap_strike:45349.99,ticker:'KXBTC-E-B45250',yes_bid_dollars:'0.19',yes_ask_dollars:'0.20',no_ask_dollars:'0.81'};
+  const no = {...base,ticker:'KXBTC-E-B45350',floor_strike:45300,cap_strike:45399.99,yes_bid_dollars:'0.49',yes_ask_dollars:'0.50',no_ask_dollars:'0.51'};
+  t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('coinbase.com')?
+    {price:'45250.00',time:new Date().toISOString()}:
+    {markets:[...tail,yes,no].slice(0,Number(new URL(url).searchParams.get('limit')))}));
+  const r = await evaluateLiveMarkets();
+  assert.equal(r.bestTrade,null);
+  assert.deepEqual(r.opportunities,[]);
+  assert.deepEqual(r.likelyWinners.map(x=>[x.action,x.recommended_contracts]),[['BUY_YES','0'],['BUY_NO','0']]);
+});

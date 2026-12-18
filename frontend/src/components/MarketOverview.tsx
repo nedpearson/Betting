@@ -28,7 +28,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const research = useMemo(() => {
     const map = new Map(standard);
     for (const opp of likelyWinners) {
-      if (opp.action === 'BUY_NO' && opp.ticker.startsWith('KXBTC-') && !map.has(opp.ticker)) map.set(opp.ticker, opp);
+      if (['BUY_YES','BUY_NO'].includes(opp.action) && opp.ticker.startsWith('KXBTC-') && !map.has(opp.ticker)) map.set(opp.ticker, opp);
     }
     return map;
   }, [standard, likelyWinners]);
@@ -73,7 +73,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
         Likely winners only · {winners.length}
       </button>
       <p className="max-w-2xl flex-1 basis-64 text-xs leading-relaxed text-zinc-400">
-        Over 50% estimated chance to win and positive value after a rounded taker fee and 0.5¢ slippage on one contract. {likelyOnly && 'Highest chance first. Includes experimental Bitcoin NO picks. '}Estimates can be wrong.
+        Over 50% estimated chance to win and positive value after a rounded taker fee and 0.5¢ slippage on one contract. {likelyOnly && 'Highest chance first. Includes experimental Bitcoin YES and NO picks. '}Estimates can be wrong.
       </p>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
