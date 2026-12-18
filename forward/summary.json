@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "start": "2026-12-18T00:55:00.000Z",
+  "end": "2027-01-17T00:55:00.000Z",
+  "updated": "2026-12-18T00:59:08.480Z",
+  "btc": {
+    "recorded": 1,
+    "pending": 1,
+    "settled": 0,
+    "missed": 0,
+    "scores": null
+  },
+  "weather": {
+    "recorded": 0,
+    "pending": 0,
+    "settled": 0,
+    "missed": 0,
+    "scores": null
+  }
+}
