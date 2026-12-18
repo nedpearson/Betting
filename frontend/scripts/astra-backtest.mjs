@@ -34,7 +34,7 @@ const blend = r => (r.baseline + midpoint(r)) / 2;
 const flagged = r => r.review.flag !== 'clear';
 const round = n => Number(n.toFixed(6));
 
-function forecast(rows, probability) {
+export function forecast(rows, probability) {
   let brier = 0, logLoss = 0, correct = 0;
   for (const r of rows) {
     const p = probability(r);
@@ -44,6 +44,16 @@ function forecast(rows, probability) {
   }
   return {n:rows.length, brier:round(brier/rows.length), logLoss:round(logLoss/rows.length),
     accuracy:round(correct/rows.length)};
+}
+
+// Use integer price ticks for exchange fills. A binary float just above a
+// whole cent (e.g. 25 contracts at $0.20) would otherwise add a cent.
+function fillFee(quantity, price) {
+  const ticks = Math.round(price * 10000);
+  const numerator = 7 * quantity * ticks * (10000 - ticks);
+  if (price === ticks / 10000 && Number.isSafeInteger(numerator))
+    return Math.ceil(numerator / 100000000) / 100;
+  return calculateQuadraticTakerFee(quantity, price);
 }
 
 export function paper(rows) {
@@ -57,7 +67,7 @@ export function paper(rows) {
     contracts += r.quantity;
     payout += win*r.quantity;
     cost += price*r.quantity;
-    fees += calculateQuadraticTakerFee(r.quantity,price);
+    fees += fillFee(r.quantity,price);
   }
   return {trades,wins,contracts,cost:round(cost),fees:round(fees),net:round(payout-cost-fees),
     netWithHalfCentSlippage:round(payout-cost-fees-0.005*contracts)};

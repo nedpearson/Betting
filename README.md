@@ -128,6 +128,10 @@ Betting/
 
 ---
 
+## Bitcoin volatility and weather calibration
+
+[Review 461 historical forecasts and reproduce the simulation](docs/MODEL_BACKTEST.md). Open **More → Model accuracy** for the results, one-contract sizing and slippage checks. Live picks remain unchanged.
+
 ## Astra research and historical replay
 
 [Check access, run the PowerShell helper and reproduce the 60-event historical baseline](docs/ASTRA.md). Reviews are optional and have zero effect on live odds or orders.
