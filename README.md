@@ -128,6 +128,10 @@ Betting/
 
 ---
 
+## Astra research and historical replay
+
+[Check access, run the PowerShell helper and reproduce the 60-event historical baseline](docs/ASTRA.md). Reviews are optional and have zero effect on live odds or orders.
+
 ## Quick Start
 
 ### 1. Environment Setup

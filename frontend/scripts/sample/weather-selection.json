@@ -1,0 +1,86 @@
+{
+  "start": "2026-12-07",
+  "end": "2026-12-16",
+  "cities": [
+    "nyc",
+    "chi",
+    "mia",
+    "lax"
+  ],
+  "models": [
+    "gfs_global",
+    "ecmwf_ifs025",
+    "icon_global"
+  ],
+  "timing": "Previous day 12 UTC forecast run. Quote at 23:00 local standard time, before the climate day. No NWS or minuteTemp.",
+  "availability": "Prior run initialized 16–19 hours before decision. Precise first-publication timestamps unavailable. All three models require 24 hourly values.",
+  "selection": "One per event. Highest two-sided YES midpoint, then ascending ticker. No conditioning on pick or outcome.",
+  "included": 24,
+  "picks": 7,
+  "excluded": [
+    {
+      "event": "KXHIGHNY-26DEC09",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHCHI-26DEC09",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHMIA-26DEC09",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHLAX-26DEC09",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHNY-26DEC12",
+      "reason": "The requested model run is not available. Model: ncep_gfs013, run: 2026-12-11T12:00Z"
+    },
+    {
+      "event": "KXHIGHCHI-26DEC12",
+      "reason": "The requested model run is not available. Model: ncep_gfs013, run: 2026-12-11T12:00Z"
+    },
+    {
+      "event": "KXHIGHMIA-26DEC12",
+      "reason": "The requested model run is not available. Model: ncep_gfs013, run: 2026-12-11T12:00Z"
+    },
+    {
+      "event": "KXHIGHLAX-26DEC12",
+      "reason": "The requested model run is not available. Model: ncep_gfs013, run: 2026-12-11T12:00Z"
+    },
+    {
+      "event": "KXHIGHNY-26DEC13",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHCHI-26DEC13",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHMIA-26DEC13",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHLAX-26DEC13",
+      "reason": "Missing complete forecast for gfs_global"
+    },
+    {
+      "event": "KXHIGHNY-26DEC15",
+      "reason": "Missing complete forecast for icon_global"
+    },
+    {
+      "event": "KXHIGHCHI-26DEC15",
+      "reason": "Missing complete forecast for icon_global"
+    },
+    {
+      "event": "KXHIGHMIA-26DEC15",
+      "reason": "Missing complete forecast for icon_global"
+    },
+    {
+      "event": "KXHIGHLAX-26DEC15",
+      "reason": "Missing complete forecast for icon_global"
+    }
+  ]
+}

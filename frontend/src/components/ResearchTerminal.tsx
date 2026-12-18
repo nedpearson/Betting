@@ -1,3 +1,4 @@
+import { AstraReview, ContractAstra, nwsEvidence } from './AstraReview';
 import { ContractReview, QuotePercentages } from './ContractReview';
 import { MinuteTempPanel } from './MinuteTempPanel';
 import { DiscussionDesk } from './DiscussionDesk';
@@ -29,6 +30,7 @@ function Contracts({rows,mode}:{rows:Contract[];mode:Mode}){
     <p className="mt-2 text-xs text-slate-400 break-all">{m.ticker} · {m.status||'Status unknown'} · closes {m.close_time||'Unknown'}</p>
     {mode!=='Beginner'&&<p className="mt-2 text-sm text-slate-300">Quoted spread {price(m.spread)} · volume {m.volume??'Unavailable'} · open interest {m.open_interest??'Unavailable'} · YES displayed bid/ask size {m.yes_bid_size??'Unavailable'} / {m.yes_ask_size??'Unavailable'}</p>}
     <ContractReview market={m} />
+    <ContractAstra market={m} />
     <h4 className="mt-3 text-sm font-bold">Exchange settlement rule</h4><p className="whitespace-pre-wrap break-words text-sm text-slate-300">{m.rules_primary||'Rule unavailable.'}</p>
     {m.rules_secondary&&<p className="mt-2 whitespace-pre-wrap text-sm text-slate-300">{m.rules_secondary}</p>}
     {mode==='Advanced'&&<p className="mt-2 text-xs text-slate-400">Market metadata updated {m.metadata_updated||'Unavailable'}; this is not a quote timestamp.</p>}
@@ -99,6 +101,7 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
     </div>
     {mode==='Advanced'&&obs&&<p className="mt-3 text-xs text-slate-400">Original measurement: {obs.original_c} °C · QC {obs.quality} · forecast source NWS gridpoint guidance.</p>}
    </div>
+   {data?.city?.key===city && <AstraReview key={city} title="Forecast risks" input={{domain:'weather',evidence:nwsEvidence(data)}}/>}
    <MinuteTempPanel key={city} city={city} />
    <Contracts rows={data?.contracts||[]} mode={mode}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
   </>:<>

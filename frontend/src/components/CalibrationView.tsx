@@ -1,3 +1,5 @@
+import { ReplayReview } from './ReplayReview';
+import { AstraReview } from './AstraReview';
 import React from 'react';
 import type { CalibrationReport } from '../types';
 import { ShieldCheck } from 'lucide-react';
@@ -16,6 +18,16 @@ export const CalibrationView:React.FC<Props>=({report})=>(
         <div key={label} className="bg-[#0c1114] border border-zinc-800 rounded-xl p-5"><p className="text-sm text-zinc-400">{label}</p><strong className="text-xl text-white">{value}</strong></div>
       ))}
     </div>
-    <div className="bg-[#0c1114] border border-zinc-800 rounded-xl p-5 text-sm text-zinc-300">Domain scorecards and reliability bins are withheld until supported by reproducible, independently validated evidence. No synthetic benchmarks are shown.</div>
+    {report && Number(report.resolved_count) > 0 && <AstraReview title="Forecast accuracy" input={{
+      domain: 'calibration',
+      evidence: [
+        'Resolved records · ' + metric(report.resolved_count, 0),
+        'Brier score · ' + metric(report.brier_score),
+        'Log loss · ' + metric(report.log_loss),
+        'Expected calibration error · ' + metric(report.expected_calibration_error),
+      ],
+    }}/>}
+    <ReplayReview />
+    <div className="bg-[#0c1114] border border-zinc-800 rounded-xl p-5 text-sm text-zinc-300">Live domain scorecards and reliability bins are withheld until supported by reproducible, independently validated evidence. No synthetic benchmarks are shown.</div>
   </section>
 );

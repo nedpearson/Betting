@@ -57,6 +57,52 @@ function wilsonLowerBound(p: number, n: number, z = 1.96): number {
   return Math.max(0, (center - spread) / denom);
 }
 
+/** Shared by the live scanner and point-in-time KXBTC replays. Times in ms. */
+export function evaluateBtcContract(
+  m: { strike_type: string; floor_strike?: number | string; cap_strike?: number | string },
+  spotPrice: number, now: number, closeTime: number, yesAsk: number,
+) {
+  const dailyVol = 0.035;
+  const annualVol = dailyVol * Math.sqrt(365);
+  const timeRemYears = Math.max(1 / (365 * 24 * 12), (closeTime - now) / (365 * 24 * 3600 * 1000));
+  const volSqrtT = annualVol * Math.sqrt(timeRemYears);
+
+  let pPoint = 0;
+  const floor = parseFloat(String(m.floor_strike));
+  const cap = parseFloat(String(m.cap_strike));
+  const strikeType = m.strike_type;
+
+  if (strikeType === 'greater' && !isNaN(floor) && floor > 0) {
+    const d2 = (Math.log(spotPrice / floor) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
+    pPoint = normalCdf(d2);
+  } else if (strikeType === 'less' && !isNaN(cap) && cap > 0) {
+    const d2 = (Math.log(spotPrice / cap) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
+    pPoint = 1.0 - normalCdf(d2);
+  } else if (strikeType === 'between' && !isNaN(floor) && !isNaN(cap)) {
+    const d2Floor = (Math.log(spotPrice / floor) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
+    const d2Cap = (Math.log(spotPrice / cap) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
+    pPoint = Math.max(0, normalCdf(d2Floor) - normalCdf(d2Cap));
+  }
+
+  pPoint = Math.max(0.005, Math.min(0.995, pPoint));
+  const pCons = Math.max(0.001, pPoint - 0.04);
+  const takerFee = calculateQuadraticTakerFee(10, yesAsk) / 10;
+  const edge = (pCons - yesAsk) - takerFee - 0.005;
+  const roi = edge / yesAsk;
+
+  if (yesAsk > 0 && yesAsk < 1 && edge >= 0.05 && roi >= 0.10) {
+    const isStrong = edge >= 0.12 && roi >= 0.30;
+    const b = (1.0 - yesAsk) / yesAsk;
+    const q = 1.0 - pPoint;
+    const kelly = Math.max(0.01, (pPoint * b - q) / b);
+    const safeFraction = Math.min(0.05, kelly * 0.5);
+    const recommendedStake = Math.max(2.0, Math.min(5.0, 100.0 * safeFraction));
+    const recommendedContracts = Math.max(1, Math.floor(recommendedStake / yesAsk));
+    return { pPoint, pCons, takerFee, edge, roi, isStrong, recommendedContracts };
+  }
+  return { pPoint, pCons, takerFee, edge, roi, isStrong: false, recommendedContracts: 0 };
+}
+
 export async function evaluateLiveMarkets(): Promise<{
   bestTrade: EvaluatedOpportunity | null;
   opportunities: EvaluatedOpportunity[];
@@ -83,48 +129,15 @@ export async function evaluateLiveMarkets(): Promise<{
 
         if (!isNaN(spotPrice) && spotPrice > 10000) {
           const now = Date.now();
-          const dailyVol = 0.035; // 3.5% daily volatility
-          const annualVol = dailyVol * Math.sqrt(365);
-
           for (const m of (btcData.markets || [])) {
             const yesAsk = parseFloat(m.yes_ask_dollars || '0');
             if (yesAsk <= 0 || yesAsk >= 1.0) continue;
 
             const closeTime = new Date(m.close_time || m.expected_expiration_time).getTime();
-            const timeRemYears = Math.max(1 / (365 * 24 * 12), (closeTime - now) / (365 * 24 * 3600 * 1000));
-            const volSqrtT = annualVol * Math.sqrt(timeRemYears);
+            const { pPoint, pCons, takerFee, edge, roi, isStrong, recommendedContracts } =
+              evaluateBtcContract(m, spotPrice, now, closeTime, yesAsk);
 
-            let pPoint = 0;
-            const floor = parseFloat(m.floor_strike);
-            const cap = parseFloat(m.cap_strike);
-            const strikeType = m.strike_type;
-
-            if (strikeType === 'greater' && !isNaN(floor) && floor > 0) {
-              const d2 = (Math.log(spotPrice / floor) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
-              pPoint = normalCdf(d2);
-            } else if (strikeType === 'less' && !isNaN(cap) && cap > 0) {
-              const d2 = (Math.log(spotPrice / cap) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
-              pPoint = 1.0 - normalCdf(d2);
-            } else if (strikeType === 'between' && !isNaN(floor) && !isNaN(cap)) {
-              const d2Floor = (Math.log(spotPrice / floor) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
-              const d2Cap = (Math.log(spotPrice / cap) - 0.5 * annualVol * annualVol * timeRemYears) / Math.max(0.001, volSqrtT);
-              pPoint = Math.max(0, normalCdf(d2Floor) - normalCdf(d2Cap));
-            }
-
-            pPoint = Math.max(0.005, Math.min(0.995, pPoint));
-            const pCons = Math.max(0.001, pPoint - 0.04);
-            const takerFee = calculateQuadraticTakerFee(10, yesAsk) / 10;
-            const edge = (pCons - yesAsk) - takerFee - 0.005;
-            const roi = edge / yesAsk;
-
-            if (edge >= 0.05 && roi >= 0.10) {
-              const isStrong = edge >= 0.12 && roi >= 0.30;
-              const b = (1.0 - yesAsk) / yesAsk;
-              const q = 1.0 - pPoint;
-              const kelly = Math.max(0.01, (pPoint * b - q) / b);
-              const safeFraction = Math.min(0.05, kelly * 0.5);
-              const recommendedStake = Math.max(2.0, Math.min(5.0, 100.0 * safeFraction));
-              const recommendedContracts = Math.max(1, Math.floor(recommendedStake / yesAsk));
+            if (recommendedContracts > 0) {
               const totalStake = (recommendedContracts * yesAsk).toFixed(2);
               const maxProfit = (recommendedContracts * (1.0 - yesAsk)).toFixed(2);
 

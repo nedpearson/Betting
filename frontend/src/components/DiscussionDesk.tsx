@@ -1,3 +1,4 @@
+import { AstraReview } from './AstraReview';
 import React,{useState} from 'react';
 const btn='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200';
 const input='w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm';
@@ -11,10 +12,17 @@ export function DiscussionDesk({contextTitle=''}:{contextTitle?:string}={}){
   catch{setSearchError('Public comparison search unavailable. Try the exact event slug or paste source excerpts.')}
   finally{setSearching(false)}
  }
- async function load(selectedSlug=slug){setReview(null);setBatch(0);setBusy(true);setData(null);setError('');try{const r=await fetch('/api/markets?view=discussion&slug='+encodeURIComponent(selectedSlug.trim()),{cache:'no-store'});if(!r.ok)throw Error('Discussion unavailable');const d=await r.json();if(!Array.isArray(d.comments)||!d.event)throw Error('Invalid discussion');setData(d)}catch{setError('Could not retrieve public comments. Verify the exact event slug.')}finally{setBusy(false)}}
- function importNotes(){setReview(null);setBatch(0);const seen=new Set<string>();setNotes(manual.split(/\n\s*\n/).map(x=>x.trim()).filter(x=>{const k=x.toLowerCase().replace(/\s+/g,' ');if(!k||seen.has(k))return false;seen.add(k);return true}).slice(0,40))}
+ async function load(selectedSlug=slug){setReview(null);setBatch(0);setGroup(0);setBusy(true);setData(null);setError('');try{const r=await fetch('/api/markets?view=discussion&slug='+encodeURIComponent(selectedSlug.trim()),{cache:'no-store'});if(!r.ok)throw Error('Discussion unavailable');const d=await r.json();if(!Array.isArray(d.comments)||!d.event)throw Error('Invalid discussion');setData(d)}catch{setError('Could not retrieve public comments. Verify the exact event slug.')}finally{setBusy(false)}}
+ function importNotes(){setReview(null);setBatch(0);setGroup(0);const seen=new Set<string>();setNotes(manual.split(/\n\s*\n/).map(x=>x.trim()).filter(x=>{const k=x.toLowerCase().replace(/\s+/g,' ');if(!k||seen.has(k))return false;seen.add(k);return true}).slice(0,40))}
  const [review,setReview]=useState<any>(null),[reviewBusy,setReviewBusy]=useState(false),[reviewError,setReviewError]=useState(''),[batch,setBatch]=useState(0);
  const excerpts=(data?.comments||[]).map((c:any)=>c.body).concat(notes).filter((s:any)=>typeof s==='string'&&s.trim()).map((s:string)=>s.slice(0,1800));
+ const [group,setGroup]=useState(0);
+ const publicTexts:string[]=[
+   ...notes.map(note=>'Imported public excerpt · '+note),
+   ...(data?.comments||[]).filter((c:any)=>typeof c.body==='string'&&c.body.trim()).map((c:any)=>'Public comment · '+(c.created||'Date unknown')+' · '+c.body),
+ ];
+ const groups=Math.ceil(publicTexts.length/5);
+ const topic=[contextTitle&&'Market · '+contextTitle,data?.event?.title&&'Comparison event · '+data.event.title].filter(Boolean).join(' / ');
  const batchCount=Math.ceil(excerpts.length/20);
  async function runReview(){
   setReviewBusy(true);setReview(null);setReviewError('');
@@ -41,9 +49,15 @@ export function DiscussionDesk({contextTitle=''}:{contextTitle?:string}={}){
  {error&&<p role="alert" className="text-amber-200">{error}</p>}
  {data&&<div className="space-y-2"><h4 className="font-bold">{data.event.title}</h4><p className="text-xs text-slate-400">Compare event definitions manually; not assumed equivalent. Retrieved {data.retrieved}. {data.comments.length} distinct comments; {data.excluded} excluded. {data.possibly_truncated?'First page only.':''}</p><details><summary className="cursor-pointer text-sm">Comparison event description</summary><p className="whitespace-pre-wrap text-sm text-slate-300">{data.event.description||'Unavailable'}</p></details>
  <div className="max-h-96 overflow-auto space-y-2">{data.comments.map((c:any)=><article key={c.id} className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-cyan-300">{c.classification.replaceAll('_',' ')} · {c.created}</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.body}</p><p className="mt-2 text-xs text-slate-400">{c.flags.join(' · ')||'No evidence of corroboration.'}</p></article>)}</div>{!data.comments.length&&<p>No eligible comments returned.</p>}</div>}
- <label className="block text-sm">Paste public comments or research excerpts from other sources (separate with blank lines)<textarea className={input+' mt-1'} rows={4} maxLength={20000} value={manual} onChange={e=>setManual(e.target.value)} placeholder="Include source, date and exact claim. Do not paste private information."/></label>
+ <label className="block text-sm">Paste public comments or research excerpts from other sources, including news (separate with blank lines)<textarea className={input+' mt-1'} rows={4} maxLength={20000} value={manual} onChange={e=>setManual(e.target.value)} placeholder="Include source, date and exact claim. Do not paste private information."/></label>
  <button className={btn} disabled={!manual.trim()} onClick={importNotes}>Review distinct excerpts</button>
  {notes.map((n,i)=><article key={i} className="rounded-xl bg-slate-900 p-3 text-sm whitespace-pre-wrap break-words"><p className="text-xs text-amber-200">Unverified excerpt {i+1} · source check required</p>{n}</article>)}
+ {groups>1&&<label className="block text-xs">Astra excerpts
+   <select className={input+' mt-1'} value={group} onChange={e=>setGroup(Number(e.target.value))}>
+     {Array.from({length:groups},(_,i)=><option key={i} value={i}>{i*5+1}–{Math.min(i*5+5,publicTexts.length)} of {publicTexts.length}</option>)}
+   </select>
+ </label>}
+ {groups>0&&<AstraReview key={group} title="News and discussion" input={{domain:'discussion',evidence:[topic,...publicTexts.slice(5*group,5*group+5)]}}/>}
  <div className="rounded-xl border border-cyan-500/30 p-3 space-y-2">
   <h4 className="font-bold text-cyan-200">AI evidence review</h4>
   <p className="text-xs text-slate-400">On demand, up to 20 excerpts per batch. Sends selected public text to the configured AI provider; API usage may incur charges. No private account information or licensed weather data should be included. AI flags claims for checking, not verified expertise or probabilities.</p>
