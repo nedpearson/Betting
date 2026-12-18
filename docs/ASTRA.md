@@ -2,6 +2,21 @@
 
 Astra reviews a snapshot when you click **Review with Astra**. Check **Review inputs** first. The review cites the supplied items by number, challenges assumptions and suggests checks. Its flags are unverified. They have zero weight in the live model. The app never sends holdings, private minuteTemp readings, estimates computed from those readings, trading credentials or order requests to the review service. Keep pasted evidence public. The model has no browsing tools. News comes from pasted excerpts, public comments and the available NWS discussions.
 
+## How the review works
+
+The original prompt treated a missing calibration study, a default temperature adjustment and the use of a BTC proxy as potential gaps in every event. All 60 historical reviews returned a gap. The original filter therefore took zero trades, while the forecast rule reproduced the fixed half-market blend.
+
+Version 2 separates a limitation of the model from a problem with a specific snapshot. The server converts the reviewer's reason into one of four labels.
+
+| Label | Interpretation |
+|---|---|
+| Usable | Enough information to perform the limited analysis. Assumptions and uncertainty still apply. |
+| Missing input | A necessary input is missing or unusable. Future readings cannot be required. |
+| Conflict | Evidence contradicts another input or belongs to the wrong target. |
+| Sensitive | A measured difference can materially change the conclusion for this event. |
+
+The replay still blends halfway toward the quoted midpoint and skips the simulated trade on every flag except usable. The non-AI fixed blend and market midpoint are separate controls. No flag, threshold or model advice changes the live trade engine. Version 2 has its own cache keys. Older reports can still be viewed.
+
 ## Windows quick start
 
 Use Node.js 24 and a project key from [OpenAI Platform](https://platform.openai.com/api-keys). From the repository root in PowerShell, run the following to check access and replay the included sample.
@@ -24,7 +39,7 @@ npm run astra:check
 npm run backtest -- --astra scripts/sample/settled.json
 ```
 
-The report is in frontend/data under baseline_only.json, unavailable.json, partial.json or complete.json. Import it in **More → Model accuracy → Historical replay**. The app reads the file locally. Only numeric aggregates from the selected group are sent when you explicitly request a retrospective review. A retrospective review does not count as a forecast. For a failed request, check the reported error code. The comparison stops on the first provider error and only scores the subset with valid paired reviews. Retrying reuses successful reviews in data/reviews keyed by model, prompt version and input. Keep that directory for reproducibility. Model output can vary on a fresh run.
+The runner prints the path of the JSON report in frontend/data. The filename includes the prompt version, a hash of the input rows, and the run status. Use `npm run backtest -- --astra scripts/sample/holdout.json` for a separate comparison on 34 other events (up to 34 billable calls). Run each set separately. Import it in **More → Model accuracy → Historical replay**. The app reads the file locally. Only numeric aggregates from the selected group are sent when you explicitly request a retrospective review. A retrospective review does not count as a forecast. For a failed request, check the reported error code. The comparison stops on the first provider error and only scores the subset with valid paired reviews. Retrying reuses successful reviews in data/reviews keyed by model, prompt version and input. Keep that directory for reproducibility. Model output can vary on a fresh run.
 
 ## Historical baseline
 
@@ -44,14 +59,23 @@ The baseline cost $18.75 plus $1.07 in modeled fees. Charging an additional half
 
 **Scoring.** For each settled YES/NO result, score the current probabilities, midpoint and a fixed equal blend. Classification uses YES at 50% and above. Log loss clips the probability of the observed outcome at 1e-12. The experimental comparison sends public evidence, quote, domain and baseline only. Generated inputs omit settlement, ticker, date, result, trade side and quantity. Use only trusted public snapshots. The runner does not detect outcome leakage in arbitrary free text.
 
-For the offline Astra experiment, a gap or conflict moves the forecast halfway to the midpoint. Clear reviews keep the baseline. Compare this rule against the fixed blend to isolate the benefit of flagging. A separate paper strategy skips flagged trades, keeping all other sizes and prices unchanged. The fee model uses the app's quadratic taker fee rounded up per order. YES buys use YES ask and NO buys use one minus YES bid. Historical fills, schedule changes, API costs and trading latency are unverified. Nothing in this experiment updates live odds, recommendations or orders. A future prospective test with frozen forecasts is needed before changing the live model.
+For the offline Astra experiment, a missing input, conflict or measured sensitivity moves the forecast halfway to the midpoint. Clear reviews keep the baseline. Compare this rule against the fixed blend to isolate the benefit of flagging. A separate paper strategy skips flagged trades, keeping all other sizes and prices unchanged. The fee model uses the app's quadratic taker fee rounded up per order. YES buys use YES ask and NO buys use one minus YES bid. Historical fills, schedule changes, API costs and trading latency are unverified. Nothing in this experiment updates live odds, recommendations or orders. A future prospective test with frozen forecasts is needed before changing the live model.
+
+## Separate historical comparison and additional evidence
+
+Keep the original 60 decisions and their outcomes fixed. Only the public excerpts and source references have been expanded. The earlier 20 weather cases and later 14 BTC cases in holdout.json have distinct event IDs. Their outcomes were held aside during the review design. They are a retrospective check and do not constitute a prospective test. Four Dec 1 weather cases lacked GFS data. Four BTC hours (07:00–10:00 UTC on Dec 17) had no listed range contracts. No selection depends on profit.
+
+Weather cross-checks use additional numerical forecasts initialized at least ten hours before cutoff and preceding-day station reports with a minimum two-hour buffer. Missing runs stay missing. Exact historical publication timestamps and subsequent archive corrections cannot be verified. Inputs include [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) station reports and Open-Meteo's archived model runs. Bitcoin inputs include completed Coinbase and [Bitstamp](https://www.bitstamp.net/) minute candles, observed volatility, strike proximity and a diffusion sensitivity check for final-minute averaging. The exchange prints are proxies. They do not measure the official BRTI settlement index.
 
 ## Rebuild the sample from public APIs
 
 Each row includes its source URLs. Kalshi and Coinbase provide markets and candles. [Open-Meteo](https://open-meteo.com/) supplies archived numerical forecasts using GFS, ECMWF IFS and DWD ICON. Providers may rotate or revise records. Keep the raw cache for subsequent offline runs.
 
 ```sh
-node scripts/weather-history.mjs 2026-12-07 2026-12-16 data/weather
-node scripts/btc-history.mjs 2026-12-17T00:00:00Z 36 data/btc
+node scripts/weather-history.mjs 2026-12-07 2026-12-16 data/weather --enrich
+node scripts/btc-history.mjs 2026-12-17T00:00:00Z 36 data/btc --rich-evidence
 npm run backtest -- data/weather/rows.json data/btc/rows.json
+node scripts/weather-history.mjs 2026-12-01 2026-12-06 data/weather-test --enrich
+node scripts/btc-history.mjs 2026-12-17T19:00:00Z 18 data/btc-test --rich-evidence --skip-empty-hours
+npm run backtest -- data/weather-test/rows.json data/btc-test/rows.json
 ```

@@ -5,9 +5,10 @@ import { seedPrivateWatchlist } from './private-owner-fixture';
 test.use({ serviceWorkers: 'block' });
 
 const success = {
+  prompt: 'research-v2',
   model: 'gpt-6.3-astra', probability_weight: 0, verified: false,
   review: {
-    summary: 'Check the station match.', flag: 'gap', challenge: 'Timing is unclear.',
+    summary: 'Check the station match.', flag: 'sensitive', reason: 'measured_instability', challenge: 'Timing is unclear.',
     checks: ['Check the issuing office.'], sources: [1], limitations: 'No independent verification.',
   },
 };
@@ -64,6 +65,7 @@ test(`Astra uses public inputs only and rejects changes to odds (private weather
   expect(calls).toHaveLength(0);
   await astra.getByRole('button', { name: 'Review with Astra' }).click();
   await expect(astra.getByText(success.review.summary)).toBeVisible();
+  await expect(astra.getByText('Sensitive to measured conditions')).toBeVisible();
   expect(calls[0]).toMatchObject({ domain: 'weather', baseline: privateWeather ? null : 0.879, yesBid: 0.22, yesAsk: 0.28 });
   expect(JSON.stringify(calls[0])).not.toContain('never forward');
   expect(calls[0].evidence.join(' ').includes('Forecast peak 42.0°F')).toBe(!privateWeather);
@@ -110,4 +112,10 @@ test('the historical review sends numeric aggregates only and separates missing 
   expect(calls).toHaveLength(1);
   expect(calls[0].domain).toBe('calibration');
   expect(JSON.stringify(calls[0])).not.toContain('never send');
+  const paper = {trades:0,wins:0,net:0};
+  const matched = {...group,reviewed:2,comparison:{...group,flags:{clear:0,gap:0,conflict:1,sensitive:1},
+    alwaysHalfMarket:current,astraHalfMarketWhenFlagged:current,astraSkipFlaggedPaper:paper}};
+  await picker.setInputFiles(file({model:success.model,prompt:'research-v2',scores:{all:matched}}));
+  await expect(page.getByText(/Usable 0.*Sensitive 1/)).toBeVisible();
+  await expect(page.getByText(/No trades taken/)).toBeVisible();
 });

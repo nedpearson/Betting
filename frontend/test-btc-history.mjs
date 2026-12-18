@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { evaluateBtcContract } from './api/_eval.ts'
 import { rangesAt, selectContract, spotHistory } from './scripts/btc-history.mjs'
+import { btcDiagnostics, minuteSources } from './scripts/btc-evidence.mjs'
 
 const range = {
   ticker: 'near', strike_type: 'between', floor_strike: 45800, cap_strike: 45899.99,
@@ -57,4 +58,49 @@ test('uses only open ranges and exact-time quotes, independent of outcomes and f
   assert.equal(noTrade.m.ticker, 'near')
   assert.equal(noTrade.model.recommendedContracts, 0)
   assert.equal(pick(ranges, [quote('near', 0.2, asOf - 60)]), undefined)
+})
+
+function minuteFixtures() {
+  const cb = []
+  const bs = {data: {ohlc: []}}
+  for (let i = 60; i > 0; --i) {
+    const start = asOf - i*60
+    cb.push([start,45800,45899,45855,45855,1])
+    bs.data.ohlc.push({timestamp: String(start), close: '45856', volume: '1'})
+  }
+  return {cb, bs, params: {asOf, spot: 45855, floor: 45800, cap: 45899.99}}
+}
+
+test('cross-venue diagnostics compare actual completed minutes and ignore future prints', () => {
+  const {cb, bs, params} = minuteFixtures()
+  const evidence = btcDiagnostics(params, cb, bs)
+  assert.match(evidence[0], /Opposite sides of a bracket boundary: no/)
+  assert.match(evidence[3], /at most 0\.5x/)
+  cb.push([asOf, 1000, 80000, 45855, 70000, 10])
+  bs.data.ohlc.push({timestamp: String(asOf), close: '70000', volume: '5'})
+  assert.deepEqual(btcDiagnostics(params, cb.reverse(), bs), evidence)
+  const [cbUrl, bsUrl] = minuteSources(asOf).map(s => new URL(s))
+  assert.equal(Date.parse(cbUrl.searchParams.get('end')), (asOf - 60) * 1000)
+  assert.equal(Number(bsUrl.searchParams.get('end')), asOf - 60)
+})
+
+test('boundary and volatility checks use both sides of the thresholds', () => {
+  const {cb, bs, params} = minuteFixtures()
+  cb[0][3] = 44000
+  for (const outside of ['45799.99','45900.00']) {
+    bs.data.ohlc.at(-1).close = outside
+    const evidence = btcDiagnostics(params, cb, bs)
+    assert.match(evidence[0], /Opposite sides of a bracket boundary: yes/)
+    assert.match(evidence[3], /at least 2x/)
+  }
+  bs.data.ohlc.at(-1).close = '45800'
+  assert.match(btcDiagnostics(params, cb, bs)[0], /Opposite sides of a bracket boundary: no/)
+})
+
+test('incomplete minute histories and stale Bitstamp quotes cannot stand in for observed prices', () => {
+  const {cb, bs, params} = minuteFixtures()
+  assert.throws(() => btcDiagnostics(params, cb.slice(1), bs), /Coinbase/)
+  assert.throws(() => btcDiagnostics({...params, spot: 45800}, cb, bs), /Coinbase/)
+  bs.data.ohlc.at(-1).volume = '0'
+  assert.throws(() => btcDiagnostics(params, cb, bs), /Bitstamp/)
 })
