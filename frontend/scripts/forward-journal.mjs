@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { bitcoinForecast, rollingForecast, weatherError } from './model-backtest.mjs';
-import { forecast, paper } from './astra-backtest.mjs';
-import { supportedFill } from './forward-depth.mjs';
+import { comparison, score, winnerSide, winnerStart } from './winner-paper.mjs';
 
 export const minute = 60000;
 const hour = 60 * minute;
@@ -54,6 +53,10 @@ function prediction(slot, row, history) {
     probs[k] = result.predictions[k];
     if (k !== 'market') sides[k] = result.picks[k].side;
   }
+  if (slot.at >= winnerStart) {
+    probs.winner = slot.domain === 'btc' ? probs.prior : probs.rolling;
+    sides.winner = winnerSide({probs, sides, yesBid, yesAsk});
+  }
   return {ticker, yesBid, yesAsk, probs, sides};
 }
 
@@ -73,19 +76,7 @@ function validateResult(entry, label, now) {
 
 export function marketScores(rows, domain) {
   if (rows.length === 0) return null;
-  return Object.fromEntries(variants(domain).map(key => {
-    const {accuracy, brier, logLoss} = forecast(rows, r => r.probs[key]);
-    let result = null;
-    if (key !== 'market') {
-      const entries = rows.filter(r => r.sides[key]).map(r => ({...r, side:r.sides[key], quantity:1}));
-      const {trades,wins,net,netWithHalfCentSlippage} = paper(entries);
-      const supported = entries.filter(r => supportedFill(r.depth, r.side,
-        r.side === 'yes' ? r.yesAsk : Number((1-r.yesBid).toFixed(4)))).length;
-      const observed = entries.filter(r => r.depth != null).length;
-      result = {trades, wins, net, netWithHalfCentSlippage, supported, observed};
-    }
-    return [key,{accuracy,brier,logLoss,paper:result}];
-  }));
+  return Object.fromEntries(variants(domain).map(key => [key, score(rows, key)]));
 }
 
 export class Journal {
@@ -168,6 +159,7 @@ export class Journal {
       summary[domain] = {recorded:recorded.length,pending:recorded.length-settled.length,
         settled:settled.length,missed:all.length-recorded.length,scores:marketScores(settled,domain)};
     }
+    summary.comparison = comparison(this.records, Math.min(now, stop - 1));
     return summary;
   }
 }

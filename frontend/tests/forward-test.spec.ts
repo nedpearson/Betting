@@ -90,3 +90,70 @@ test('bad summaries and network failures revert to the dated bundle', async ({ p
     await expect(card.locator('dd')).toHaveText([seed.btc.recorded, seed.btc.pending, seed.btc.settled, seed.btc.missed].map(String));
   }
 });
+
+test('winner comparison uses matched trades, reports cities and rejects inconsistent financial totals', async ({ page, isMobile }) => {
+  const state = await privateOwnerFixture(page);
+  const launch = seed.comparison.start;
+  const date = new Date(Date.parse(launch) + 25 * 3_600_000).toISOString();
+  const matched = (wins: number, yesTrades: number, curve: number[], maxDrawdown: number) => {
+    const trades = yesTrades + wins;
+    const profit = curve[1], outlay = wins - profit;
+    const side = {
+      ...model, accuracy: wins / trades,
+      paper: { trades, wins, yesTrades, noTrades: wins, observed: 0, supported: 0,
+        net: profit + trades * 0.005, netWithHalfCentSlippage: profit,
+        outlay, winRate: wins / trades, roi: profit / outlay, maxDrawdown, curve },
+    };
+    return { ...empty, recorded: trades, settled: trades, scores: { prior: side, raw: side, winner: side } };
+  };
+  const sample = {
+    ...base, updated: date,
+    btc: { ...settled, recorded: 1, settled: 1 },
+    weather: { ...settled, recorded: 1, settled: 1, scores: { ...scores, rolling: model } },
+    comparison: {
+      start: launch, btc: matched(0, 1, [-0.335, -0.335], 0.335),
+      weather: matched(1, 0, [0, 0.565], 0),
+      combined: matched(1, 1, [-0.335, 0.230], 0.335),
+      cities: { nyc: empty, mia: empty, chi: matched(1, 0, [0, 0.565], 0), lax: empty },
+    },
+  };
+  const invalid = structuredClone(sample);
+  invalid.comparison.combined.scores.winner.paper.roi = 2;
+  const wrongCity = structuredClone(sample);
+  wrongCity.comparison.cities.chi = sample.comparison.btc;
+  const snapshots = [seed, sample, invalid, wrongCity];
+  let n = 0;
+  await page.route(url, route => route.fulfill({ headers, json: snapshots[n++] }));
+  await page.goto('/');
+  await openMoreSection(page, isMobile, 'Model accuracy');
+  const card = page.getByRole('region', { name: '30-day forward test' });
+  const panel = card.getByRole('region', { name: 'Profit comparison' });
+  const table = panel.getByRole('table', { name: 'Paper strategy metrics' });
+  const metric = (name: string) => table.getByRole('row').filter({ hasText: name }).getByRole('cell').last();
+  const refresh = card.getByRole('button', { name: 'Refresh results' });
+  await expect(card.getByRole('status')).toContainText('GitHub summary');
+  await expect(table.getByRole('columnheader')).toHaveText(['Metric', 'Current', 'Revised', 'Winner + value']);
+  await expect(metric('Cumulative profit')).toHaveText('—');
+  await refresh.click();
+  await expect(metric('Cumulative profit')).toHaveText('$0.23');
+  await expect(metric('Win rate')).toHaveText('50.0%');
+  await expect(metric('Max drawdown')).toHaveText('$0.335');
+  await expect(metric('ROI')).toHaveText('29.9%');
+  await expect(panel.getByRole('img', { name: 'Cumulative paper profit' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Bitcoin' }).click();
+  await expect(metric('Cumulative profit')).toHaveText('-$0.335');
+  await panel.getByRole('button', { name: 'Weather' }).click();
+  await expect(metric('YES / NO')).toHaveText('0 / 1');
+  const cities = panel.getByRole('table', { name: 'Weather profit by city' });
+  await expect(cities.getByRole('rowheader')).toHaveCount(4);
+  await expect(cities.getByRole('row').filter({ hasText: 'Chicago' }).getByRole('cell').last()).toContainText('$0.565');
+  await expect(cities.getByRole('row').filter({ hasText: 'Miami' }).getByRole('cell').last()).toHaveText('—');
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const count of [3, 4]) {
+    await refresh.click();
+    await expect.poll(() => n).toBe(count);
+    await expect(card.getByRole('status')).toContainText('GitHub update unavailable. Bundled snapshot');
+    await expect(metric('Cumulative profit')).toHaveText('—');
+  }
+  expect(state.requests.every(r => r.method === 'GET')).toBe(true);
+});

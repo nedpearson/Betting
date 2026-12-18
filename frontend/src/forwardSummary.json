@@ -2,10 +2,10 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-18T01:02:53.128Z",
+  "updated": "2026-12-18T01:55:05.881Z",
   "btc": {
-    "recorded": 1,
-    "pending": 0,
+    "recorded": 2,
+    "pending": 1,
     "settled": 1,
     "missed": 0,
     "scores": {
@@ -75,5 +75,59 @@
     "settled": 0,
     "missed": 0,
     "scores": null
+  },
+  "comparison": {
+    "start": "2026-12-18T02:55:00.000Z",
+    "combined": {
+      "recorded": 0,
+      "settled": 0,
+      "pending": 0,
+      "missed": 0,
+      "scores": null
+    },
+    "btc": {
+      "recorded": 0,
+      "settled": 0,
+      "pending": 0,
+      "missed": 0,
+      "scores": null
+    },
+    "weather": {
+      "recorded": 0,
+      "settled": 0,
+      "pending": 0,
+      "missed": 0,
+      "scores": null
+    },
+    "cities": {
+      "nyc": {
+        "recorded": 0,
+        "settled": 0,
+        "pending": 0,
+        "missed": 0,
+        "scores": null
+      },
+      "mia": {
+        "recorded": 0,
+        "settled": 0,
+        "pending": 0,
+        "missed": 0,
+        "scores": null
+      },
+      "chi": {
+        "recorded": 0,
+        "settled": 0,
+        "pending": 0,
+        "missed": 0,
+        "scores": null
+      },
+      "lax": {
+        "recorded": 0,
+        "settled": 0,
+        "pending": 0,
+        "missed": 0,
+        "scores": null
+      }
+    }
   }
 }

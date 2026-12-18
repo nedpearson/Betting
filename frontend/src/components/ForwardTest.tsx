@@ -1,64 +1,10 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import seed from '../forwardSummary.json';
+import { day, models, money, timestamp, utc, validSummary, variants, type Domain, type Group, type Summary } from './forwardScores';
+import { ProfitComparison } from './ProfitComparison';
 
 const source = 'https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json';
-const day = 86_400_000;
-const models = {
-  prior: 'Previous model', raw: 'New model', blend: 'New + market',
-  priorBlend: 'Previous + market', rolling: 'Rolling adjustment', market: 'Market midpoint',
-};
-type Domain = 'btc' | 'weather';
-type Variant = keyof typeof models;
-type Paper = { observed: number; supported: number; trades: number; wins: number; net: number; netWithHalfCentSlippage: number };
-type Score = { accuracy: number; brier: number; logLoss: number; paper: Paper | null };
-type Group = {
-  recorded: number; settled: number; pending: number; missed: number;
-  scores: Partial<Record<Variant, Score>> | null;
-};
-type Summary = { version: 1; start: string; end: string; updated: string; btc: Group; weather: Group };
-
-const variants = (domain: Domain) => (Object.keys(models) as Variant[]).filter(k => domain === 'weather' || k !== 'rolling');
-const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
-const unit = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
-function timestamp(s: unknown) {
-  if (typeof s !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(s)) return NaN;
-  const ms = Date.parse(s);
-  const canonical = s.includes('.') ? s : s.slice(0, -1) + '.000Z';
-  return Number.isFinite(ms) && new Date(ms).toISOString() === canonical ? ms : NaN;
-}
-
-function validScore(s: Score, n: number, model: Variant) {
-  if (!s || !unit(s.accuracy) || !unit(s.brier) || !Number.isFinite(s.logLoss) || s.logLoss < 0) return false;
-  const p = s.paper;
-  if (model === 'market') return p === null;
-  return !!p && count(p.trades) && p.trades <= n && count(p.wins) && p.wins <= p.trades
-    && count(p.observed) && p.observed <= p.trades && count(p.supported) && p.supported <= p.observed
-    && Number.isFinite(p.net) && p.net <= p.wins && p.net >= p.wins - 1.02 * p.trades
-    && Number.isFinite(p.netWithHalfCentSlippage)
-    && Math.abs(p.net - p.trades * 0.005 - p.netWithHalfCentSlippage) <= 0.000001;
-}
-function validGroup(g: Group, domain: Domain) {
-  if (!g || ![g.recorded, g.settled, g.pending, g.missed].every(count)
-    || g.pending + g.settled !== g.recorded) return false;
-  if (!g.settled) return g.scores === null;
-  const keys = variants(domain), scores = g.scores;
-  return !!scores && Object.keys(scores).length === keys.length && keys.every(k => validScore(scores[k]!, g.settled, k));
-}
-
-// Only this test window may replace the bundled snapshot. The collection deadline
-// is separate from the last settlement, which can legitimately arrive later.
-function validSummary(data: unknown): data is Summary {
-  const s = data as Summary;
-  if (!s || s.version !== 1 || s.start !== seed.start || s.end !== seed.end) return false;
-  const start = timestamp(s.start), end = timestamp(s.end), at = timestamp(s.updated);
-  return end - start === 30 * day && at >= timestamp(seed.updated) && at <= Date.now() + 300_000
-    && at >= start && validGroup(s.btc, 'btc') && validGroup(s.weather, 'weather')
-    && s.btc.recorded + s.btc.missed <= 720 && s.weather.recorded + s.weather.missed <= 120;
-}
-
-const utc = (s: string) => s.slice(0, 16).replace('T', ' ');
-const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 3 });
 
 function ForwardScores({ scores, domain }: { scores: NonNullable<Group['scores']>; domain: Domain }) {
   return <>
@@ -142,6 +88,10 @@ export function ForwardTest() {
         <progress aria-label="Collection period elapsed at last update" className="block h-1.5 w-full accent-emerald-400" max={30} value={elapsed}/>
         <p>{utc(summary.start)} to {utc(summary.end)} UTC · {Math.floor(elapsed)} of 30 days elapsed at update</p>
       </div>
+      {summary.comparison && <>
+        <ProfitComparison comparison={summary.comparison}/>
+        <h4 className="border-t border-zinc-800 pt-4 font-semibold text-white">Full test from {utc(summary.start)} UTC</h4>
+      </>}
       <div role="group" aria-label="Forward test market" className="inline-flex gap-1 rounded-xl bg-zinc-900 p-1">
         {(['btc', 'weather'] as const).map(key => <button key={key} type="button" aria-pressed={key === domain}
           className="min-h-11 rounded-lg px-4 text-zinc-400 aria-pressed:bg-emerald-400/10 aria-pressed:text-emerald-200"

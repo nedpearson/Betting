@@ -41,7 +41,7 @@ jobs:
         if: steps.window.outputs.finished != 'true'
         with:
           # Freeze the model, selection, fees and schedule for this window.
-          ref: 435522b3c8698053dba66c4acd212c1cd62e0782
+          ref: 9a0b176deaa0254c79bb57dc7dea3df43357f9c2
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: steps.window.outputs.finished != 'true'
