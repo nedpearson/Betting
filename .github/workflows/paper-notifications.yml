@@ -38,7 +38,7 @@ jobs:
       # Never execute code from a workflow_run payload, artifact or results branch.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 332b98fdb9729be56eb94f00fb8055b9cc03787b
+          ref: d9749876a6754d951be3dcaff626caa4cef1d0b3
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
