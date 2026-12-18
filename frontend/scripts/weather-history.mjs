@@ -1,12 +1,13 @@
 // Reconstruct a day-ahead, public-forecast-only subset of the weather odds model.
-// Usage: node scripts/weather-history.mjs YYYY-MM-DD YYYY-MM-DD output-dir
+// Usage: node scripts/weather-history.mjs YYYY-MM-DD YYYY-MM-DD output-dir [--enrich]
 // Node 24.5+ behind a proxy: add --use-env-proxy before the script name.
 // Save output-dir/raw for offline replay after Kalshi rotates its recent data.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { CITIES, climateDay, highDistribution, priceContracts } from '../src/weatherOdds.ts';
+import { CITIES, climateDay, highDistribution, priceContracts, SETTLE_SHIFT_P } from '../src/weatherOdds.ts';
+import { extraSnapshot, supplementalEvidence } from './weather-evidence.mjs';
 
 const HOUR = 3600000;
 const CITIES_USED = [CITIES.nyc, CITIES.chi, CITIES.mia, CITIES.lax];
@@ -63,27 +64,35 @@ async function snapshot(dir, event, sources) {
   return data;
 }
 
-async function main(start, end, dir) {
+async function main(start, end, dir, option) {
   const dateOK = d => /^20\d\d-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d)) && iso(Date.parse(d)).startsWith(d);
-  check(dir && dateOK(start) && dateOK(end) && start <= end, 'Usage: node scripts/weather-history.mjs YYYY-MM-DD YYYY-MM-DD output-dir');
+  const enriched = option === '--enrich';
+  check(dir && dateOK(start) && dateOK(end) && start <= end && (!option || enriched),
+    'Usage: node scripts/weather-history.mjs YYYY-MM-DD YYYY-MM-DD output-dir [--enrich]');
   await mkdir(join(dir, 'raw'), { recursive: true });
   const rows = [], excluded = [];
   for (let t = Date.parse(start); t <= Date.parse(end); t += 24 * HOUR) {
     const date = iso(t).slice(0, 10);
     for (const city of CITIES_USED) {
       const plan = schedule(date, city);
+      let data, baseline;
       try {
-        const data = await snapshot(dir, plan.event, plan.sources);
-        rows.push(reconstruct(plan, data));
+        data = await snapshot(dir, plan.event, plan.sources);
+        baseline = reconstruct(plan, data);
       } catch (e) {
         excluded.push({ event: plan.event, reason: e.message });
         console.error(plan.event, e.message);
+        continue;
       }
+      // Enrichment is outside the selection logic. Failures must never silently
+      // shrink the comparison cohort or substitute a different contract.
+      rows.push(enriched ? reconstruct(plan, data, await extraSnapshot(dir, plan)) : baseline);
     }
     console.error(date, rows.length, 'included,', excluded.length, 'excluded so far');
   }
   const metadata = {
     start, end, cities: CITIES_USED.map(c => c.key), models: MODELS,
+    enriched,
     timing: 'Previous day 12 UTC forecast run. Quote at 23:00 local standard time, before the climate day. No NWS or minuteTemp.',
     availability: 'Prior run initialized 16–19 hours before decision. Precise first-publication timestamps unavailable. All three models require 24 hourly values.',
     selection: 'One per event. Highest two-sided YES midpoint, then ascending ticker. No conditioning on pick or outcome.',
@@ -118,7 +127,7 @@ function favorite(event, now, candles) {
   return choices.sort((a, b) => b.rank - a.rank || a.ticker.localeCompare(b.ticker))[0];
 }
 
-export function reconstruct(plan, [listing, candles, weather]) {
+export function reconstruct(plan, [listing, candles, weather], extra = null) {
   const { city, event, day, now, run, sources } = plan;
   const favoriteQuote = favorite(event, now, candles);
   const market = listing.markets.find(m => m.ticker === favoriteQuote.ticker && m.event_ticker === event);
@@ -149,6 +158,13 @@ export function reconstruct(plan, [listing, candles, weather]) {
     `Prior 12 UTC archived runs, ${(now - Date.parse(run + 'Z')) / HOUR} hours old. Max hourly forecasts (°F) over all 24 hours: ${maxima}.`,
     `Default peak adjustment +${model.models[0].bias.toFixed(1)} °F. Blended mean ${model.dist.mu.toFixed(2)} °F, standard deviation ${model.dist.sigma.toFixed(2)} °F. No station readings or measured bias corrections.`,
   ];
+  if (extra) {
+    evidence[2] = 'Baseline only. ' + evidence[2];
+    if (market.rules_primary?.includes('The Weather Company')) {
+      evidence.push(`Kalshi specifies The Weather Company for settlement. The baseline puts ${100 * SETTLE_SHIFT_P}% weight on a one-degree shift in each direction. Prior station readings do not establish the settlement value.`);
+    }
+    evidence.push(...supplementalEvidence(plan, model, contract, extra.data));
+  }
   // Join the label only after selection, probability estimation and signal generation.
   const settled = Date.parse(market.settlement_ts);
   check(market.status === 'finalized' && ['yes', 'no'].includes(market.result) &&
@@ -157,7 +173,8 @@ export function reconstruct(plan, [listing, candles, weather]) {
     ticker: priced.ticker, asOf: iso(now), close: market.close_time, settledAt: market.settlement_ts,
     domain: 'weather', baseline: priced.model_yes, yesAsk: priced.yes_ask, yesBid: priced.yes_bid,
     side: priced.pick?.toLowerCase() ?? null, quantity: priced.pick ? 1 : 0,
-    outcome: Number(market.result === 'yes'), evidence, sources,
+    outcome: Number(market.result === 'yes'), evidence,
+    sources: extra ? [...sources, ...extra.urls, 'https://open-meteo.com/en/docs/single-runs-api'] : sources,
   };
 }
 

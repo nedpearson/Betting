@@ -69,7 +69,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     <details>
       <summary className="cursor-pointer text-sm font-bold">How this is calculated</summary>
       <div className="mt-2 space-y-1 text-xs text-slate-400">
-        <p>Final high = the higher of what the station has already recorded today and the peak still to come. The recorded part uses NWS station observations, minuteTemp and any NWS climate report so far, allowing for the ±0.9°F rounding in 5-minute readings. The peak still to come blends the forecast models below, each corrected by its measured 30-day error at this station where minuteTemp has it. Kalshi settles on a whole °F from the NWS climate report, so each bracket covers ±0.5°.</p>
+        <p>Final high = the higher of what the station has already recorded today and the peak still to come. The recorded part uses NWS station observations, minuteTemp and any NWS climate report so far, allowing for the ±0.9°F rounding in 5-minute readings. The peak still to come blends the forecast models below, each corrected by its measured 30-day error at this station where minuteTemp has it. The model accounts for whole-degree rounding and a possible one-degree difference between station and settlement readings. Check the exchange rules for the official source.</p>
         {(m.models || []).map((x: any) => <p key={x.id}>{x.label}: {deg(x.max)} (bias {x.bias >= 0 ? '+' : ''}{x.bias.toFixed(1)}° {x.biasSource}, MAE {x.mae.toFixed(1)}°)</p>)}
         <p>Sources: {Object.entries(data.sources).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v ? '✓' : '✗'}`).join(' · ')}</p>
         {(m.warnings || []).map((w: string) => <p key={w} className="text-amber-300">{w}</p>)}

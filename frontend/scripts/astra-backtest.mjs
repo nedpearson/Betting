@@ -75,7 +75,7 @@ function scores(rows) {
     ...controls(rows), reviewed:paired.length,
     comparison:paired.length ? {
       ...controls(paired),
-      flags:Object.fromEntries(['clear','gap','conflict'].map(f => [f,paired.filter(r => r.review.flag === f).length])),
+      flags:Object.fromEntries(['clear','gap','conflict','sensitive'].map(f => [f,paired.filter(r => r.review.flag === f).length])),
       astraHalfMarketWhenFlagged:forecast(paired,r => flagged(r) ? blend(r) : r.baseline),
       astraSkipFlaggedPaper:paper(paired.filter(r => !flagged(r))),
     } : null,
@@ -89,7 +89,7 @@ export async function replay(rows, review) {
     let result = null;
     if (review && !error) {
       const reply = await review(publicSnapshot(row));
-      if (reply?.model === MODEL && reply.probability_weight === 0 && reply.verified === false &&
+      if (reply?.model === MODEL && reply.prompt === PROMPT_VERSION && reply.probability_weight === 0 && reply.verified === false &&
           validResearch(reply.review,row.evidence.length)) result = reply.review;
       else error = reply?.code ?? 'invalid_output'; // stop spending on provider failures
     }
@@ -130,7 +130,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (enabled && rows.length > 100) throw Error('Limit each paid run to 100 events');
   const {records,...summary} = await replay(rows,enabled ? cachedReview : null);
   await mkdir('data',{recursive:true});
-  const path = 'data/'+summary.status+'.json';
+  const sample = createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0,12);
+  const path = 'data/'+PROMPT_VERSION+'-'+sample+'-'+summary.status+'.json';
   await writeFile(path,JSON.stringify({...summary,records},null,2)+'\n');
   console.log(JSON.stringify(summary,null,2));
   console.error('Audit records:',path);

@@ -12,7 +12,10 @@ type Input = {
   yesAsk?: number | null;
 };
 
-const flags = { conflict: 'Possible conflict', gap: 'Missing evidence', clear: 'No conflict flagged' };
+const flags = {
+  conflict: 'Conflicting evidence', gap: 'Required input missing',
+  sensitive: 'Sensitive to measured conditions', clear: 'Usable for review with limitations',
+};
 type Review = {
   summary: string;
   flag: keyof typeof flags;
