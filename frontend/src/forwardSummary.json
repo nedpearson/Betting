@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "start": "2026-12-18T00:55:00.000Z",
+  "end": "2027-01-17T00:55:00.000Z",
+  "updated": "2026-12-18T01:02:53.128Z",
+  "btc": {
+    "recorded": 1,
+    "pending": 0,
+    "settled": 1,
+    "missed": 0,
+    "scores": {
+      "prior": {
+        "accuracy": 1,
+        "brier": 0.027061,
+        "logLoss": 0.179729,
+        "paper": {
+          "trades": 1,
+          "wins": 0,
+          "net": -0.06,
+          "netWithHalfCentSlippage": -0.065,
+          "supported": 0,
+          "observed": 0
+        }
+      },
+      "raw": {
+        "accuracy": 1,
+        "brier": 0.028774,
+        "logLoss": 0.185882,
+        "paper": {
+          "trades": 1,
+          "wins": 0,
+          "net": -0.06,
+          "netWithHalfCentSlippage": -0.065,
+          "supported": 0,
+          "observed": 0
+        }
+      },
+      "blend": {
+        "accuracy": 1,
+        "brier": 0.00749,
+        "logLoss": 0.090519,
+        "paper": {
+          "trades": 0,
+          "wins": 0,
+          "net": 0,
+          "netWithHalfCentSlippage": 0,
+          "supported": 0,
+          "observed": 0
+        }
+      },
+      "priorBlend": {
+        "accuracy": 1,
+        "brier": 0.007197,
+        "logLoss": 0.08865,
+        "paper": {
+          "trades": 0,
+          "wins": 0,
+          "net": 0,
+          "netWithHalfCentSlippage": 0,
+          "supported": 0,
+          "observed": 0
+        }
+      },
+      "market": {
+        "accuracy": 1,
+        "brier": 0.002025,
+        "logLoss": 0.046044,
+        "paper": null
+      }
+    }
+  },
+  "weather": {
+    "recorded": 0,
+    "pending": 0,
+    "settled": 0,
+    "missed": 0,
+    "scores": null
+  }
+}

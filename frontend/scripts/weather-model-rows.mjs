@@ -10,8 +10,8 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { CITIES, highDistribution, climateDay, cityForTicker, weatherPredictors, calibratedWeatherDist, weatherRawProbability, WEATHER_CALIBRATION_MODELS } from '../src/weatherOdds.ts';
-import { schedule } from './weather-history.mjs';
+import { CITIES, climateDay, cityForTicker, weatherPredictors, calibratedWeatherDist, weatherRawProbability, WEATHER_CALIBRATION_MODELS } from '../src/weatherOdds.ts';
+import { schedule, forecastAtCutoff } from './weather-history.mjs';
 
 const cities = [CITIES.nyc, CITIES.chi, CITIES.mia, CITIES.lax];
 const HOUR = 3_600_000;
@@ -145,25 +145,6 @@ export function fitWeather(training) {
   return { cutoff:iso(trainCutoff), lastSettlement:iso(latest), cycleUTC:18, priorDays, spreadSlope, cities:params };
 }
 
-function archivedModels(plan, weather, prior = false) {
-  const {city,day,now,event} = plan;
-  const cycleTime = prior ? plan.run : cycle(day.date);
-  const h = weather?.hourly;
-  check(h?.time?.[0]===cycleTime && weather.utc_offset_seconds===0 &&
-    now-Date.parse(cycleTime+'Z') >= 10*HOUR, 'Wrong or unavailable forecast vintage');
-  check(Math.abs(weather.latitude-city.lat)<0.3 && Math.abs(weather.longitude-city.lon)<0.3, 'Wrong forecast location');
-  const t = Array.from({length:24}, (_,i)=>iso(day.start+i*HOUR).slice(0,16));
-  const hourly = {time:t};
-  for (const id of modelIDs) {
-    const key='temperature_2m_'+id;
-    hourly[key]=t.map(s=>h[key]?.[h.time.indexOf(s)]);
-    check(weather.hourly_units?.[key]==='°F' && hourly[key].every(Number.isFinite), 'Incomplete hourly forecast for '+id);
-  }
-  const model = highDistribution({ticker:event,now,openMeteo:{hourly}});
-  check(model?.models.length===3, 'Missing baseline model inputs');
-  return model.models;
-}
-
 function location(data, city) {
   const i = cities.findIndex(c=>c.key===city.key);
   const weather = data[i];
@@ -198,7 +179,7 @@ export async function trainingData(dir) {
         check(settled>=plan.day.end && settled<trainCutoff, 'Settlement outside training window');
         check(forecast,'Forecast snapshot missing from local archive');
         if (forecast.data.error) throw Error(forecast.data.reason ?? 'Missing 18 UTC run');
-        const models=archivedModels(plan,location(forecast.data,city));
+        const models=forecastAtCutoff(plan,location(forecast.data,city),true).models;
         const highs=Object.fromEntries(models.map(m=>[m.id,Number((m.max-m.bias).toFixed(4))]));
         observations.push({day,city:city.key,event,run:cycle(day)+'Z',asOf:iso(plan.now),highs,high:Number(figures[0]),
           settledAt:iso(settled),provider,forecastURL:forecast.source,settlementURL:listing.source});
@@ -244,7 +225,7 @@ export async function evaluationRows(root, dirs, fit) {
       cohort.providerChecked++;
       const contract=markets.find(m=>m.ticker===row.ticker);
       const strike={strike_type:contract.strike_type,floor_strike:contract.floor_strike??null,cap_strike:contract.cap_strike??null};
-      const priorModels=archivedModels(plan,original.data[2],true);
+      const priorModels=forecastAtCutoff(plan,original.data[2]).models;
       let newer, source;
       if (newDays.includes(date)) {
         const blob=await read(join(root,'history',date+'.json'));
@@ -256,7 +237,7 @@ export async function evaluationRows(root, dirs, fit) {
         source=extra.urls[0]; newer=extra.data[0];
       }
       let models;
-      try { models=archivedModels(plan,newer); }
+      try { models=forecastAtCutoff(plan,newer,true).models; }
       catch(e) { excluded.push({event,stage:'18 UTC forecast',reason:e.message}); continue; }
       const dist=calibratedWeatherDist(models,city.key,fit);
       const raw=weatherRawProbability(strike,dist);

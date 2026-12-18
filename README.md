@@ -128,6 +128,10 @@ Betting/
 
 ---
 
+## Forward paper test
+
+[Follow the 30-day study](docs/FORWARD_TEST.md) in **More → Model accuracy**. The dated tracker separates forecasts recorded before settlement from retrospective comparisons. [Public journal and scores](https://github.com/nedpearson/Betting/tree/research-results/forward)
+
 ## Bitcoin volatility and weather calibration
 
 [Review 461 historical forecasts and reproduce the simulation](docs/MODEL_BACKTEST.md). Open **More → Model accuracy** for the results, one-contract sizing and slippage checks. Live picks remain unchanged.

@@ -31,10 +31,10 @@ export function schedule(date, city) {
   return { city, event, day, now, run, sources };
 }
 
-async function retrieve(url) {
+export async function retrieve(url) {
   for (let i = 0; ; ++i) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
       // Open-Meteo uses 400 to report an unavailable run. Keep that response
       // with the other inputs so the same exclusions reproduce offline.
       if (res.status === 400 && new URL(url).hostname === 'single-runs-api.open-meteo.com') {
@@ -127,29 +127,47 @@ function favorite(event, now, candles) {
   return choices.sort((a, b) => b.rank - a.rank || a.ticker.localeCompare(b.ticker))[0];
 }
 
-export function reconstruct(plan, [listing, candles, weather], extra = null) {
-  const { city, event, day, now, run, sources } = plan;
-  const favoriteQuote = favorite(event, now, candles);
-  const market = listing.markets.find(m => m.ticker === favoriteQuote.ticker && m.event_ticker === event);
+// Pure sampling steps shared by historical replay and forward capture. Only
+// public market terms and the exact cutoff quote can leave this function.
+export function contractAtCutoff({event,now}, listing, candles) {
+  const quote = favorite(event, now, candles);
+  const market = listing.markets.find(m => m.ticker === quote.ticker && m.event_ticker === event);
   check(market && Date.parse(market.open_time) <= now && now < Date.parse(market.close_time), 'Missing or closed favorite');
-  if (weather.error) throw new Error(weather.reason || 'Missing archived run');
-  check(weather.utc_offset_seconds === 0 && weather.hourly?.time?.[0] === run &&
-    Date.parse(run + 'Z') <= now - 16 * HOUR, 'Wrong forecast initialization');
-  const times = Array.from({ length: 24 }, (_, i) => iso(day.start + i * HOUR).slice(0, 16));
-  const indices = times.map(t => weather.hourly.time.indexOf(t));
-  const hourly = { time: times };
+  return {
+    contract: { ...quote, strike_type:market.strike_type,
+      floor_strike:market.floor_strike ?? null, cap_strike:market.cap_strike ?? null },
+    close:market.close_time,
+  };
+}
+
+export function forecastAtCutoff({city,event,day,now,run}, weather, newer=false) {
+  if (weather?.error) throw new Error(weather.reason || 'Missing archived run');
+  const cycle = Date.parse(run+'Z') + (newer ? 6 : 0)*HOUR;
+  const times = weather?.hourly?.time;
+  check(weather?.utc_offset_seconds === 0 && Array.isArray(times) &&
+    times[0] === iso(cycle).slice(0,16) && cycle <= now - (newer ? 10 : 16)*HOUR, 'Wrong forecast initialization');
+  check(Number.isFinite(weather.latitude) && Number.isFinite(weather.longitude) &&
+    Math.abs(weather.latitude-city.lat)<0.3 && Math.abs(weather.longitude-city.lon)<0.3, 'Wrong forecast location');
+  const target = Array.from({ length:24 }, (_, i) => iso(day.start + i*HOUR).slice(0,16));
+  const indices = target.map(t=>times.indexOf(t));
+  check(indices.every((index,i)=>index>=0 && times.lastIndexOf(target[i])===index), 'Missing or ambiguous forecast hour');
+  const hourly = {time:target};
   for (const id of MODELS) {
     const key = 'temperature_2m_' + id;
-    const temps = indices.map(i => weather.hourly[key]?.[i]);
-    check(weather.hourly_units[key] === '°F' && temps.every(Number.isFinite), 'Missing complete forecast for ' + id);
+    const temps = indices.map(i=>weather.hourly[key]?.[i]);
+    check(weather.hourly_units?.[key] === '°F' && temps.every(Number.isFinite), 'Missing complete forecast for ' + id);
     hourly[key] = temps;
   }
-  const model = highDistribution({ ticker: favoriteQuote.ticker, now, openMeteo: { hourly } });
-  check(model && model.models.length === MODELS.length, 'No model distribution');
-  const contract = {
-    ...favoriteQuote, strike_type: market.strike_type,
-    floor_strike: market.floor_strike ?? null, cap_strike: market.cap_strike ?? null,
-  };
+  const model=highDistribution({ticker:event, now, openMeteo:{hourly}});
+  check(model?.models.length === MODELS.length, 'No model distribution');
+  return model;
+}
+
+export function reconstruct(plan, [listing, candles, weather], extra=null) {
+  const {city, now, run, sources} = plan;
+  const {contract} = contractAtCutoff(plan, listing, candles);
+  const market = listing.markets.find(m => m.ticker === contract.ticker);
+  const model = forecastAtCutoff(plan,weather);
   const [priced] = priceContracts([contract], model.dist, { dayAhead: true, peakPassed: false });
   check(Number.isFinite(priced.model_yes), 'Unsupported strike');
   const maxima = model.models.map(m => m.label + ' ' + (m.max - m.bias).toFixed(1)).join(', ');

@@ -58,16 +58,15 @@ function choose(rows, name) {
     .sort((a, b) => b.picks[name].rank - a.picks[name].rank)[0];
 }
 
-export function bitcoinEvent({asOf, close, features, ranges}) {
+export function bitcoinForecast({asOf, close, features, ranges}) {
   const start = Date.parse(asOf), end = Date.parse(close);
   check(features.minutes === 5 && end - start === 300000 && ranges.length === 5 &&
     new Set(ranges.map(event)).size === 1 && new Set(ranges.map(r => r.ticker)).size === ranges.length,
     'Invalid BTC hour ' + close);
   let distance = -1;
   const candidates = [];
-  for (const {ticker, floor, cap, bid, ask, outcome, settledAt} of ranges) {
-    const row = {domain:'btc', ticker, asOf, close, settledAt, yesBid:bid, yesAsk:ask, outcome};
-    checkSettlement(row);
+  for (const {ticker, floor, cap, bid, ask} of ranges) {
+    const row = {domain:'btc', ticker, asOf, close, yesBid:bid, yesAsk:ask};
     const d = Math.abs((floor + cap) / 2 - features.spot);
     check(ticker.startsWith('KXBTC-') && d >= distance, 'Invalid BTC ordering');
     distance = d;
@@ -84,19 +83,29 @@ export function bitcoinEvent({asOf, close, features, ranges}) {
   return {primary, nearest:eligible[0], screen};
 }
 
+export function bitcoinEvent(input) {
+  const result = bitcoinForecast(input);
+  for (const {ticker, outcome, settledAt} of input.ranges) {
+    checkSettlement({ticker, outcome, settledAt, asOf:input.asOf, close:input.close});
+    for (const selected of [result.primary, result.nearest, ...Object.values(result.screen)]) {
+      if (selected?.ticker === ticker) Object.assign(selected, {outcome, settledAt});
+    }
+  }
+  return result;
+}
+
 function legacyWeather(strike, models) {
   const dist = blendForecast(models, 24);
   return dist && yesProbability(strike, {...dist, obsLo:null, obsHi:null});
 }
 
 // Preserve both model vintages to isolate calibration from the later forecast.
-export function weatherEvent(r, fit = WEATHER_CALIBRATION) {
+export function weatherForecast(r, fit = WEATHER_CALIBRATION) {
   const {ticker, asOf, yesBid, yesAsk, features} = r;
   const {strike, models, priorModels, run, priorRun, city} = features;
   const station = cityForTicker(ticker);
   const day = station && climateDay(ticker, station);
   const cutoff = Date.parse(asOf);
-  checkSettlement(r);
   check(day && station.key === city && day.start - cutoff === hour && twoSided(r) &&
     Date.parse(fit.lastSettlement) < Date.parse(fit.cutoff) && Date.parse(fit.cutoff) <= cutoff &&
     Date.parse(priorRun) === Date.parse(day.date) - 12 * hour &&
@@ -110,31 +119,47 @@ export function weatherEvent(r, fit = WEATHER_CALIBRATION) {
   const raw = weatherRawProbability(strike, calibratedWeatherDist(models, city, fit));
   const sameRunPrior = legacyWeather(strike, models);
   check(isProbability(sameRunPrior), 'Invalid weather control');
-  const row = {domain:'weather', ticker, asOf, close:r.close, settledAt:r.settledAt, outcome:r.outcome, yesBid, yesAsk, strike};
+  const row = {domain:'weather', ticker, asOf, close:r.close, yesBid, yesAsk, strike};
   return decisions(row, {...probabilities(prior, raw, yesBid, yesAsk), sameRunPrior});
 }
 
-// Exploratory only, motivated by observed winter forecast errors. Shrink
-// the last 21 available local errors toward seven days of the frozen bias.
-// Current-day and future labels never enter the correction.
+export function weatherEvent(r, fit = WEATHER_CALIBRATION) {
+  checkSettlement(r);
+  return {...weatherForecast(r, fit), settledAt:r.settledAt, outcome:r.outcome};
+}
+
+// The historical comparison and the forward test use the same correction.
+// Never include observations that had yet to settle at the decision time.
+export function rollingForecast(r, history, fit = WEATHER_CALIBRATION) {
+  const base = weatherForecast(r, fit);
+  const {models, city, strike} = r.features;
+  const recent = history.filter(x => x.city === city && x.settled < Date.parse(r.asOf)).slice(-21);
+  const dist = calibratedWeatherDist(models, city, fit);
+  const correction = recent.reduce((s,x) => s + x.error, 0) / (7 + recent.length);
+  const p = weatherRawProbability(strike, {...dist, mu:dist.mu + correction});
+  check(isProbability(p), 'Invalid rolling forecast');
+  base.predictions.rolling = p;
+  base.picks.rolling = signal(base, p);
+  return base;
+}
+
+export function weatherError(r, fit = WEATHER_CALIBRATION) {
+  checkSettlement(r);
+  const settled = Date.parse(r.highSettledAt);
+  check(Number.isInteger(r.high) && settled >= Date.parse(r.settledAt) && settled <= Date.now(),
+    'Invalid settled weather observation ' + r.ticker);
+  const {city, models} = r.features;
+  const dist = calibratedWeatherDist(models, city, fit);
+  return {city, settled, error:r.high - dist.mu};
+}
+
 export function rollingWeather(rows, fit = WEATHER_CALIBRATION) {
   const records = [...rows].sort((a,b) => Date.parse(a.asOf) - Date.parse(b.asOf));
   const history = [];
   return records.map(r => {
-    const base = weatherEvent(r, fit);
-    const {models, city, strike} = r.features;
-    const recent = history.filter(x => x.city === city && x.settled < Date.parse(r.asOf)).slice(-21);
-    const dist = calibratedWeatherDist(models, city, fit);
-    const correction = recent.reduce((s,x) => s + x.error, 0) / (7 + recent.length);
-    const p = weatherRawProbability(strike, {...dist, mu:dist.mu + correction});
-    check(isProbability(p), 'Invalid rolling forecast');
-    base.predictions.rolling = p;
-    base.picks.rolling = signal(base, p);
-    const settled = Date.parse(r.highSettledAt);
-    check(Number.isInteger(r.high) && settled >= Date.parse(r.settledAt) && settled <= Date.now(),
-      'Invalid settled weather observation ' + r.ticker);
-    history.push({city, settled, error:r.high - dist.mu});
-    return base;
+    const base = rollingForecast(r, history, fit);
+    history.push(weatherError(r, fit));
+    return {...base, settledAt:r.settledAt, outcome:r.outcome};
   });
 }
 
