@@ -11,28 +11,39 @@ type Entry = {
   commissionCents: number;
 };
 type Totals = { net: number; estimate: number; count: number };
+type MonthTotals = Totals & { clients: Map<string, Totals & { rateBps: number }> };
 type Props = { clients: { id: string; username: string }[]; onClient: (id: string) => void };
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const month = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const monthLabel = (key: string) => month.format(new Date(key + '-01T00:00:00Z'));
+const period = (row: Entry) => row.settledAt.slice(0, 7);
 const money = (cents: number) => usd.format(cents / 100);
 const panel = 'min-w-0 rounded-2xl border border-zinc-800 bg-[#0c1114]';
 const field = 'mt-1.5 block min-h-11 w-full min-w-0 rounded-xl border border-zinc-700 bg-[#080c0e] px-2 text-base text-white [color-scheme:dark]';
 const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold enabled:cursor-pointer disabled:opacity-50';
 const action = button + ' border border-zinc-700 text-zinc-100 enabled:hover:bg-zinc-800';
 
-function aggregate(rows: Entry[], key: (row: Entry) => string) {
-  const groups = new Map<string, Totals>();
+function aggregate(rows: Entry[]) {
+  const clients = new Map<string, Totals>();
+  const months = new Map<string, MonthTotals>();
   for (const row of rows) {
-    const id = key(row);
-    const totals = groups.get(id) ?? { net: 0, estimate: 0, count: 0 };
-    totals.net += row.netCents;
-    // Each entry already includes its accepted rate, prior losses and high-water mark.
-    totals.estimate += row.commissionCents;
-    totals.count++;
-    groups.set(id, totals);
+    const key = period(row);
+    const client = clients.get(row.clientId) ?? { net: 0, estimate: 0, count: 0 };
+    const group: MonthTotals = months.get(key) ?? { net: 0, estimate: 0, count: 0, clients: new Map() };
+    const detail = group.clients.get(row.clientId) ?? { net: 0, estimate: 0, count: 0, rateBps: row.rateBps };
+    for (const totals of [client, group, detail]) {
+      totals.net += row.netCents;
+      // The server calculates signed changes using the client's prior month-end peak.
+      // A later loss in the same month can reverse an earlier estimate.
+      totals.estimate += row.commissionCents;
+      totals.count++;
+    }
+    clients.set(row.clientId, client);
+    group.clients.set(row.clientId, detail);
+    months.set(key, group);
   }
-  return [...groups.entries()];
+  return { clients, months };
 }
 
 // Quote text fields and neutralize spreadsheet formulas. Keep signed amounts numeric.
@@ -40,11 +51,12 @@ function csvText(value: string) {
   const prefix = /^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(value) ? "'" : '';
   return '"' + prefix + value.replaceAll('"', '""') + '"';
 }
-function download(entries: Entry[], name: (id: string) => string) {
+function download(entries: Entry[], name: (id: string) => string, currentMonth: string) {
   const lines = [
-    'Client,Statement reference,Settled at (UTC),Client net (USD),Rate (%),Estimated commission (USD)',
+    'Client,Statement reference,Settled at (UTC),Month (UTC),Period status,Client net after fees (USD),Monthly rate (%),Signed change in estimated commission (USD)',
     ...entries.map(row => [
       csvText(name(row.clientId)), csvText(row.reference), csvText(row.settledAt),
+      csvText(period(row)), period(row) === currentMonth ? 'Provisional' : 'Past month',
       (row.netCents / 100).toFixed(2), (row.rateBps / 100).toFixed(2), (row.commissionCents / 100).toFixed(2),
     ].join(',')),
   ];
@@ -78,13 +90,17 @@ export function BusinessFinance({ clients, onClient }: Props) {
 
   const names = new Map(clients.map(c => [c.id, c.username]));
   const name = (id: string) => names.get(id) ?? 'Unavailable account';
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const periods = [...new Set(entries.map(period))].sort().reverse();
   const invalid = !!from && !!through && from > through;
   const rows = entries.filter(row => {
-    const day = row.settledAt.slice(0, 10);
-    return (!client || row.clientId === client) && (!from || day >= from) && (!through || day <= through);
+    const key = period(row);
+    return (!client || row.clientId === client) && (!from || key >= from) && (!through || key <= through);
   });
-  const byClient = aggregate(rows, r => r.clientId).sort((a, b) => b[1].estimate - a[1].estimate || name(a[0]).localeCompare(name(b[0])));
-  const byMonth = aggregate(rows, r => r.settledAt.slice(0, 7)).sort(([a], [b]) => b.localeCompare(a));
+  const groups = aggregate(rows);
+  const byClient = [...groups.clients].sort((a, b) => b[1].estimate - a[1].estimate || name(a[0]).localeCompare(name(b[0])));
+  const byMonth = [...groups.months].sort(([a], [b]) => b.localeCompare(a));
+  const provisional = groups.months.get(currentMonth);
   const maximum = byMonth.reduce((max, [, row]) => Math.max(max, row.estimate), 0);
   const estimate = byMonth.reduce((total, [, row]) => total + row.estimate, 0);
   const net = byMonth.reduce((total, [, row]) => total + row.net, 0);
@@ -95,9 +111,9 @@ export function BusinessFinance({ clients, onClient }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Financial dashboard</h2>
-          <p className="mt-1 text-sm text-zinc-400">Recorded settlements in USD · Dates in UTC</p>
+          <p className="mt-1 text-sm text-zinc-400">Recorded settlements in USD · Calendar months in UTC</p>
         </div>
-        <button className={action} disabled={invalid || !rows.length} onClick={() => download(rows, name)}>
+        <button className={action} disabled={invalid || !rows.length} onClick={() => download(rows, name, currentMonth)}>
           <Download size={16} aria-hidden="true" /> Export CSV
         </button>
       </div>
@@ -108,16 +124,22 @@ export function BusinessFinance({ clients, onClient }: Props) {
             {clients.map(c => <option key={c.id} value={c.id}>{c.username}</option>)}
           </select>
         </label>
-        <label className="min-w-0">From
-          <input className={field} type="date" value={from} onChange={e => setFrom(e.target.value)} />
+        <label className="min-w-0">From month
+          <select className={field} value={from} onChange={e => setFrom(e.target.value)}>
+            <option value="">Earliest</option>
+            {periods.map(key => <option key={key} value={key}>{monthLabel(key)}</option>)}
+          </select>
         </label>
-        <label className="min-w-0">Through
-          <input className={field} type="date" aria-invalid={invalid} value={through} onChange={e => setThrough(e.target.value)} />
+        <label className="min-w-0">Through month
+          <select className={field} aria-invalid={invalid} value={through} onChange={e => setThrough(e.target.value)}>
+            <option value="">Latest</option>
+            {periods.map(key => <option key={key} value={key}>{monthLabel(key)}</option>)}
+          </select>
         </label>
         <button className={button + ' col-span-2 text-emerald-300 enabled:hover:bg-zinc-800 md:col-span-1'} disabled={!filtered}
           onClick={() => { setClient(''); setFrom(''); setThrough(''); }}>Clear filters</button>
       </div>
-      {invalid ? <p className="text-sm text-rose-300" role="alert">The end date must be on or after the start date.</p>
+      {invalid ? <p className="text-sm text-rose-300" role="alert">The end month must be on or after the start month.</p>
         : rows.length > 0 && <dl className="grid grid-cols-2 gap-4 border-t border-zinc-800 pt-5 sm:grid-cols-[1.2fr_1.2fr_1fr_1fr]" aria-live="polite">
           {[
             ['Est. commission', money(estimate), 'text-emerald-300'],
@@ -129,30 +151,45 @@ export function BusinessFinance({ clients, onClient }: Props) {
             <dd className={'mt-1 break-words text-lg font-semibold tracking-tight tabular-nums sm:text-2xl ' + style}>{value}</dd>
           </div>)}
         </dl>}
-      <p className="text-sm leading-relaxed text-zinc-400">Estimates use the rate each client accepted and only count new profit above their previous peak. Losses carry forward across date filters. No payments are collected.</p>
+      {provisional && <p className="text-sm text-amber-200">
+        Includes {money(provisional.estimate)} for {monthLabel(currentMonth)}. This month is provisional and later losses can reduce the estimate to zero.
+      </p>}
+      <p className="text-sm leading-relaxed text-zinc-400">Each client’s first statement locks their rate for the month. Commission applies only when their cumulative profit after fees exceeds its previous month-end peak, and only to the increase. Losses carry forward across months and filters. No payments are collected.</p>
     </div>
     {!invalid && (!rows.length ? <div className={panel + ' p-6 text-center sm:p-10'}>
       <FileSpreadsheet className="mx-auto mb-3 text-emerald-300" size={26} aria-hidden="true" />
       <h3 className="font-semibold">{entries.length ? 'No statements match these filters' : 'No settlements recorded yet'}</h3>
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-zinc-400">
-        {entries.length ? 'Choose another client or expand the date range.' :
+        {entries.length ? 'Choose another client or expand the month range.' :
           'After a client accepts their rate, open their account and choose Add settlement to record verified net profit or loss after fees.'}
       </p>
       {client && <button className={action + ' mt-4'} onClick={() => onClient(client)}>Open client account <ArrowUpRight size={16} /></button>}
     </div> : <div className="grid items-start gap-4 lg:grid-cols-2">
       <section aria-label="Monthly commission" className={panel + ' p-4 sm:p-6'}>
         <h3 className="font-semibold">Monthly commission</h3>
-        <p className="mt-1 text-sm text-zinc-400">Estimates for months with statements in this view.</p>
+        <p className="mt-1 text-sm text-zinc-400">Expand a month for each client’s net result, rate and estimate.</p>
         <ul className="mt-3 max-h-[28rem] divide-y divide-zinc-800 overflow-auto">
           {byMonth.map(([key, totals]) => <li key={key} className="py-4 text-sm tabular-nums">
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="font-medium">{month.format(new Date(key + '-01T00:00:00Z'))}</span>
-              <span className="font-semibold text-emerald-300">{money(totals.estimate)}</span>
-            </div>
-            <div className="my-2 h-1.5 overflow-hidden rounded-full bg-zinc-800" aria-hidden="true">
-              <div className="h-full rounded-full bg-emerald-300" style={{ width: (maximum ? 100 * totals.estimate / maximum : 0) + '%' }} />
-            </div>
-            <p className="text-xs text-zinc-400">Client net {money(totals.net)} · {totals.count} {totals.count === 1 ? 'statement' : 'statements'}</p>
+            <details>
+              <summary className="cursor-pointer marker:text-zinc-400">
+                <span className="float-right ml-2 font-semibold text-emerald-300">{money(totals.estimate)}</span>
+                <span className="font-medium">{monthLabel(key)}</span>
+                {key === currentMonth && <span className="ml-2 text-xs text-amber-200">Provisional</span>}
+                <span className="my-2 block h-1.5 clear-both overflow-hidden rounded-full bg-zinc-800" aria-hidden="true">
+                  <span className="block h-full rounded-full bg-emerald-300" style={{ width: (maximum ? 100 * totals.estimate / maximum : 0) + '%' }} />
+                </span>
+                <span className="text-xs text-zinc-400">Client net {money(totals.net)} · {totals.count} {totals.count === 1 ? 'statement' : 'statements'}</span>
+              </summary>
+              <div className="mt-3 divide-y divide-zinc-800 rounded-xl bg-[#080c0e] px-3">
+                {[...totals.clients].map(([id, detail]) => <div key={id} className="py-3">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="break-all font-medium">{name(id)}</span>
+                    <span className="text-emerald-300">{money(detail.estimate)} est.</span>
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400">Net {money(detail.net)} · {detail.rateBps / 100}% rate</p>
+                </div>)}
+              </div>
+            </details>
           </li>)}
         </ul>
       </section>

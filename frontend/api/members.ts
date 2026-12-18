@@ -4,6 +4,7 @@ import { memberOAuth } from './_member_oauth.js';
 import { evaluateLiveMarkets } from './_eval.js';
 import { fetchLiveKalshiMarkets } from './markets.js';
 import type { Invitation } from '../src/membership.js';
+import { kalshiClientAllowed } from './_client_kalshi.js';
 
 const site = 'https://betting.bridgebox.ai/';
 const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -113,7 +114,10 @@ export default async function handler(req:any,res:any) {
     }
 
     if (user.role==='owner') {
-      if (op==='clients') return ok(await rpc('clients'));
+      if (op==='clients') {
+        const {clients} = await rpc('clients');
+        return ok({clients: clients.map((client:{id:string})=>({...client,syncEnabled:kalshiClientAllowed(client.id)}))});
+      }
       if (op==='invitations' || op==='finance') return ok(await rpc(op));
       if (op==='invite') {
         const email = requireEmail(body.email);

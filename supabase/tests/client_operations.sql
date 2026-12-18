@@ -112,11 +112,12 @@ begin
   obj:=obj||jsonb_build_object('settledAt',now(),'version',2);
   assert public.boi_member(gate,'settle',obj||'{"reference":"test1","netCents":2000}')->>'success'='true';
   assert public.boi_member(gate,'settle',obj||'{"reference":"test2","netCents":-800}')->>'success'='true';
-  assert public.boi_member(gate,'manage',obj||'{"status":"suspended","rateBps":5000}')->>'success'='true';
+  assert public.boi_member(gate,'manage',obj||'{"status":"suspended","rateBps":5000}')->>'error'='rateLocked';
+  assert public.boi_member(gate,'manage',obj||'{"status":"suspended"}')->>'success'='true';
   r:=public.boi_member(gate,'finance',admin_args)->'entries';
   assert r @> jsonb_build_array(
     jsonb_build_object('clientId',c,'reference','test1','netCents',2000,'rateBps',1250,'commissionCents',250),
-    jsonb_build_object('clientId',c,'reference','test2','netCents',-800,'rateBps',1250,'commissionCents',0));
+    jsonb_build_object('clientId',c,'reference','test2','netCents',-800,'rateBps',1250,'commissionCents',-100));
   perform set_config('request.jwt.claims',jsonb_build_object('sub',c,'session_id',c)::text,true);
   assert public.boi_member(gate,'tickets',client_args)->>'error'='forbidden';
   assert public.boi_member(gate,'openTicket',ticket)->>'error'='forbidden';
