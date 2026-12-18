@@ -194,3 +194,38 @@ test('a new lock during an active watch is sent without waiting for another job'
     push: async (_, payload) => calls.push(payload.title) });
   assert.equal(calls.filter(t => t.includes('paper entry')).length, 2);
 });
+
+test('a pasted ntfy topic can have surrounding whitespace or its exact subscription prefix', async () => {
+  const input = { title: 'Test', message: 'Test' };
+  const send = async (url, init) => {
+    assert.equal(url, 'https://ntfy.sh/');
+    assert.equal(JSON.parse(init.body).topic, topic);
+    return Response.json({ id: 'receipt', event: 'message', topic });
+  };
+  for (const value of [' ' + topic + '\r\n', 'https://ntfy.sh/' + topic, topic]) {
+    await publish(value, input, send);
+  }
+  for (const invalid of ['https://ntfy.sh.example.org/' + topic, topic + '?arg=1', topic + '/json',
+    'short', ' ', topic + '\nother', 'https://ntfy.sh/' + topic + '/other']) {
+    await assert.rejects(publish(invalid, input, assert.fail), /configuration error/);
+  }
+});
+
+test('setup exposes safe failure categories only and never records unconfirmed pushes', async () => {
+  const { store, keys } = fixture();
+  for (const [transport, expected] of [
+    [async () => Response.json({ code: 42908, error: topic }, { status: 429 }), /HTTP 429 \(message quota reached\)/],
+    [async () => Response.json({ code: topic, error: topic }, { status: 403 }), /HTTP 403$/],
+    [async () => { throw new Error(topic, { cause: { code: topic } }); }, /transport failure/],
+    [async () => new Response(topic), /unreadable/],
+    [async () => Response.json({ event: 'message', id: topic, topic: 'other' }), /did not match/],
+  ]) {
+    const push = (name, data) => publish(name, data, transport);
+    await assert.rejects(runAlerts({ store, topic, test: true, now: () => winnerStart, push }), err => {
+      assert.match(err.message, expected);
+      assert.ok(!err.stack.includes(topic));
+      return true;
+    });
+    assert.deepEqual(keys(), []);
+  }
+});
