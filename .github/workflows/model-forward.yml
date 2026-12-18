@@ -1,0 +1,74 @@
+name: Forward paper test
+
+on:
+  schedule:
+    # Start ahead of the :55 cutoff to tolerate delays in GitHub's queue.
+    - cron: '43 * 18-31 12 *'
+    - cron: '43 * 1-20 1 *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/model-forward.yml'
+      - 'frontend/scripts/forward-test.mjs'
+
+permissions: {}
+concurrency:
+  group: forward-paper-window
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    permissions:
+      contents: write
+    outputs:
+      finished: ${{ steps.window.outputs.finished }}
+    steps:
+      - name: Read fixed test limits
+        id: window
+        run: |
+          now=$(date -u +%s)
+          if (( now >= $(date -u -d '2027-01-20T00:55Z' +%s) )); then
+            echo 'finished=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: steps.window.outputs.finished != 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: steps.window.outputs.finished != 'true'
+        with:
+          node-version: '24'
+      - name: Load the public journal
+        if: steps.window.outputs.finished != 'true'
+        run: git clone --single-branch --branch research-results --depth 1 https://github.com/nedpearson/Betting.git "$RUNNER_TEMP/results"
+      - name: Record forecasts and score finalized markets
+        if: steps.window.outputs.finished != 'true'
+        working-directory: frontend
+        run: node scripts/forward-test.mjs "$RUNNER_TEMP/results/forward" --scheduled
+      - name: Publish the journal and scores only
+        if: steps.window.outputs.finished != 'true'
+        working-directory: ${{ runner.temp }}/results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- forward/records.jsonl forward/summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update the public paper test'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/research-results
+
+  finish:
+    needs: collect
+    if: needs.collect.outputs.finished == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Stop this schedule after the settlement grace period
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable model-forward.yml --repo nedpearson/Betting
