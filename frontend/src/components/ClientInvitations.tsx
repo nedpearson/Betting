@@ -26,6 +26,31 @@ const rate = (bps: number) => (bps / 100) + '%';
 const date = (value: string) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const failure = (err: unknown) => err instanceof Error ? err.message : 'Refresh invitations and try again.';
 
+// Share only the canonical signup page, even from a preview or admin deep link.
+// Local builds stay local for testing. Never copy session data or access tokens.
+export function signupLink() {
+  const host = window.location;
+  return (['localhost','127.0.0.1','[::1]'].includes(host.hostname) ? host.origin : 'https://betting.bridgebox.ai') + '/?signup=1';
+}
+
+export function SignupShortcut() {
+  const [result,setResult] = useState<'ready'|'copied'|'manual'>('ready');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(signupLink());
+      setResult('copied');
+    } catch {
+      setResult('manual');
+    }
+  }
+  return <div className="flex min-w-0 flex-wrap items-center gap-2">
+    {result==='manual' && <input className={field + ' sm:max-w-xs'} aria-label="Client signup link" readOnly
+      onFocus={event=>event.target.select()} value={signupLink()} />}
+    <button className={secondary} onClick={copy}><Link2 size={16}/>Copy signup link</button>
+    {result==='copied' && <span role="status" className="text-sm text-emerald-300">Link copied</span>}
+  </div>;
+}
+
 function CreateInvitation({ initial, onSave, onCancel }: {
   initial?: Offer; onSave: (offer: Offer) => void; onCancel: () => void;
 }) {
@@ -85,11 +110,11 @@ function ShareInvitation({ offer, expiresAt }: { offer: Offer; expiresAt?: strin
   const [notice, setNotice] = useState('');
   const [manual, setManual] = useState('');
   // This is a public signup route. Only verification of the address and admin approval can grant access.
-  const url = window.location.origin + '/?signup=1';
+  const url = signupLink();
   const body = [
     offer.name ? 'Hi ' + offer.name + ',' : 'Hello,',
     'You’re invited to Betting by BridgeBox. Open ' + url + ' and register with the email address I invited. Choose your own username and private password. Never share your password or verification code.',
-    'Verify your email ' + (expiresAt ? 'by ' + new Date(expiresAt).toUTCString() : 'within seven days of the invitation') + ', then sign in for admin approval. If a Vercel access screen appears, request access and let me know.',
+    'Verify your email ' + (expiresAt ? 'by ' + new Date(expiresAt).toUTCString() : 'within seven days of the invitation') + ', then sign in with your username or email. I’ll review your account before you can use the dashboard.',
     'You’ll review the terms before continuing. The proposed commission is ' + rate(offer.rateBps) + ' of new net settled profit above your prior peak. This is an estimate only. No payments are collected.',
   ].join('\r\n\r\n');
   const mail = 'mailto:' + encodeURIComponent(offer.email).replace('%40', '@') +
@@ -108,7 +133,7 @@ function ShareInvitation({ offer, expiresAt }: { offer: Offer; expiresAt?: strin
 
   return <div className="space-y-3">
     <p className="text-sm leading-relaxed text-zinc-300">
-      Share the instructions with this client. They must verify the same email and choose their own password. If Vercel blocks signup, they’ll need access to the protected site first.
+      Your client chooses a private password and verifies the invited email. Review their account in Clients before approving access.
     </p>
     <div className="flex flex-wrap gap-2">
       <a className={primary} href={mail}><Mail size={16} />Draft email</a>

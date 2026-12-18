@@ -71,6 +71,7 @@ test('add a client from an empty directory, share privately and revoke only afte
   await expect(button('Revoke invitation')).toBeVisible();
   const draft = new URL((await page.getByRole('link', { name: 'Draft email' }).getAttribute('href'))!);
   expect(draft.protocol).toBe('mailto:');
+  expect(draft.searchParams.get('body')).not.toMatch(/vercel|bypass/i);
   expect(draft.pathname).toBe(example.email);
   expect(draft.searchParams.get('body')).toContain('12.34%');
   expect(draft.searchParams.get('body')).toContain('No payments are collected.');
@@ -122,4 +123,14 @@ test('only resend verification after confirmation, with no browser-supplied addr
   await page.getByRole('button',{name:'Request confirmation email'}).click();
   await expect(page.getByText(/Confirmation requested/)).toBeVisible();
   expect(changes).toEqual([{op:'resendVerification',id:example.id}]);
+});
+
+
+test('owner can share the generic signup page without creating an invitation or copying admin state', async ({page,baseURL})=>{
+  const changes = await setup(page,baseURL!);
+  await page.getByRole('button',{name:'Copy signup link',exact:true}).click();
+  await expect(page.getByText('Link copied',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.dataset.copied)).toBe(new URL('/?signup=1',baseURL).href);
+  expect(changes).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

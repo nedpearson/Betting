@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ChartColumn, ChevronRight, Mail, MessagesSquare, RefreshCw, Search, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { memberRequest, type Invitation, type Member, type Ticket } from '../membership';
 import { BusinessFinance } from './BusinessFinance';
-import { ClientInvitations } from './ClientInvitations';
+import { ClientInvitations, SignupShortcut } from './ClientInvitations';
 import { MemberHelp } from './MemberHelp';
 
 type Totals = { netCents: number; peakCents: number; commissionCents: number };
@@ -244,7 +244,7 @@ function GettingStarted({ add, outstanding, review }: { add:()=>void; outstandin
     </div>
     <ol className="grid gap-5 border-t border-white/10 p-5 sm:grid-cols-3 sm:gap-7 sm:p-7">
       {[
-        ['Share the invitation', 'Send the draft from your email app. Grant access to the protected site first.'],
+        ['Share the signup link', 'Send the link directly or create an invitation to propose a rate before signup.'],
         ['Approve the account', 'Confirm the verified address and rate here. Your client reviews and accepts the terms.'],
         ['Track results', 'Record each verified settlement, including losses. Use Finances to review commission estimates.'],
       ].map(([title,text],i) => <li key={title} className="flex gap-3">
@@ -333,7 +333,10 @@ export function ClientAdmin({ onClose }: { onClose: () => void }) {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-2xl font-semibold tracking-tight outline-none sm:text-3xl"><ShieldCheck className="hidden text-emerald-300 sm:block" size={28}/>{selected ? 'Client account' : 'Client management'}</h1>
-      {!creating && !selected && <button className={primary} onClick={add}><UserPlus size={17}/>Add client</button>}
+      {!creating && !selected && <div className="flex flex-wrap items-center gap-2">
+        {tab==='Clients' && <SignupShortcut/>}
+        <button className={primary} onClick={add}><UserPlus size={17}/>Add client</button>
+      </div>}
     </div>
     {!selected && <nav aria-label="Business tools" className="grid grid-cols-2 gap-1 rounded-2xl border border-zinc-800 bg-[#0c1114] p-1.5 sm:grid-cols-4">
       {panels.map(([name,Icon])=><button key={name} aria-label={name} aria-pressed={tab===name}
