@@ -26,7 +26,9 @@ export function MemberLogin({ onLogin, initialError = '' }: {
   onLogin: () => Promise<void>;
   initialError?: string;
 }) {
-  const [screen, setScreen] = useState<Screen>('login');
+  // The signup URL is a navigation shortcut only. It carries no identity or access rights.
+  const [invited] = useState(() => !location.hash && new URLSearchParams(location.search).get('signup') === '1');
+  const [screen, setScreen] = useState<Screen>(invited ? 'signup' : 'login');
   const [error, setError] = useState(initialError);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,6 +64,7 @@ export function MemberLogin({ onLogin, initialError = '' }: {
   }, [screen]);
 
   function switchTo(next: Screen, notice = '') {
+    if (invited && next === 'login') history.replaceState(history.state, '', location.pathname);
     recovery.current = '';
     setScreen(next);
     setVisible(false);
@@ -122,6 +125,7 @@ export function MemberLogin({ onLogin, initialError = '' }: {
         <div className="px-5 pb-4 pt-6 sm:px-8 sm:pb-6 sm:pt-8">
           <h1 id="login-heading" ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-white focus:outline-none">{title}</h1>
           {description && <p className="mt-2 text-sm leading-relaxed text-zinc-300">{description}</p>}
+          {invited && screen === 'signup' && <p className="mt-3 text-sm text-emerald-200">Use the email address on your invitation and choose your own private password.</p>}
           {message && <p role="status" className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm text-emerald-200">{message}</p>}
           {error && <p role="alert" className="mt-4 rounded-xl border border-rose-400/20 bg-rose-400/10 p-3 text-sm text-rose-200">{error}</p>}
           <form key={screen} method="post" onSubmit={submit} aria-busy={busy} className="mt-5">

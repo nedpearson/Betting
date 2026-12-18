@@ -105,3 +105,14 @@ test('Recovery uses only the explicit reset request. Confirmation links never es
   expect(new URL(page.url()).hash).toBe('');
   expect(calls).toHaveLength(2);
 });
+
+test('invitation opens signup without granting privileges and honors a recovery link first', async ({page})=>{
+  const {calls} = await mockAccess(page);
+  await page.goto('/?signup=1');
+  await expect(page.getByRole('heading',{name:'Create an account'})).toBeVisible();
+  await expect(page.getByLabel('Email address')).toHaveValue('');
+  await page.goto('/?signup=1#type=recovery&access_token=sample');
+  await expect(page.getByRole('heading',{name:'Choose a new password'})).toBeVisible();
+  expect(page.url()).not.toContain('access_token');
+  expect(calls).toEqual([]);
+});

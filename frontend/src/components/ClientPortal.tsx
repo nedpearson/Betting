@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight, BarChart3, Bookmark, CirclePause, Clock3, FileText, LogOut,
-  Plus, RefreshCw, ShieldCheck, Trash2, Wallet,
+  Plus, RefreshCw, ShieldCheck, Trash2, Wallet, MessagesSquare, Check,
 } from 'lucide-react';
 import { memberRequest, type Member } from '../membership';
+import { MemberHelp } from './MemberHelp';
 import { kalshiSeriesUrl } from '../marketPresentation';
 import { portfolioMoney, portfolioTimestamp } from './portfolioDisplay';
 
@@ -105,6 +106,16 @@ function Access({ user, reload }: Pick<ClientProps, 'user' | 'reload'>) {
   const { run, error, busy } = useAction();
   const pending = user.status === 'pending';
   return <section className={panel + ' mx-auto mt-8 max-w-lg'}>
+    {user.status !== 'suspended' && <ol className="mb-6 grid grid-cols-3 gap-2 border-b border-zinc-800 pb-5 text-center text-xs" aria-label="Account setup">
+      {['Email verified', 'Admin approval', 'Review terms'].map((step,i) => {
+        const current = pending ? 1 : 2;
+        return <li key={step} aria-current={i === current ? 'step' : undefined} className={i <= current ? 'text-emerald-200' : 'text-zinc-400'}>
+          <span className={'mx-auto mb-2 grid size-7 place-items-center rounded-full ' + (i < current ? 'bg-emerald-300 text-zinc-950' : i === current ? 'border border-emerald-300' : 'border border-zinc-700')}>
+            {i < current ? <Check size={15} aria-label="Complete"/> : i+1}
+          </span>{step}
+        </li>;
+      })}
+    </ol>}
     {user.status !== 'active' ? <>
       <h2 className={heading}>{pending ? <Clock3 className={accent} /> : <CirclePause className={accent} />}
         {pending ? 'Awaiting approval' : 'Account suspended'}</h2>
@@ -272,6 +283,7 @@ export function ClientPortal(props: ClientProps) {
   const { user, logout, children } = props;
   const { error, busy, run } = useAction();
   const [showMarkets, setShowMarkets] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [callback] = useState(() => new URLSearchParams(window.location.search).get('kalshi'));
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -296,15 +308,19 @@ export function ClientPortal(props: ClientProps) {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{canResearch && showMarkets ? 'Market research' : 'My account'}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{helpOpen && user.status !== 'suspended' ? 'Account support' : canResearch && showMarkets ? 'Market research' : 'My account'}</h1>
             {user.status === 'active' && <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300">Active</span>}
           </div>
           <p className={detail + ' mt-1 break-all'}>{user.username} · {user.email}</p>
         </div>
-        {canResearch && <button className={secondary} onClick={() => setShowMarkets(!showMarkets)}>{showMarkets ? 'My account' : 'Market research'}</button>}
+        <div className="flex flex-wrap gap-2">
+          {canResearch && !helpOpen && <button className={secondary} onClick={() => setShowMarkets(!showMarkets)}>{showMarkets ? 'My account' : 'Market research'}</button>}
+          {user.status !== 'suspended' && <button className={secondary} onClick={() => setHelpOpen(!helpOpen)}><MessagesSquare size={16}/>{helpOpen ? 'Back to account' : 'Get help'}</button>}
+        </div>
       </div>
       {error}
-      {!approved ? <Access key={user.feeVersion} user={user} reload={props.reload} /> :
+      {helpOpen && user.status !== 'suspended' ? <MemberHelp/> :
+        !approved ? <Access key={user.feeVersion} user={user} reload={props.reload} /> :
         canResearch && showMarkets ? children :
           <>
             {callback === 'failed' && <p role="alert" className="mb-4 text-sm text-amber-300">Kalshi could not verify this connection. Try again from your account.</p>}
