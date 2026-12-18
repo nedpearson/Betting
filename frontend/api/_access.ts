@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { kalshiClientAllowed } from './_client_kalshi.js';
 import type { Member } from '../src/membership.js';
 
 export class AccountError extends Error {
@@ -57,6 +58,7 @@ export async function db(op:string,args:Record<string,unknown>={},token?:string)
     case 'duplicate': throw new AccountError(409,'That statement reference is already recorded.');
     case 'inviteExists': throw new AccountError(409,'This email already has a current invitation. Open Invitations to share it again.');
     case 'memberExists': throw new AccountError(409,'This email already has an account. Check the client directory.');
+    case 'rateLocked': throw new AccountError(409,'This month already has a settlement. Change the rate next UTC month, before recording any new results.');
     case 'invalid': invalid();
     case 'version': throw new AccountError(409,'The account has changed. Refresh before continuing.');
     case 'consent': throw new AccountError(403,'The current commission terms must be accepted first.');
@@ -124,7 +126,7 @@ export async function identity(req:any,res:any,refresh=false) {
   const id = user.id;
   return {
     user:{...user,marketEnabled:process.env.KALSHI_CLIENT_MARKETS==='true',
-      syncEnabled:process.env.KALSHI_CLIENT_SYNC==='true'},
+      syncEnabled:user.role==='client' && kalshiClientAllowed(id)},
     rpc:(op:string,args:Record<string,unknown>={})=>db(op,{...args,actor:id},token),
   };
 }

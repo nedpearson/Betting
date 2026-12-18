@@ -44,7 +44,7 @@ async function setup(page: Page, baseURL: string, entries: typeof statements | n
   return page.getByRole('region', { name: 'Financial dashboard' });
 }
 
-test('finance filters by UTC and client, carries prior losses and exports just the selected rows', async ({ page, baseURL }) => {
+test('finance filters by whole UTC month and client, carries prior losses and exports just the selected rows', async ({ page, baseURL }) => {
   const report = await setup(page, baseURL!, statements);
   await expect(report.locator('dd')).toHaveText(['$4.00', '$30.01', '2', '3']);
   const months = report.getByRole('region', { name: 'Monthly commission' });
@@ -54,26 +54,58 @@ test('finance filters by UTC and client, carries prior losses and exports just t
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   const download = report.getByRole('button', { name: 'Export CSV' });
-  await report.getByLabel('From', { exact: true }).fill('2025-02-01');
-  await report.getByLabel('Through', { exact: true }).fill('2025-01-31');
+  await report.getByRole('combobox', { name: 'From month' }).selectOption('2025-02');
+  await report.getByRole('combobox', { name: 'Through month' }).selectOption('2025-01');
   await expect(report.getByRole('alert')).toBeVisible();
   await expect(download).toBeDisabled();
-  await report.getByLabel('Through', { exact: true }).fill('2025-02-01');
+  await report.getByRole('combobox', { name: 'Through month' }).selectOption('2025-02');
   await expect(report.locator('dd')).toHaveText(['$4.00', '$65.01', '2', '2']);
-  await report.getByRole('combobox').selectOption(cam.id);
+  await months.locator('summary').click();
+  await expect(months.getByText('Net $25.01 · 15% rate')).toBeVisible();
+  await expect(months.getByText('Net $40.00 · 10% rate')).toBeVisible();
+  await report.getByRole('combobox', { name: 'Client' }).selectOption(cam.id);
   await expect(report.locator('dd')).toHaveText(['$0.00', '$25.01', '1', '1']);
   const event = page.waitForEvent('download');
   await download.click();
   const csv = await readFile(await (await event).path(), 'utf8');
   expect(csv.split('\r\n')).toEqual([
-    expect.stringContaining('Estimated commission (USD)'),
-    '"cam","c-2","2025-02-01T00:00:00.000Z",25.01,15.00,0.00',
+    expect.stringContaining('Signed change in estimated commission (USD)'),
+    '"cam","c-2","2025-02-01T00:00:00.000Z","2025-02",Past month,25.01,15.00,0.00',
   ]);
   await report.getByRole('button', { name: 'Clear filters' }).click();
   await expect(report.locator('dd')).toHaveText(['$4.00', '$30.01', '2', '3']);
   await report.getByRole('button', { name: /cam/ }).click();
   await expect(page.getByRole('heading', { name: 'Client account' })).toBeVisible();
   await expect(page.getByText('c-1', { exact: true })).toBeVisible();
+});
+
+test('a same-month loss reverses the estimate without reducing prior months or another client', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2025-03-29T12:00:00Z'));
+  const report = await setup(page, baseURL!, [
+    { clientId: jay.id, reference: 'prior', settledAt: '2025-02-28T23:59:59Z', rateBps: 1000, netCents: 4000, commissionCents: 400 },
+    { clientId: jay.id, reference: 'profit', settledAt: '2025-03-01T00:00:00Z', rateBps: 1000, netCents: 10000, commissionCents: 1000 },
+    { clientId: jay.id, reference: 'loss', settledAt: '2025-03-28T00:00:00Z', rateBps: 1000, netCents: -10000, commissionCents: -1000 },
+    { clientId: cam.id, reference: 'other', settledAt: '2025-03-26T12:00:00Z', rateBps: 1500, netCents: 2000, commissionCents: 300 },
+  ]);
+  await expect(report.locator('dd')).toHaveText(['$7.00', '$60.00', '2', '4']);
+  await report.getByRole('combobox', { name: 'Client' }).selectOption(jay.id);
+  await expect(report.locator('dd')).toHaveText(['$4.00', '$40.00', '1', '3']);
+  await report.getByRole('combobox', { name: 'From month' }).selectOption('2025-03');
+  await expect(report.locator('dd')).toHaveText(['$0.00', '$0.00', '1', '2']);
+  const summary = report.locator('summary');
+  await expect(summary).toContainText('Provisional');
+  await expect(summary).toContainText('$0.00');
+  await summary.click();
+  await expect(report.getByText('Net $0.00 · 10% rate')).toBeVisible();
+  const event = page.waitForEvent('download');
+  await report.getByRole('button', { name: 'Export CSV' }).click();
+  const csv = await readFile(await (await event).path(), 'utf8');
+  expect(csv.split('\r\n')).toEqual([
+    expect.stringContaining('Monthly rate (%)'),
+    '"jay","profit","2025-03-01T00:00:00.000Z","2025-03",Provisional,100.00,10.00,10.00',
+    '"jay","loss","2025-03-28T00:00:00.000Z","2025-03",Provisional,-100.00,10.00,-10.00',
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('finance distinguishes an empty ledger from a failed request', async ({ page, baseURL }) => {

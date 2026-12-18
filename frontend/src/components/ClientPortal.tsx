@@ -4,6 +4,7 @@ import {
   Plus, RefreshCw, ShieldCheck, Trash2, Wallet, MessagesSquare, Check,
 } from 'lucide-react';
 import { memberRequest, type Member } from '../membership';
+import { monthKey, summarizeMonths } from '../commission';
 import { MemberHelp } from './MemberHelp';
 import { kalshiSeriesUrl } from '../marketPresentation';
 import { portfolioMoney, portfolioTimestamp } from './portfolioDisplay';
@@ -126,11 +127,13 @@ function Access({ user, reload }: Pick<ClientProps, 'user' | 'reload'>) {
       <h2 className={heading}><ShieldCheck className={accent} />Review commission terms</h2>
       <div className="my-5 border-y border-zinc-800 py-4">
         <strong className="text-3xl font-semibold text-emerald-300">{rate(user.rateBps)}</strong>
-        <p className="mt-1 text-sm">of new net settled profit above your previous peak</p>
+        <p className="mt-1 text-sm">of new profit above your previous month-end high</p>
       </div>
-      <p className={detail}>Only settled results recorded by the administrator count. Losses and exchange fees reduce your net profit.
-        You recover any losses before more commission accrues.</p>
-      <p className={detail + ' mt-3'}>This rate applies going forward once accepted. This app estimates commission and does not charge you automatically.</p>
+      <p className={detail}>Each UTC calendar month, we total the settled gains and losses your administrator records after exchange fees.
+        The estimate applies only to the amount by which your cumulative profit exceeds its highest previous month-end value, starting at $0.</p>
+      <p className={detail + ' mt-3'}>Losses carry forward until recovered. This rate applies after you accept.
+        The first recorded settlement locks that month’s rate. Later losses can reduce the same month’s estimate to zero.</p>
+      <p className="mt-3 text-sm text-emerald-200">These are estimates only. Accepting does not authorize a debit. No payments are collected.</p>
       <label className="mt-5 flex cursor-pointer items-center gap-3 text-sm">
         <input type="checkbox" className="h-5 w-5 shrink-0 accent-emerald-300" checked={consent}
           onChange={event => setConsent(event.target.checked)} />I agree to these commission terms.
@@ -244,38 +247,77 @@ function Amount({label, value}: {label: string; value: number | null}) {
     <dd className="mt-1 wrap-anywhere text-lg font-semibold tabular-nums">{money(value)}</dd></div>;
 }
 
+const monthLabel = (month: string) => new Date(month + '-01T00:00:00Z').toLocaleDateString('en-US', {
+  month: 'long', year: 'numeric', timeZone: 'UTC',
+});
+
+function MonthlyStatement({data}: {data: Statement}) {
+  const key = monthKey(new Date().toISOString());
+  const months = summarizeMonths(data.entries);
+  const current = months.find(row => row.month === key);
+  const previous = months.filter(row => row.month < key).reverse();
+  const last = previous[0];
+  return <>
+    <section aria-label="Provisional monthly estimate" className="my-5 rounded-xl border border-emerald-300/15 bg-emerald-300/5 p-4">
+      <h3 className="text-sm font-semibold text-emerald-200">{monthLabel(key)} UTC · Provisional</h3>
+      <dl className="mt-3 grid grid-cols-2 gap-4">
+        <Amount label="Net settled this month" value={current?.netCents ?? 0} />
+        <Amount label="New profit above peak" value={current?.eligibleCents ?? 0} />
+        <div className="col-span-full border-t border-emerald-300/15 pt-3">
+          <dt className="text-xs text-zinc-300">Estimated commission this month</dt>
+          <dd className="mt-1 wrap-anywhere text-3xl font-semibold tabular-nums text-emerald-300">{money(current?.commissionCents ?? 0)}</dd>
+        </div>
+      </dl>
+      <p className={detail + ' mt-2'}>{current
+        ? 'Later settlements can raise or lower this estimate. The first recorded settlement locks the rate for the month.'
+        : 'No settlements recorded this month.'}</p>
+    </section>
+    <dl aria-label="Cumulative totals" className="my-5 grid grid-cols-2 gap-4 rounded-xl bg-[#080c0e] p-4">
+      <Amount label="Total net settled" value={data.netCents} />
+      <Amount label="Prior month-end high" value={last?.closingPeakCents ?? 0} />
+      <Amount label="Loss left to recover" value={current?.lossCarryCents ?? last?.lossCarryCents ?? 0} />
+      <Amount label="Total estimates including this month" value={data.commissionCents} />
+    </dl>
+    {previous.length > 0 && <section className="mb-5" aria-label="Monthly history">
+      <h3 className="text-sm font-semibold">Previous months · UTC</h3>
+      <ul className="mt-2 max-h-64 divide-y divide-zinc-800 overflow-y-auto">
+        {previous.map(row => <li key={row.month} className="py-3 text-sm tabular-nums">
+          <div className="flex flex-wrap justify-between gap-2">
+            <strong>{monthLabel(row.month)}</strong>
+            <span className="text-emerald-200">Estimate {money(row.commissionCents)}</span>
+          </div>
+          <p className="mt-1 text-zinc-400">Net {money(row.netCents)} · New profit above peak {money(row.eligibleCents)}</p>
+        </li>)}
+      </ul>
+    </section>}
+    <h3 className="text-sm font-semibold">Settlements · UTC</h3>
+    {data.entries.length === 0 ? <p className={detail + ' mt-2'}>No settlements recorded yet.</p> : <>
+      <p className={detail + ' mt-1'}>Each adjustment shows the change in that month’s estimate. Add the signed adjustments for the monthly total.</p>
+      <ul aria-label="Settlement adjustments" className="mt-2 max-h-96 divide-y divide-zinc-800 overflow-y-auto">
+        {data.entries.map(row => <li key={row.reference} className="py-3 text-sm">
+          <p className="break-all font-mono">{row.reference}</p>
+          <p className="mt-1 text-xs text-zinc-400">{new Date(row.settledAt).toISOString().slice(0, 19).replace('T', ' ')} UTC</p>
+          <div className="mt-2 flex flex-wrap justify-between gap-2 tabular-nums">
+            <span>Net {money(row.netCents)}</span>
+            <span className="text-zinc-300">Adjustment ({rate(row.rateBps)}) {row.commissionCents > 0 ? '+' : ''}{money(row.commissionCents)}</span>
+          </div>
+        </li>)}
+      </ul>
+    </>}
+  </>;
+}
+
 function Ledger({rateBps}: {rateBps: number}) {
   const { data, refresh, error } = usePanel<Statement>('ledger');
   return <section className={panel} aria-label="Commission statement">
     <div className="flex items-center justify-between">
       <h2 className={heading}><FileText className={accent} />Commission statement</h2>{refresh}
     </div>
-    <p className={detail}>Your current rate is <strong className="text-white">{rate(rateBps)}</strong> of net settled profit above your previous peak.
-      Losses and fees count first.</p>
+    <p className={detail}>Your rate is <strong className="text-white">{rate(rateBps)}</strong> of new net settled profit after fees above your highest previous month-end total.
+      Losses carry forward until recovered.</p>
     {error}
-    {data && <>
-      <dl className="my-5 grid grid-cols-2 gap-4 rounded-xl bg-[#080c0e] p-4">
-        <Amount label="Net settled profit" value={data.netCents} />
-        <Amount label="Peak profit" value={data.peakCents} />
-        <div className="col-span-full border-t border-zinc-800 pt-4">
-          <dt className="text-xs text-zinc-400">Estimated commission</dt>
-          <dd className="mt-1 wrap-anywhere text-3xl font-semibold tabular-nums text-emerald-300">{money(data.commissionCents)}</dd>
-        </div>
-      </dl>
-      <h3 className="text-sm font-semibold">Settlements</h3>
-      {data.entries.length === 0 ? <p className={detail + ' mt-2'}>No settlements recorded yet.</p> :
-        <ul className="mt-2 max-h-96 divide-y divide-zinc-800 overflow-y-auto">
-          {data.entries.map(row => <li key={row.reference} className="py-3 text-sm">
-            <p className="break-all font-mono">{row.reference}</p>
-            <p className="mt-1 text-xs text-zinc-400">{portfolioTimestamp(row.settledAt)}</p>
-            <div className="mt-2 flex flex-wrap justify-between gap-2 tabular-nums">
-              <span>Net {money(row.netCents)}</span>
-              <span className="text-zinc-300">Commission ({rate(row.rateBps)}) {money(row.commissionCents)}</span>
-            </div>
-          </li>)}
-        </ul>}
-    </>}
-    <p className={detail + ' mt-4 border-t border-zinc-800 pt-4'}>Only settlements recorded by the administrator appear here. No automatic charges.</p>
+    {data && <MonthlyStatement data={data} />}
+    <p className={detail + ' mt-4 border-t border-zinc-800 pt-4'}>Only settlements recorded by the administrator appear here. These estimates do not authorize debits. No payments are collected.</p>
   </section>;
 }
 

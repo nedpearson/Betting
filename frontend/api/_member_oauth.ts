@@ -2,7 +2,7 @@
 // session and checks the action, method and same-origin POST before delegation.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import {
-  KALSHI_ISSUER, authorizationUrl, exchangeCode, kalshiClientEnabled, readPortfolio,
+  KALSHI_ISSUER, authorizationUrl, exchangeCode, kalshiClientAllowed, readPortfolio,
   refreshTokens, revokeTokens, type KalshiTokens,
 } from './_client_kalshi.js';
 
@@ -178,7 +178,7 @@ export async function memberOAuth(req: any, res: any, op: string, user: Client, 
   const production = req.headers.host === HOST &&
     (!req.headers['x-forwarded-proto'] || req.headers['x-forwarded-proto'] === 'https') &&
     (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production');
-  const approved = user.syncEnabled && kalshiClientEnabled() && user.status === 'active' &&
+  const approved = user.syncEnabled && kalshiClientAllowed(user.id) && user.status === 'active' &&
     Number.isSafeInteger(user.feeVersion) && user.feeVersion > 0 && user.acceptedVersion === user.feeVersion;
   if (!production || user.role !== 'client' || (op !== 'disconnect' && !approved)) {
     return isCallback ? redirect(false) : res.status(403).json({ error: 'Kalshi linking is unavailable.' });

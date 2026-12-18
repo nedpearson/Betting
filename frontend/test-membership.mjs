@@ -216,3 +216,23 @@ test('pending members can seek help without impersonating another person or chan
   assert.equal((await invoke('replyTicket',spoof)).status,403);
   assert.ok(blocked.every(c=>c.body.op==='session'));
 });
+
+test('pilot availability is server-owned and monthly rate changes fail with a clear message',async t=>{
+  const env = { KALSHI_CLIENT_SYNC:'true', KALSHI_CLIENT_PILOT_IDS:member.id };
+  for (const [k,v] of Object.entries(env)) {
+    const previous=process.env[k];
+    process.env[k]=v;
+    t.after(()=>{if(previous===undefined) delete process.env[k];else process.env[k]=previous;});
+  }
+  const headers={'x-boi-member':owner.id};
+  mock(owner,(_url,_init,body)=>body.op==='clients'?json({clients:[member]}):json({error:'rateLocked'}));
+  assert.equal((await invoke('clients',undefined,headers)).body.clients[0].syncEnabled,true);
+  assert.equal((await invoke('session',undefined,headers)).body.user.syncEnabled,false);
+  const rate=await invoke('manage',{id:member.id,status:'active',rateBps:875,version:4},headers);
+  assert.equal(rate.status,409);
+  assert.match(rate.body.error,/next UTC month/);
+  mock(member);
+  assert.equal((await invoke('session')).body.user.syncEnabled,true);
+  delete process.env.KALSHI_CLIENT_PILOT_IDS;
+  assert.equal((await invoke('session')).body.user.syncEnabled,false);
+});

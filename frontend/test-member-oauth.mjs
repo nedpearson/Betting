@@ -17,7 +17,8 @@ const access = 'test-access';
 const refresh = 'test-refresh';
 
 function setup(t) {
-  const env = { BOI_MEMBER_GATE: randomBytes(32).toString('base64url'), KALSHI_CLIENT_SYNC: 'true', VERCEL_ENV: 'production' };
+  const env = { BOI_MEMBER_GATE: randomBytes(32).toString('base64url'), KALSHI_CLIENT_SYNC: 'true',
+    KALSHI_CLIENT_PILOT_IDS: 'all', VERCEL_ENV: 'production' };
   for (const [name, value] of Object.entries(env)) {
     const previous = process.env[name];
     process.env[name] = value;
@@ -128,6 +129,49 @@ test('client role, active status, fee consent, provider switch and production ho
   process.env.BOI_MEMBER_GATE = 'short';
   assert.equal((await call(store, 'connect')).code, 503);
   assert.equal(store.row, null);
+  assert.equal(store.fetch.mock.callCount(), 0);
+});
+
+test('pilot allows only named members and rechecks callbacks and reads without blocking disconnect', async t => {
+  const store = setup(t);
+  const otherId = randomUUID();
+  process.env.KALSHI_CLIENT_PILOT_IDS = otherId;
+  assert.equal((await call(store, 'connect')).code, 403);
+  assert.equal((await call(store, 'portfolio')).code, 403);
+  assert.deepEqual(store.ops, []);
+
+  process.env.KALSHI_CLIENT_PILOT_IDS = otherId + ', ' + who.id.toUpperCase();
+  const flow = await start(store);
+  delete process.env.KALSHI_CLIENT_PILOT_IDS;
+  await finish(store, flow, false);
+  assert.equal(store.fetch.mock.callCount(), 0);
+
+  process.env.KALSHI_CLIENT_PILOT_IDS = who.id;
+  await finish(store, await start(store));
+  assert.equal((await call(store, 'portfolio')).body.connected, true);
+  const requests = store.fetch.mock.callCount();
+  process.env.KALSHI_CLIENT_PILOT_IDS = otherId;
+  assert.equal((await call(store, 'portfolio')).code, 403);
+  assert.equal(store.fetch.mock.callCount(), requests);
+  assert.equal((await call(store, 'disconnect', { user: { syncEnabled: false } })).body.revoked, true);
+  assert.equal(store.row, null);
+  assert.deepEqual(store.revoked.sort(), ['test-access1', 'test-refresh1']);
+});
+
+test('empty, malformed or mixed pilot settings cannot enable access even with a matching ID', async t => {
+  const store = setup(t);
+  delete process.env.KALSHI_CLIENT_PILOT_IDS;
+  assert.equal((await call(store, 'connect')).code, 403);
+  for (const value of ['', ' ', 'ALL', ' all ', '*', 'all,' + who.id, who.id + ',',
+    who.id + ',invalid', who.id + ',00000000-0000-0000-0000-000000000000']) {
+    process.env.KALSHI_CLIENT_PILOT_IDS = value;
+    assert.equal((await call(store, 'connect')).code, 403);
+  }
+  process.env.KALSHI_CLIENT_PILOT_IDS = 'all';
+  assert.equal((await call(store, 'connect', { user: { id: 'invalid' } })).code, 403);
+  process.env.KALSHI_CLIENT_SYNC = 'false';
+  assert.equal((await call(store, 'connect')).code, 403);
+  assert.deepEqual(store.ops, []);
   assert.equal(store.fetch.mock.callCount(), 0);
 });
 

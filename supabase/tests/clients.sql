@@ -46,14 +46,14 @@ begin
   obj:=obj||jsonb_build_object('settledAt',now(),'version',2);
   for i in 1..4 loop
     r:=public.boi_member(gate,'settle',obj||jsonb_build_object('reference','ref'||i,'netCents',(array[10000,-7000,6000,3000])[i]));
-    assert (r->>'commissionCents')::int=(array[1500,0,0,300])[i];
+    assert (r->>'commissionCents')::int=(array[1500,-1050,900,450])[i];
   end loop;
   assert public.boi_member(gate,'settle',obj||'{"reference":"REF1","netCents":12}')->>'error'='duplicate';
   assert public.boi_member(gate,'settle',obj||jsonb_build_object('reference','late','netCents',22,'settledAt',now()-interval '1 minute'))->>'error'='chronology';
   assert public.boi_member(gate,'ledger',obj)->>'commissionCents'='1800';
-  assert public.boi_member(gate,'manage',obj||'{"rateBps":2000}')->>'success'='true';
+  assert public.boi_member(gate,'manage',obj||'{"rateBps":2000}')->>'error'='rateLocked';
+  assert public.boi_member(gate,'manage',obj||'{"status":"suspended"}')->>'success'='true';
   assert public.boi_member(gate,'settle',obj||'{"version":3}')->>'error'='consent';
-  assert public.boi_member(gate,'manage',obj||'{"status":"suspended","version":3}')->>'success'='true';
   perform set_config('request.jwt.claims',jsonb_build_object('sub',c,'session_id',c)::text,true);
   assert public.boi_member(gate,'connection',jsonb_build_object('actor',c))->>'error'='forbidden';
   assert public.boi_member(gate,'unlink',jsonb_build_object('actor',c))->>'sealed'=repeat('x',64);

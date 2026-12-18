@@ -59,6 +59,7 @@ test('add a client from an empty directory, share privately and revoke only afte
   const changes = await setup(page, baseURL!);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Add client').click();
+  await expect(page.getByText(/Enter 0 for free access/)).toContainText('first recorded settlement locks that month’s rate');
   await page.getByLabel('Client email').fill('Cam@Example.test');
   await page.getByLabel('Name (optional)').fill('Cam');
   await page.getByLabel('Commission rate (%)').fill('12.345');
@@ -74,6 +75,10 @@ test('add a client from an empty directory, share privately and revoke only afte
   expect(draft.searchParams.get('body')).not.toMatch(/vercel|bypass/i);
   expect(draft.pathname).toBe(example.email);
   expect(draft.searchParams.get('body')).toContain('12.34%');
+  expect(draft.searchParams.get('body')).toContain('UTC calendar month');
+  expect(draft.searchParams.get('body')).toContain('highest previous month-end value');
+  expect(draft.searchParams.get('body')).toContain('Losses carry forward until recovered');
+  expect(draft.searchParams.get('body')).toContain('does not authorize a debit');
   expect(draft.searchParams.get('body')).toContain('No payments are collected.');
   await button('Copy invitation').click();
   expect(await page.evaluate(() => document.documentElement.dataset.copied)).toBe(draft.searchParams.get('body'));

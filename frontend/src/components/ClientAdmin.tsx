@@ -4,6 +4,7 @@ import { memberRequest, type Invitation, type Member, type Ticket } from '../mem
 import { BusinessFinance } from './BusinessFinance';
 import { ClientInvitations, SignupShortcut } from './ClientInvitations';
 import { MemberHelp } from './MemberHelp';
+import { monthKey, previewSettlement } from '../commission';
 
 type Totals = { netCents: number; peakCents: number; commissionCents: number };
 type Client = Member & Totals & { acceptedAt: string | null };
@@ -25,7 +26,7 @@ const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-x
 const primary = button + ' bg-emerald-300 text-zinc-950 enabled:hover:bg-emerald-200';
 const secondary = button + ' border border-zinc-700 text-zinc-200 enabled:hover:bg-zinc-800';
 const danger = button + ' border border-rose-400/30 text-rose-300 enabled:hover:bg-rose-400/10';
-const explanation = 'Commission estimates apply only to net profit above each client’s previous peak. Clients recover losses first. No payments are collected.';
+const explanation = 'Estimates use calendar months in UTC. Net profits after fees must first recover losses and exceed the prior month-end high. A loss can reduce this month’s estimate. No payments are collected.';
 
 // Parse decimal input as integers, so a cent or basis point cannot be lost to float truncation.
 function hundredths(input: string): number | null {
@@ -80,7 +81,7 @@ function Statements({ client, ledger, review }: { client: Client; ledger: Ledger
     <p className="mt-2 text-sm leading-relaxed text-zinc-400">{explanation}</p>
     {!eligible && <p className="mt-4 text-sm text-amber-200">Entries require an active client who has accepted the current rate.</p>}
     {open && eligible && <form onSubmit={submit} className="mt-5 space-y-4 rounded-xl border border-zinc-700 p-3 text-sm text-zinc-300 sm:p-5">
-      <p>Use a verified statement. Enter the settled profit or loss for this period after fees, including losses. Exclude open positions, paper trades, deposits and withdrawals.</p>
+      <p>Use a verified statement. Include gains, losses and fees for one UTC month only. Split statements that cross a month boundary. Exclude open positions, paper trades, deposits and withdrawals.</p>
       <label className="block space-y-2"><span>Unique statement reference</span>
         <input name="reference" autoComplete="off" maxLength={100} className={field} required />
       </label>
@@ -103,7 +104,7 @@ function Statements({ client, ledger, review }: { client: Client; ledger: Ledger
             </div>
             <div className="mt-2 flex flex-wrap justify-between gap-2 tabular-nums">
               <span className={row.netCents < 0 ? 'text-rose-300' : 'text-zinc-200'}>Net {usd(row.netCents)}</span>
-              <span className="text-zinc-300">{rate(row.rateBps)} · Est. commission {usd(row.commissionCents)}</span>
+              <span className="text-zinc-300">{rate(row.rateBps)} · Estimate change {usd(row.commissionCents)}</span>
             </div>
           </li>)}
       </ul>}
@@ -122,8 +123,10 @@ function ClientDetail({ client, refreshed, offer }: { client: Client; refreshed:
   const validRate = bps !== null && bps >= 0 && bps <= 10_000;
   const action = client.status === 'active' ? 'Save rate' : client.status === 'pending' ? 'Approve client' : 'Restore access';
   const suspend = operation?.op === 'manage' && operation.status === 'suspended';
-  const additionalProfit = operation?.op === 'settle' && ledger
-    ? Math.max(0, ledger.netCents + operation.statement.netCents - ledger.peakCents) : 0;
+  const preview = operation?.op === 'settle' && ledger
+    ? previewSettlement(ledger.entries, operation.statement, client.rateBps) : null;
+  const thisMonth = monthKey(new Date().toISOString());
+  const rateLocked = ledger?.entries.some(row => monthKey(row.settledAt) === thisMonth) ?? false;
 
   useEffect(() => {
     let current = true;
@@ -172,8 +175,8 @@ function ClientDetail({ client, refreshed, offer }: { client: Client; refreshed:
       <div className="mt-5 grid grid-cols-2 gap-4 border-t border-zinc-800 pt-5 sm:grid-cols-4">
         <Metric label="Current rate" value={rate(client.rateBps)} />
         <Metric label="Net settled" value={usd((ledger ?? client).netCents)} />
-        <Metric label="Profit peak" value={usd((ledger ?? client).peakCents)} />
-        <Metric label="Est. commission" value={usd((ledger ?? client).commissionCents)} highlight />
+        <Metric label="Peak incl. current month" value={usd((ledger ?? client).peakCents)} />
+        <Metric label="Total est. commission" value={usd((ledger ?? client).commissionCents)} highlight />
       </div>
     </section>
     <div className="grid items-start gap-4 lg:grid-cols-[2fr_3fr]">
@@ -186,14 +189,20 @@ function ClientDetail({ client, refreshed, offer }: { client: Client; refreshed:
           ? 'Rate accepted on ' + utc(client.acceptedAt) + '.'
           : 'The client has yet to accept this rate.'}</p>
         <label className="block space-y-2 text-sm text-zinc-300"><span>Commission rate (%)</span>
-          <input className={field} inputMode="decimal" value={inputRate} onChange={e => setInputRate(e.target.value)} aria-invalid={!validRate} />
+          <input className={field} inputMode="decimal" disabled={rateLocked} value={rateLocked ? String(client.rateBps / 100) : inputRate} onChange={e => setInputRate(e.target.value)} aria-invalid={!rateLocked && !validRate} />
         </label>
-        {!validRate && <p role="alert" className="text-sm text-rose-300">Enter 0 to 100 with up to two decimal places.</p>}
-        <p className="text-sm text-zinc-400">The client must accept any new rate before it applies. Earlier entries stay at their original rates.</p>
-        <button className={primary + ' w-full'} disabled={!validRate || (client.status === 'active' && bps === client.rateBps)}
-          onClick={() => review({ op: 'manage', rateBps: bps!, status: 'active' })}>{action}</button>
+        {!rateLocked && !validRate && <p role="alert" className="text-sm text-rose-300">Enter 0 to 100 with up to two decimal places.</p>}
+        <p className="text-sm text-zinc-400">{rateLocked
+          ? 'Rate locked for this UTC month. You can change it next month before the first settlement.'
+          : 'The client must accept the rate. The first settlement locks it for the rest of that UTC month.'}</p>
+        <button className={primary + ' w-full'} disabled={rateLocked ? client.status === 'active' : !validRate || (client.status === 'active' && bps === client.rateBps)}
+          onClick={() => review({ op: 'manage', rateBps: rateLocked ? client.rateBps : bps!, status: 'active' })}>{action}</button>
         {client.status !== 'suspended' && <button className={danger + ' w-full'}
           onClick={() => review({ op: 'manage', rateBps: client.rateBps, status: 'suspended' })}>Suspend access</button>}
+        <div className="border-t border-zinc-800 pt-4">
+          <h3 className="mb-2 text-sm font-semibold">Kalshi and payments</h3>
+          <p className="text-sm leading-relaxed text-zinc-400">{client.syncEnabled ? 'Read-only linking is available after approval, rate acceptance and the client’s own authorization.' : 'Read-only account linking is off for this client.'} Automatic collection is off. Rate acceptance does not authorize a debit.</p>
+        </div>
         <div className="border-t border-zinc-800 pt-4">
           <button className={secondary + ' w-full'} onClick={() => review({ op: 'sendReset' })}><Mail size={16} /> Send password reset</button>
           <p className="mt-2 text-xs text-zinc-400">Only the client receives the reset link. Passwords stay private.</p>
@@ -210,11 +219,18 @@ function ClientDetail({ client, refreshed, offer }: { client: Client; refreshed:
         {operation.op === 'settle' ? <>
           <p className="break-all">{operation.statement.reference}</p>
           <p className="text-sm">{utc(operation.statement.settledAt)}<br />Net settled <strong>{usd(operation.statement.netCents)}</strong> · Rate {rate(client.rateBps)}</p>
-          <p className="text-sm">New profit above peak {usd(additionalProfit)}<br />Estimated commission <strong>{usd(Math.round(additionalProfit * client.rateBps / 10_000))}</strong></p>
+          {preview && <div className="space-y-1 rounded-xl bg-emerald-300/5 p-3 text-sm tabular-nums">
+            <p className="font-semibold">{preview.month} UTC · Monthly estimate</p>
+            <p>Month net after fees {usd(preview.netCents)}</p>
+            <p>Above prior month-end high {usd(preview.eligibleCents)}</p>
+            <p>Monthly commission <strong>{usd(preview.estimateCents)}</strong></p>
+            <p>Change to estimate {usd(preview.adjustmentCents)}</p>
+            {preview.lossCarryCents > 0 && <p>Losses to recover {usd(preview.lossCarryCents)}</p>}
+          </div>}
           <p className="text-sm text-amber-200">Confirm you verified the statement and included all losses and fees. This entry is permanent.</p>
         </> : operation.op === 'sendReset' ? <p>The client will receive a private reset link by email.</p>
           : suspend ? <p>This client will lose dashboard access.</p>
-          : <p>Set this client’s rate to <strong>{rate(operation.rateBps)}</strong> of new net profit above their previous peak. They must accept the terms to continue.</p>}
+          : <p>Estimate <strong>{rate(operation.rateBps)}</strong> of monthly net settled profit above the previous month-end high after fees and losses. The client must accept the terms. No payments are collected.</p>}
         {operation.op === 'manage' && client.acceptedAt && <p className="text-sm text-amber-200">Record any outstanding settlements first. After this change you can only add entries dated from the next acceptance onward.</p>}
         {error && <p role="alert" className="text-rose-300">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">

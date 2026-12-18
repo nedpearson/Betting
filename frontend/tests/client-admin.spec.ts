@@ -98,7 +98,8 @@ test('statement input checks chronology and cents, preserves losses and requires
   await page.getByLabel('Unique statement reference').fill('S-2');
   await button('Review settlement').click();
   await expect(page.getByRole('dialog')).toContainText('-$35.06');
-  await expect(page.getByRole('dialog')).toContainText('Estimated commission $0.00');
+  await expect(page.getByRole('dialog')).toContainText('Monthly commission $6.49');
+  await expect(page.getByRole('dialog')).toContainText('Change to estimate -$3.51');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   expect(changes).toEqual([]);
   await button('Review settlement').click();
@@ -122,4 +123,21 @@ test('a rate change pauses new statements until accepted and keeps the historica
   await expect(button('Add settlement')).toHaveCount(0);
   await expect(page.getByRole('listitem').filter({ hasText: 'S-1' })).toContainText('10%');
   expect(changes).toEqual([{ op: 'manage', id: active.id, rateBps: 705, status: 'active', version: 1 }]);
+});
+
+test('settling this month locks the rate and reduces the estimate on a loss', async ({page,baseURL})=>{
+  await page.clock.setFixedTime(new Date('2025-01-10T00:00:00Z'));
+  await setup(page,baseURL!);
+  const button=(name:string|RegExp)=>page.getByRole('button',{name});
+  await button(/jay@/).click();
+  await expect(page.getByLabel('Commission rate (%)')).toBeDisabled();
+  await expect(page.getByText(/Rate locked for this UTC month/)).toBeVisible();
+  await expect(button('Suspend access')).toBeEnabled();
+  await button('Add settlement').click();
+  await page.getByLabel('Unique statement reference').fill('S-2');
+  await page.getByLabel('Settlement time (UTC)').fill('2025-01-08T02:00');
+  await page.getByLabel('Net profit or loss (USD)').fill('-100.00');
+  await button('Review settlement').click();
+  await expect(page.getByRole('dialog')).toContainText('Monthly commission $0.00');
+  await expect(page.getByRole('dialog')).toContainText('Change to estimate -$10.00');
 });

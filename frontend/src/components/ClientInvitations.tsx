@@ -94,7 +94,8 @@ function CreateInvitation({ initial, onSave, onCancel }: {
           <input className={field + ' mt-2'} name="rate" inputMode="decimal" defaultValue={initial && initial.rateBps / 100} required aria-describedby="offer-rate" />
         </label>
         <p id="offer-rate" className="col-span-full text-sm leading-relaxed text-zinc-400">
-          Enter 0 for free access. Estimates apply only to new net settled profit above the client’s previous peak. You approve access and the client accepts the rate. No payment is collected.
+          Enter 0 for free access. Each UTC calendar month, estimates apply only to net settled profit after fees above the client’s highest previous month-end total.
+          Losses carry forward. After approval and consent, the first recorded settlement locks that month’s rate. No payments are collected.
         </p>
         {error && <p role="alert" className="col-span-full text-rose-300">{error}</p>}
         <div className="col-span-full flex flex-wrap gap-2">
@@ -115,7 +116,8 @@ function ShareInvitation({ offer, expiresAt }: { offer: Offer; expiresAt?: strin
     offer.name ? 'Hi ' + offer.name + ',' : 'Hello,',
     'You’re invited to Betting by BridgeBox. Open ' + url + ' and register with the email address I invited. Choose your own username and private password. Never share your password or verification code.',
     'Verify your email ' + (expiresAt ? 'by ' + new Date(expiresAt).toUTCString() : 'within seven days of the invitation') + ', then sign in with your username or email. I’ll review your account before you can use the dashboard.',
-    'You’ll review the terms before continuing. The proposed commission is ' + rate(offer.rateBps) + ' of new net settled profit above your prior peak. This is an estimate only. No payments are collected.',
+    'You’ll review the terms before continuing. The proposed commission rate is ' + rate(offer.rateBps) + '. Each UTC calendar month, we apply it only to the portion of net settled profit after fees that brings your cumulative profit above its highest previous month-end value. Losses carry forward until recovered. Your first recorded settlement each month fixes that month’s rate.',
+    'Commission is an estimate only. Accepting the terms does not authorize a debit. No payments are collected.',
   ].join('\r\n\r\n');
   const mail = 'mailto:' + encodeURIComponent(offer.email).replace('%40', '@') +
     '?subject=' + encodeURIComponent('Your invitation to Betting by BridgeBox') + '&body=' + encodeURIComponent(body);

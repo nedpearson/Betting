@@ -29,6 +29,19 @@ export function kalshiClientEnabled(): boolean {
   return process.env.KALSHI_CLIENT_SYNC === 'true';
 }
 
+const memberId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// Check the authenticated app user ID, never a value supplied in the request.
+// One malformed entry closes the entire pilot. Only the literal "all" opens it.
+export function kalshiClientAllowed(id: string): boolean {
+  if (!kalshiClientEnabled() || typeof id !== 'string' || !memberId.test(id)) return false;
+  const pilot = process.env.KALSHI_CLIENT_PILOT_IDS;
+  if (!pilot) return false;
+  if (pilot === 'all') return true;
+  const ids = pilot.split(',').map(value => value.trim().toLowerCase());
+  return ids.every(value => memberId.test(value)) && ids.includes(id.toLowerCase());
+}
+
 function requireEnabled() {
   if (!kalshiClientEnabled()) throw new Error('Client portfolio sync is disabled.');
 }
