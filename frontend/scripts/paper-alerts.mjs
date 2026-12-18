@@ -17,21 +17,54 @@ const setup = {
   message: 'Bitcoin and weather entries and results will appear here. Test notification only. No orders were placed.',
 };
 
-// Do not put the topic in a URL, log, exception, receipt, or client-side code.
-export async function publish(topic, { title, message }, send = fetch) {
-  if (!/^[A-Za-z0-9_-]{32,64}$/.test(topic)) throw Error('Invalid PAPER_NTFY_TOPIC format');
+// Workflow logs are public. Only locally defined categories and recognized
+// status codes may leave this boundary. Never include the request or response.
+class PushFailure extends Error {}
+const providerErrors = new Map([
+  [40007, 'priority rejected'], [40009, 'topic invalid'], [40010, 'topic disallowed'],
+  [40017, 'invalid JSON'], [40101, 'authentication required'], [40301, 'publish forbidden'],
+  [42901, 'request rate limited'], [42904, 'topic capacity reached'],
+  [42908, 'message quota reached'], [42911, 'topic creation limited'],
+  [50301, 'temporarily unavailable'],
+]);
+
+function topicName(value) {
+  const raw = typeof value === 'string' ? value : '';
+  const trimmed = raw.trim();
+  // Accept a copied ntfy.sh subscription without ever following a supplied URL.
+  const name = trimmed.match(/^(?:https:\/\/ntfy\.sh\/)?([A-Za-z0-9_-]{32,64})$/)?.[1];
+  if (!name) throw new PushFailure('ntfy configuration error. Expected a single 32–64 character topic.');
+  if (raw !== trimmed) console.log('ntfy removed surrounding whitespace from the configured topic.');
+  if (name !== trimmed) console.log('ntfy used the topic name from a subscription link.');
+  return name;
+}
+
+export async function publish(value, { title, message }, send = fetch) {
+  const topic = topicName(value);
+  let res;
   try {
-    const res = await send('https://ntfy.sh/', {
+    res = await send('https://ntfy.sh/', {
       method: 'POST', redirect: 'error', credentials: 'omit',
       headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({ topic, title, message, click, priority: 4 }),
     });
-    if (res.ok) {
-      const ack = await res.json();
-      if (ack.event === 'message' && ack.topic === topic && ack.id) return;
-    }
-  } catch { /* Never expose provider responses or request details in a public log. */ }
-  throw Error('ntfy did not confirm delivery');
+  } catch (err) {
+    const reason = err?.name === 'TimeoutError' ? 'timeout'
+      : ['ENOTFOUND', 'EAI_AGAIN'].includes(err?.cause?.code) ? 'DNS failure'
+      : ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(err?.cause?.code)
+        ? 'connection failure' : 'transport failure';
+    throw new PushFailure('ntfy ' + reason);
+  }
+  let body;
+  try { body = await res.json(); } catch { /* No provider text in logs. */ }
+  if (!res.ok) {
+    const status = Number.isInteger(res.status) && res.status >= 300 && res.status <= 599 ? res.status : 'error';
+    const reason = providerErrors.get(body?.code);
+    throw new PushFailure('ntfy HTTP ' + status + (reason ? ' (' + reason + ')' : ''));
+  }
+  if (body?.event !== 'message' || body.topic !== topic || typeof body.id !== 'string' || !body.id) {
+    throw new PushFailure(body ? 'ntfy acknowledgment did not match' : 'ntfy acknowledgment was unreadable');
+  }
 }
 
 // Only fixed GitHub endpoints can receive the job token. Writes are restricted
@@ -142,9 +175,20 @@ export async function runAlerts({ store, topic, test = false, now = Date.now, wa
   const daily = await store.file('daily.jsonl');
   const receipts = await store.file('receipts.jsonl');
   const sent = new Set(receipts.text.trim().split('\n').filter(Boolean).map(s => JSON.parse(s).key));
-  const deliver = async (key, payload) => {
+  const send = async payload => {
     try { await push(topic, payload); }
-    catch { return false; }
+    catch (error) {
+      if (error instanceof PushFailure) throw error;
+      throw new PushFailure('ntfy delivery failed');
+    }
+  };
+  const deliver = async (key, payload) => {
+    try { await send(payload); }
+    catch (error) {
+      if (key === 'setup') throw error;
+      console.warn(error.message);
+      return false;
+    }
     await receipts.append(receipts.text + JSON.stringify({ key, acceptedAt: iso(now()) }) + '\n');
     return true;
   };
@@ -170,9 +214,13 @@ export async function runAlerts({ store, topic, test = false, now = Date.now, wa
     // On the final pass drain journal settlements without new exchange calls.
     if (now() >= stop && !sent.has('setup')) return;
     if (!sent.has('setup')) {
-      if (!await deliver('setup', setup)) throw Error('ntfy setup not confirmed');
+      await deliver('setup', setup);
+      console.log('ntfy accepted the setup notification.');
       sent.add('setup');
-    } else if (testing) await push(topic, setup);
+    } else if (testing) {
+      await send(setup);
+      console.log('ntfy accepted the test notification.');
+    }
     testing = false;
     const { wake, failed } = await notifyTrades(journal, { sent, deliver, settle: lookup, now });
     if (failed && (++retries >= 3 || now() >= deadline)) throw Error('ntfy delivery pending. Next run will retry.');
