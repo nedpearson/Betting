@@ -9,7 +9,7 @@ globalThis.fetch=async(url,init={})=>{seen.push({url:String(url),method:init.met
   // Mirror backend/boi/api.py: POST /api/kill_switch returns only {status,time}.
   const isHaltPost=init.method==='POST'&&String(url).endsWith('/api/kill_switch');
   return new Response(JSON.stringify(ok?(isHaltPost?{status:'HALTED',time:'t'}:{status:backendHalted?'HALTED':'ACTIVE',is_halted:backendHalted}):{detail:'Invalid admin token'}),{status:ok?200:401,headers:{'content-type':'application/json'}})};
-const {default:handler}=await import('./api/kill_switch.ts');
+const {default:handler}=await import('./api/_owner_kill_switch.ts');
 const call=async(method,query={},body={})=>{let out={};const res={setHeader(){},status(c){out.code=c;return this},json(d){out.data=d;return this}};await handler({method,query,body},res);return out};
 test('halt and resume reach the backend with the server-side admin token',async()=>{
   const halt=await call('POST');assert.equal(halt.code,200);assert.equal(seen.at(-1).auth,'Bearer server-secret');assert.equal(backendHalted,true);assert.equal(halt.data.is_halted,true,'status-only HALTED must read as halted');

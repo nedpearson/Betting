@@ -3,7 +3,7 @@ import {register} from 'node:module';
 // Vercel resolves './x.js' to './x.ts'; mirror that for Node's test runner.
 register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){try{return await n(s,c)}catch(e){if(s.startsWith('.')&&s.endsWith('.js'))return n(s.slice(0,-3)+'.ts',c);throw e}}`));
 delete process.env.BOI_BACKEND_URL;delete process.env.VITE_BACKEND_URL;process.env.VERCEL='1';
-const {default:handler}=await import('./api/kill_switch.ts');
+const {default:handler}=await import('./api/_owner_kill_switch.ts');
 const call=async(method,query={},body={})=>{let out={};const res={setHeader(){},status(c){out.code=c;return this},json(d){out.data=d;return this}};await handler({method,query,body},res);return out};
 test('without an order service, halt state is not faked in memory',async()=>{
   delete process.env.BOI_TRADING_HALTED;

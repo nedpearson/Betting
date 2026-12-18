@@ -1,8 +1,9 @@
+import { ownerRoute } from './_access.js';
 import { isUncertifiedWeather } from '../src/weatheredge.js';
 import { tryProxyToBackend } from './_backend.js';
 import { evaluateLiveMarkets } from './_eval.js';
 
-export default async function handler(req: any, res: any) {
+async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Surrogate-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');
@@ -34,3 +35,5 @@ export default async function handler(req: any, res: any) {
     checked_at: new Date().toISOString(),
   });
 }
+
+export default ownerRoute(handler);

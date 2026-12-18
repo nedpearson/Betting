@@ -1,3 +1,4 @@
+import { isOwnerSession, ownerSession } from './private-owner-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { seedPrivateWatchlist } from './private-owner-fixture';
 
@@ -32,6 +33,7 @@ async function setup(page: Page) {
     };
   });
   await page.route('**/api/**', async route => {
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() !== 'GET') { writes.push(req.method() + ' ' + url.pathname); return route.fulfill({ status: 403, json: { error: 'Test blocks writes' } }); }

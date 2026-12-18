@@ -1,13 +1,15 @@
 import React from 'react';
+import { weatherValue } from '../pickQuality';
+import type { Market } from '../types';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
 import { pct, points, reasonsFor, weatherView } from '../oddsReasoning';
 
 const cents = (p: number | null | undefined) => (typeof p === 'number' && Number.isFinite(p) ? Number((p * 100).toFixed(2)) + '¢' : '—');
 const deg = (f: number | null | undefined) => (typeof f === 'number' && Number.isFinite(f) ? f.toFixed(1) + '°F' : '—');
-const signed = (x: number | null | undefined) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(Math.round(x * 100)) + '¢' : '—');
+const signed = (x: number | null | undefined) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Number(Math.abs(x * 100).toFixed(2)) + '¢' : '—');
 
-export function WeatherOddsCard({ ticker }: { ticker: string }) {
-  const odds = useWeatherOdds(ticker), now = useTick(5000);
+export function WeatherOddsCard({ ticker, market }: { ticker: string; market?: Market }) {
+  const odds = useWeatherOdds(ticker, market), now = useTick(5000);
   const data = odds?.data ?? null, error = odds?.error ?? '';
   if (error && !data) return <section aria-label="Recommended odds" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">Recommended odds unavailable: {error}. No estimate substituted.</section>;
   if (!data) return <section aria-label="Recommended odds" className="rounded-2xl border border-zinc-800 p-4 text-sm text-zinc-400" role="status">Calculating recommended odds from live station data and forecasts…</section>;
@@ -21,7 +23,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
   return <section aria-label="Recommended odds" className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 sm:p-5 space-y-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-lg font-bold text-sky-200">Recommended odds</h3>
-      <span className="text-xs text-zinc-400">{error ? 'Last snapshot' : 'Live'} · updated {agoLabel(odds!.at, now)} · {data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
+      <span className="text-xs text-zinc-400">{error || row?.holdReason ? 'Last snapshot' : 'Live'} · updated {agoLabel(odds!.at, now)} · {data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
     </div>
 
     {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
@@ -47,13 +49,13 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
         </div>
         <div className="rounded-xl bg-slate-900 p-3">
           <p className="text-xs text-slate-300">Edge on {view.side}</p>
-          <strong className={`text-2xl ${view.pick ? 'text-emerald-300' : 'text-zinc-300'}`}>{row.conflict ? '—' : signed(view.edge?.edgeAfterFee)}</strong>
-          <p className="text-xs text-slate-400">After fees</p>
+          <strong className={`text-2xl ${view.pick ? 'text-emerald-300' : 'text-zinc-300'}`}>{signed(weatherValue(row)?.net)}</strong>
+          <p className="text-xs text-slate-400">After fee and 0.5¢ slippage</p>
         </div>
       </div>
       <p className={'rounded-xl p-3 text-sm font-semibold ' + (view.pick ? 'bg-emerald-500/10 text-emerald-200' : row.conflict ? 'bg-amber-500/10 text-amber-200' : 'bg-zinc-800/60 text-zinc-300')}>
         {view.pick ? `Pick ${view.pick} · ${pct(view.chance)} estimated win chance`
-          : row.conflict ? 'No pick. The market and model disagree sharply.' : 'No pick. No clear edge after fees.'}
+          : row.holdReason ? `No pick. ${row.holdReason}` : row.conflict ? 'No pick. The market and model disagree sharply.' : 'No pick. No clear edge after fees.'}
       </p>
     </> : <p className="text-sm text-zinc-400">This contract is not in the current event list.</p>}
 
@@ -67,7 +69,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
     <details open>
       <summary className="cursor-pointer text-sm font-bold">All brackets for this day</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 pr-2">Bracket</th><th className="pr-2">Pick</th><th className="pr-2">Win chance</th><th className="pr-2">Kalshi</th><th className="pr-2">Gap</th><th>After fees</th></tr></thead>
+        <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 pr-2">Bracket</th><th className="pr-2">Pick</th><th className="pr-2">Win chance</th><th className="pr-2">Kalshi</th><th className="pr-2">Gap</th><th>After costs</th></tr></thead>
         <tbody>{data.contracts.map((c: any) => {
           const v = weatherView(c);
           return <tr key={c.ticker} className={'border-t border-slate-800 ' + (c.ticker === ticker ? 'bg-sky-500/10' : '')}>
@@ -76,7 +78,7 @@ export function WeatherOddsCard({ ticker }: { ticker: string }) {
             <td className="pr-2">{v.side} {pct(v.chance)}</td>
             <td className="pr-2">{v.side} {pct(v.market)}</td>
             <td className="pr-2">{c.conflict ? '—' : points(v.gap)}</td>
-            <td>{v.pick ? signed(v.edge?.edgeAfterFee) : '—'}</td>
+            <td>{signed(weatherValue(c)?.net)}</td>
           </tr>;
         })}</tbody>
       </table></div>

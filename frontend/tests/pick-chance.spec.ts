@@ -13,7 +13,7 @@ test('weather picks show the win chance, market estimate and gap for the same si
       market_yes: 0.35, gap: -0.33, yes_ask: 0.36, no_ask: 0.66 },
   ];
   const markets = contracts.map(c => ({
-    ticker: c.ticker, title: 'Miami high ' + c.label, yes_sub_title: c.label, category: 'Weather', status: 'active',
+    ticker: c.ticker, title: 'Miami high ' + c.label, yes_sub_title: c.label, category: 'Weather', status: 'active', is_stale: false, fetched_at: new Date().toISOString(),
     yes_bid: (1 - c.no_ask).toFixed(2), yes_ask: String(c.yes_ask), no_ask: String(c.no_ask), close_time: '2099-12-19T05:00:00Z',
   }));
   await privateOwnerFixture(page);
@@ -22,7 +22,9 @@ test('weather picks show the win chance, market estimate and gap for the same si
     const params = new URL(route.request().url()).searchParams;
     const retrieved = new Date().toISOString();
     if (params.get('view') === 'weather_odds') return route.fulfill({ json: {
-      contracts, retrieved, city: { name: 'Miami', station: 'KMIA' }, model: { hours_left: 24 },
+      contracts: contracts.map((c, i) => ({ ...c, status: 'active', yes_bid: Number(markets[i].yes_bid), close_time: markets[i].close_time })),
+      event: 'KXHIGHMIA-99DEC18', retrieved, quotes_fetched_at: retrieved, city: { key: 'mia', name: 'Miami', station: 'KMIA' },
+      model: { hours_left: 24, forecast: { mu: 78, models: 12, sigma: 2, spread: 1 } },
       climate_day: { date: '2099-12-18', start: '2099-12-18T05:00:00Z', end: markets[0].close_time },
     } });
     if (params.get('view') === 'contract') return route.fulfill({ json: {
@@ -45,6 +47,16 @@ test('weather picks show the win chance, market estimate and gap for the same si
   await expect(skip).not.toContainText(/tap (Yes|No)/i);
   expect(await no.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 
+  const filter = page.getByRole('button', { name: /Likely winners only/ });
+  await expect(filter).toHaveText('Likely winners only · 1');
+  await filter.click();
+  await expect(no).toContainText('53.5¢ incl. estimated fee');
+  await expect(no).toContainText('+18.5¢ after costs');
+  await expect(yes).toHaveCount(0);
+  await expect(skip).toHaveCount(0);
+  await filter.click();
+  await expect(yes).toBeVisible();
+
   await no.screenshot({ path: test.info().outputPath('no-pick-card.png'), animations: 'disabled' });
   await no.getByRole('button', { name: 'Review bet' }).click();
   const review = page.getByRole('region', { name: 'Recommended odds' });
@@ -53,4 +65,32 @@ test('weather picks show the win chance, market estimate and gap for the same si
   await expect(review.getByRole('row').filter({ hasText: contracts[0].label })).toContainText('72%');
   await expect(page.getByRole('region', { name: 'Contract review' }).getByRole('button', { pressed: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test('Bitcoin research NO is visible only on the likely winners board', async ({ page }) => {
+  const market = {
+    ticker: 'KXBTC-99DEC1720-B45350', title: 'Bitcoin price range', category: 'Crypto', status: 'active',
+    yes_sub_title: '$45,300 to $45,399.99', is_stale: false, fetched_at: new Date().toISOString(),
+    yes_ask: '0.50', yes_bid: '0.49', no_ask: '0.51', close_time: '2099-12-19T05:00:00Z',
+  };
+  const research = {
+    ticker: market.ticker, model: 'crypto_diffusion_v1_no_research', action: 'BUY_NO', category: 'CANDIDATE',
+    estimated_probability: '0.7584', conservative_probability: '0.7184', conservative_edge: '0.1834',
+    entry_price: '0.5100', max_entry_price: '0.5100', evidence_summary: 'Experimental BTC screen',
+  };
+  await privateOwnerFixture(page);
+  await page.route('**/api/markets**', route => route.fulfill({ json: { markets: [market] } }));
+  await page.route('**/api/opportunities**', route => route.fulfill({ json: { opportunities: [], likelyWinners: [research] } }));
+  await page.goto('/');
+  const card = page.getByRole('article', { name: market.title, exact: true });
+  const filter = page.getByRole('button', { name: /Likely winners only/ });
+  await expect(filter).toHaveText('Likely winners only · 1');
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText('Model estimate');
+  await filter.click();
+  await expect(card).toContainText('NO · 75.8% win chance');
+  await expect(card).toContainText('53.5¢ incl. estimated fee');
+  await expect(card.getByLabel('NO quote, model pick')).toContainText('51¢');
+  await filter.click();
+  await expect(card).not.toContainText('Model estimate');
 });

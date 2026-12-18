@@ -1,0 +1,10 @@
+{
+  "client_id": "https://betting.bridgebox.ai/kalshi-client.json",
+  "client_name": "BridgeBox AI · Read-only portfolio",
+  "client_uri": "https://betting.bridgebox.ai/",
+  "redirect_uris": ["https://betting.bridgebox.ai/api/members?op=callback"],
+  "token_endpoint_auth_method": "none",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "scope": "read::mcp_portfolio"
+}

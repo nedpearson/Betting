@@ -161,13 +161,50 @@ export function btcRawProbability(f: BtcFeatures): number | null {
   return Math.max(0.01, Math.min(0.99, above(floor) - above(cap)));
 }
 
+// Feed validation only. Replay and paper models take independently locked inputs.
+function decimal(value: unknown) {
+  const n = typeof value === 'string' && /^\d+(\.\d+)?$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : NaN;
+}
+
+function utc(value: unknown) {
+  return typeof value === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+}
+
+// Research-only companion to the standard YES scan. Never feed this list to
+// bestTrade, the order path or the paper journal. Require a quoted NO ask
+// matching the opposite bid, then recheck both hurdles for one contract.
+function researchNo(ticker: string, pYes: number, yesBid: number, noAsk: number, spot: number): EvaluatedOpportunity | null {
+  if (!(pYes >= 0 && pYes < 0.5 && noAsk > 0 && noAsk < 1) ||
+      noAsk !== Number((1 - yesBid).toFixed(4)) || Math.abs(noAsk + yesBid - 1) > 1e-8) return null;
+  const chance = Number((1 - pYes).toFixed(4));
+  const conservative = Number((chance - 0.04).toFixed(4));
+  const fee = calculateQuadraticTakerFee(1, noAsk);
+  const cost = Number((noAsk + fee + 0.005).toFixed(4));
+  const edge = Number((conservative - cost).toFixed(4));
+  const roi = edge / noAsk;
+  if (chance <= 0.5 || edge < 0.05 || roi < 0.10) return null;
+  const cents = (d: number) => Number((d * 100).toFixed(2)) + '¢';
+  return {
+    ticker, action: 'BUY_NO', category: 'CANDIDATE',
+    entry_price: noAsk.toFixed(4), max_entry_price: noAsk.toFixed(4),
+    estimated_probability: chance.toFixed(4), conservative_probability: conservative.toFixed(4),
+    market_probability: noAsk.toFixed(4), conservative_edge: edge.toFixed(4), net_roi: (roi * 100).toFixed(1) + '%',
+    recommended_contracts: '0', recommended_stake: '0', max_loss: '0', max_profit: '0',
+    model: 'crypto_diffusion_v1_no_research',
+    evidence_summary: `NO · ${(chance * 100).toFixed(1)}% estimated win chance. Coinbase spot $${spot.toFixed(2)} is a proxy for the settlement index. The model assumes 3.5% daily volatility. One contract costs an estimated ${cents(cost)} including a ${cents(fee)} fee and 0.5¢ slippage. After reducing the forecast by 4 percentage points, the estimated edge is ${cents(edge)}. Research only.`,
+  };
+}
+
 export async function evaluateLiveMarkets(): Promise<{
   bestTrade: EvaluatedOpportunity | null;
   opportunities: EvaluatedOpportunity[];
+  likelyWinners?: EvaluatedOpportunity[];
   reason?: string;
 }> {
   try {
     const candidates: EvaluatedOpportunity[] = [];
+    const likelyWinners: EvaluatedOpportunity[] = [];
 
     const diagnostics: string[] = [];
 
@@ -176,24 +213,31 @@ export async function evaluateLiveMarkets(): Promise<{
     // 2. Evaluate Crypto Markets (BTC) against live Coinbase spot
     try {
       const [cbRes, btcMarketsRes] = await Promise.all([
-        fetch('https://api.exchange.coinbase.com/products/BTC-USD/ticker', { cache: 'no-store' }),
-        fetch('https://api.elections.kalshi.com/trade-api/v2/markets?status=open&limit=30&series_ticker=KXBTC', { cache: 'no-store' }),
+        fetch('https://api.exchange.coinbase.com/products/BTC-USD/ticker', { cache: 'no-store', signal: AbortSignal.timeout(8000) }),
+        fetch('https://api.elections.kalshi.com/trade-api/v2/markets?status=open&limit=30&series_ticker=KXBTC', { cache: 'no-store', signal: AbortSignal.timeout(8000) }),
       ]);
 
       if (cbRes.ok && btcMarketsRes.ok) {
         const cbData = await cbRes.json();
         const btcData = await btcMarketsRes.json();
-        const spotPrice = parseFloat(cbData.price);
-
-        if (!isNaN(spotPrice) && spotPrice > 10000) {
-          const now = Date.now();
-          for (const m of (btcData.markets || [])) {
-            const yesAsk = parseFloat(m.yes_ask_dollars || '0');
-            if (yesAsk <= 0 || yesAsk >= 1.0) continue;
-
-            const closeTime = new Date(m.close_time || m.expected_expiration_time).getTime();
+        const now = Date.now();
+        const spotPrice = decimal(cbData.price);
+        const age = now - utc(cbData.time);
+        if (spotPrice > 10000 && age >= -5000 && age < 90_000 && Array.isArray(btcData.markets)) {
+          for (const m of btcData.markets) {
+            if (!m || !/^KXBTC-[A-Z0-9]+-[A-Z0-9.]+$/.test(m.ticker) || !['active', 'open'].includes(m.status)) continue;
+            const yesAsk = decimal(m.yes_ask_dollars);
+            const yesBid = decimal(m.yes_bid_dollars);
+            const closeTime = utc(m.close_time);
+            if (!(yesBid > 0 && yesAsk > yesBid && yesAsk < 1 && closeTime > now)) continue;
+            const floor = decimal(m.floor_strike), cap = decimal(m.cap_strike);
+            if (!(m.strike_type === 'between' ? floor > 0 && cap > floor :
+                  m.strike_type === 'greater' ? floor > 0 : m.strike_type === 'less' && cap > 0)) continue;
             const { pPoint, pCons, takerFee, edge, roi, isStrong, recommendedContracts } =
               evaluateBtcContract(m, spotPrice, now, closeTime, yesAsk);
+
+            const no = researchNo(m.ticker, pPoint, yesBid, decimal(m.no_ask_dollars), spotPrice);
+            if (no) likelyWinners.push(no);
 
             if (recommendedContracts > 0) {
               const totalStake = (recommendedContracts * yesAsk).toFixed(2);
@@ -219,9 +263,9 @@ export async function evaluateLiveMarkets(): Promise<{
               });
             }
           }
-        }
-      }
-    } catch {}
+        } else diagnostics.push('Bitcoin spot or market data is stale or unverified.');
+      } else diagnostics.push('Bitcoin feeds unavailable.');
+    } catch { diagnostics.push('Bitcoin feeds unavailable.'); }
 
     // Rank candidates by edge descending
     candidates.sort((a, b) => {
@@ -234,13 +278,15 @@ export async function evaluateLiveMarkets(): Promise<{
       return {
         bestTrade: null,
         opportunities: [],
-        reason: `Evaluated available non-weather contracts. No market currently clears conservative edge thresholds (+3.0¢ / contract, +5.0% net ROI) after quadratic taker fees and slippage. [${diagnostics.join('; ')}]`,
+        likelyWinners,
+        reason: `Evaluated available non-weather contracts. No market currently clears conservative edge thresholds (+5.0¢ / contract, +10.0% net ROI) after quadratic taker fees and slippage. [${diagnostics.join('; ')}]`,
       };
     }
 
     return {
       bestTrade: candidates[0],
       opportunities: candidates,
+      likelyWinners,
     };
   } catch (err: any) {
     return {

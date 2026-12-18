@@ -1,3 +1,4 @@
+import { isOwnerSession, ownerSession } from './private-owner-fixture';
 import {test,expect} from '@playwright/test';
 import {openMoreSection} from './navigation';
 import {seedPrivateWatchlist} from './private-owner-fixture';
@@ -5,6 +6,7 @@ test.use({serviceWorkers:'block'});
 test('market homepage, source evidence, depth modes and paginated discovery',async({page,isMobile})=>{
   await seedPrivateWatchlist(page);
   await page.route('**/api/**',async route=>{
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const url=new URL(route.request().url());
     if(route.request().method()!=='GET' && !(url.pathname==='/api/markets'&&url.searchParams.get('view')==='weatheredge'&&url.searchParams.get('action')==='ticket'))throw Error('Unexpected write request');
     if(url.pathname==='/api/auth')throw Error('Private owner UI must not request member authentication.');

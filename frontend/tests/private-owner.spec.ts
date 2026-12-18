@@ -70,10 +70,13 @@ test('Fixture account refresh coalesces overlapping triggers and clears stale ca
   await settings.getByRole('button', { name: 'Refresh account balance', exact: true }).click();
   await expect.poll(portfolioReads).toBe(2);
   await expect(settings.getByText('CHECKING', { exact: true })).toBeVisible();
+  // Let the visibility-triggered session check finish before advancing past its timeout.
+  const recheck = page.waitForResponse(r => r.url().endsWith('/api/members?op=session'));
   await page.evaluate(() => {
     window.dispatchEvent(new Event('online'));
     document.dispatchEvent(new Event('visibilitychange'));
   });
+  await (await recheck).finished();
   await page.clock.fastForward(31_000);
   state.releasePortfolio();
   await expect(settings.getByText('$193.25', { exact: true })).toBeVisible();

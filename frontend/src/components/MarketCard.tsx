@@ -4,6 +4,7 @@ import type { Market, Opportunity } from '../types';
 import { CardOdds } from './CardOdds';
 import { weatherLocationLabel, closeLabel, eligibleModelReview, kalshiEventUrl, kalshiTapHint, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
 import { useWeatherOdds } from '../weatherOddsStore';
+import { modelValue } from '../pickQuality';
 import { pct, weatherView } from '../oddsReasoning';
 
 interface Props {
@@ -51,13 +52,14 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
   const status = marketStatus(market);
   const city = weatherCityLabel(market.ticker);
   const destination = kalshiEventUrl(market.ticker);
-  const odds = useWeatherOdds(market.ticker);
+  const odds = useWeatherOdds(market.ticker, market);
   const row = odds?.data?.contracts?.find((c: any) => c.ticker === market.ticker);
   const view = row ? weatherView(row) : null;
   const side = view?.pick;
   const modelSide = model ? model.action === 'BUY_YES' ? 'YES' : 'NO' : null;
-  const hint = kalshiTapHint(market.yes_sub_title || row?.label, side);
   const highlighted = side ?? modelSide;
+  const hint = kalshiTapHint(market.yes_sub_title || row?.label, highlighted);
+  const value = model && modelValue(market, model);
   return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : 'border-zinc-800 hover:border-zinc-600'}`}>
     <div className="mb-3 flex items-center justify-between gap-2">
       <span className="min-w-0 text-xs font-medium text-zinc-400">{city ? <><span className="font-semibold text-sky-200">📍 {weatherLocationLabel(market.ticker) || city}</span> · </> : ''}{marketCategory(market)}</span>
@@ -80,8 +82,10 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
     </div>
     <p className="mt-2 text-xs text-zinc-500">Quoted ask · before fees</p>
     <MarketStats market={market} />
-    <CardOdds ticker={market.ticker} />
-    {model && <p className="mt-3 rounded-lg bg-emerald-500/5 px-3 py-2 text-sm text-emerald-300">Model estimate (uncertified) · {modelSide} · {pct(Number(model.estimated_probability))} win chance <span className="text-zinc-400">· review evidence below</span></p>}
+    <CardOdds ticker={market.ticker} snapshot={market} />
+    {model && <p className="mt-3 rounded-lg bg-emerald-500/5 px-3 py-2 text-sm text-emerald-300">Model estimate (uncertified) · {modelSide} · {pct(Number(model.estimated_probability))} win chance <span className="text-zinc-400">· review evidence below</span>
+      {value && <span className="mt-1 block text-xs text-zinc-200">One contract · {Number((value.cost * 100).toFixed(2))}¢ incl. estimated fee and 0.5¢ slippage · {value.likelyWinner ? 'More likely to win' : 'Win chance 50% or less'}</span>}
+    </p>}
     <div className="mb-4 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
       <span className="flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" /><span>Closes {closeLabel(market.close_time)}</span></span>
       <span>{status}</span>
@@ -92,6 +96,6 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
       {destination ? <a href={destination} target="_blank" rel="noopener noreferrer" title={hint ? `Opens this exact event (city and date) on Kalshi. ${hint}.` : 'Opens this event on Kalshi. Confirm the exact contract there.'} aria-describedby={hint ? `tap-${market.ticker}` : undefined} className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-zinc-700 px-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">Open in Kalshi<ArrowUpRight className="h-4 w-4 shrink-0" /></a>
         : <button type="button" onClick={onReview} className="min-h-11 rounded-xl border border-zinc-700 px-2 text-sm text-zinc-300">View details</button>}
     </div>
-    {destination && hint && <p id={`tap-${market.ticker}`} className={`mt-2 text-center text-xs ${side ? 'font-semibold text-emerald-300' : 'text-zinc-400'}`}>{hint}{side ? ` · ${quoteCents(side === 'YES' ? market.yes_ask : market.no_ask)} · ${pct(view.chance)} chance to win` : ''}</p>}
+    {destination && hint && <p id={`tap-${market.ticker}`} className={`mt-2 text-center text-xs ${highlighted ? 'font-semibold text-emerald-300' : 'text-zinc-400'}`}>{hint}{highlighted ? ` · ${quoteCents(highlighted === 'YES' ? market.yes_ask : market.no_ask)} · ${pct(value?.chance ?? view?.chance)} chance to win` : ''}</p>}
   </article>;
 }

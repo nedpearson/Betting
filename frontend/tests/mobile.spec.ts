@@ -1,3 +1,4 @@
+import { isOwnerSession, ownerSession } from './private-owner-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { openMoreSection, openPrimary, primaryNavigation } from './navigation';
 import { seedPrivateWatchlist } from './private-owner-fixture';
@@ -21,6 +22,7 @@ async function fixture(page: Page, options: {
   await seedPrivateWatchlist(page);
   const markets = options.markets || [fixtureMarket];
   await page.route('**/api/**', async route => {
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() !== 'GET') {
@@ -176,7 +178,7 @@ test.describe('Private owner UI and PWA', () => {
 
   test('Fixture Find bets model cues require eligible evidence and missing quotes or closing times stay unavailable', async ({ page }, testInfo) => {
     const markets = [
-      { ...fixtureMarket, ticker: 'FIXTURE-ELIGIBLE', title: 'Fixture eligible contract', is_stale: false },
+      { ...fixtureMarket, ticker: 'FIXTURE-ELIGIBLE', title: 'Fixture eligible contract', is_stale: false, fetched_at: new Date().toISOString(), yes_bid: '0.37' },
       { ...fixtureMarket, ticker: 'FIXTURE-STALE', title: 'Fixture stale contract' },
       { ...fixtureMarket, ticker: 'KXHIGHNY-WEATHER', title: 'Fixture weather contract', category: 'Climate and Weather', is_stale: false },
       { ...fixtureMarket, ticker: 'FIXTURE-MISSING', title: 'Fixture missing data contract', yes_ask: null, no_ask: null, close_time: null, is_stale: false },

@@ -1,3 +1,4 @@
+import { protect, identity, marketConsent, forbidden, replyError } from './_access.js';
 import { weatherBridge } from './_weatheredge.js';
 import { weatherOdds } from './_weather_odds.js';
 import { astraReview } from './_astra.mjs';
@@ -97,7 +98,7 @@ const TARGET_CHUNKS = [
   ['KXHIGHAUS', 'KXHIGHLAX', 'KXGDP', 'KX30YMORTW']
 ];
 
-async function fetchLiveKalshiMarkets(): Promise<any[]> {
+export async function fetchLiveKalshiMarkets(): Promise<any[]> {
   const now = Date.now();
   const fetchedAt = new Date(now).toISOString();
   if (marketsCache && now - marketsCache.ts < 45000 && marketsCache.markets.length > 200) {
@@ -114,11 +115,11 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
         try {
           const res = await fetch(
             `https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=${series}&status=open&limit=30`,
-            { cache: 'no-store' }
+            { cache: 'no-store', signal: AbortSignal.timeout(4000) }
           );
           if (res.ok) {
             const json = await res.json();
-            return json.markets || [];
+            return Array.isArray(json?.markets) ? json.markets : [];
           }
         } catch {
           return [];
@@ -129,7 +130,7 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
 
     for (const list of chunkResults) {
       for (const m of list) {
-        if (!seenTickers.has(m.ticker)) {
+        if (typeof m?.ticker === 'string' && m.ticker && !seenTickers.has(m.ticker)) {
           seenTickers.add(m.ticker);
           allRawMarkets.push(m);
         }
@@ -156,7 +157,7 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
       title: m.title || m.ticker,
       yes_sub_title: m.yes_sub_title || null,
       category: cat,
-      status: m.status || 'active',
+      status: m.status || 'unknown',
       close_time: m.close_time || null,
       yes_bid: yesBid,
       yes_ask: yesAsk,
@@ -173,12 +174,12 @@ async function fetchLiveKalshiMarkets(): Promise<any[]> {
     };
   });
 
-  if (formatted.length >= 100 || !marketsCache) {
+  // A partial result may contain valid live contracts. Never mix it with older quotes.
+  if (formatted.length) {
     marketsCache = { ts: now, markets: formatted };
+    return formatted;
   }
-  // Never return a prior cached snapshot as freshly verified after a partial or failed refresh.
-  if (formatted.length >= 100 || !marketsCache) return formatted;
-  return marketsCache.markets.map(m => ({...m, is_stale: true}));
+  return (marketsCache?.markets ?? []).map(m => ({...m, is_stale: true}));
 }
 
 export default async function handler(req: any, res: any) {
@@ -186,6 +187,17 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Surrogate-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
+
+  try {
+    protect(req,res);
+    const {user} = await identity(req,res);
+    if (user.role !== 'owner') {
+      if (!marketConsent(user) || req.method !== 'GET') throw forbidden();
+      if (req.query?.view==='weather_odds') return weatherOdds(req,res,false);
+      if (req.query?.view==='contract' || req.query?.view==='station') return terminal(req,res);
+      throw forbidden();
+    }
+  } catch (err) { return replyError(res,err); }
 
   if(req.query?.view==="weatheredge")return weatherBridge(req,res);
   if(req.query?.view==="weather_odds")return weatherOdds(req,res);
@@ -199,10 +211,11 @@ export default async function handler(req: any, res: any) {
 
   // 1. If ticker is requested, return deep Level-2 Order Book and Settlement drill-down
   if (ticker) {
+    if (typeof ticker!=='string' || !/^[A-Z0-9_.-]{1,128}$/.test(ticker)) return res.status(400).json({error:'Invalid ticker'});
     try {
       const [mktRes, obRes] = await Promise.allSettled([
-        fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}`, { cache: 'no-store' }),
-        fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}/orderbook?depth=50`, { cache: 'no-store' }),
+        fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}`, { cache: 'no-store', signal:AbortSignal.timeout(6000) }),
+        fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}/orderbook?depth=50`, { cache: 'no-store', signal:AbortSignal.timeout(6000) }),
       ]);
 
       let marketData: any = {};
@@ -217,8 +230,20 @@ export default async function handler(req: any, res: any) {
         rawOb = obJson.orderbook_fp || obJson.orderbook || {};
       }
 
-      const yesBids = rawOb.yes_dollars || rawOb.yes || [];
-      const noBids = rawOb.no_dollars || rawOb.no || [];
+      if (marketData.ticker !== ticker) return res.status(502).json({error:'Contract could not be verified.'});
+      const levels = (side:string) => {
+        const fixed = rawOb[side+'_dollars'];
+        const rows = fixed ?? rawOb[side];
+        return !Array.isArray(rows) ? [] : rows.flatMap(row => {
+          if (!Array.isArray(row) || row.length !== 2) return [];
+          const [price,count] = row;
+          if (!/^\d+(\.\d+)?$/.test(String(price)) || !/^\d+(\.\d+)?$/.test(String(count)) || !(Number(count)>0)) return [];
+          const p = Number(price)/(fixed == null ? 100 : 1);
+          return p>0 && p<1 ? [[p.toFixed(4),String(count)]] : [];
+        });
+      };
+      const yesBids = levels('yes');
+      const noBids = levels('no');
       const derivedYesAsks = noBids.map(([price, count]: [string, string]) => {
         const p = parseFloat(price);
         return [(1.0 - p).toFixed(4), count];
@@ -234,9 +259,9 @@ export default async function handler(req: any, res: any) {
           no_bids: noBids,
           yes_asks: derivedYesAsks,
         },
-        volume_24h: marketData.volume_24h_fp || '0',
-        volume_total: marketData.volume_fp || '0',
-        open_interest: marketData.open_interest_fp || '0',
+        volume_24h: marketData.volume_24h_fp ?? null,
+        volume_total: marketData.volume_fp ?? null,
+        open_interest: marketData.open_interest_fp ?? null,
         rules_primary: marketData.rules_primary || '',
         rules_secondary: marketData.rules_secondary || '',
         close_time: marketData.close_time || null,

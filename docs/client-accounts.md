@@ -1,0 +1,27 @@
+# Client accounts and research
+
+## First sign-in
+
+The app runs behind Vercel Deployment Protection. Grant access to individual testers before they sign up. Access to the host alone never confers app privileges. Visit the dashboard, choose **Create an account**, select a username, verify the email and sign in with the username or email and password. Supabase Auth handles passwords. The dashboard and admin directory never store or show them. **Forgot password** and the admin’s **Send reset** option deliver a reset link to the registered address.
+
+The first confirmed sign-in matching the privately configured owner email binds administration to that user ID. Both ID and current verified email must then match. A changed email does not transfer ownership. All other accounts begin pending. In **Manage clients**, review email and username, set a rate, then approve, suspend or restore the account. Clients must accept the current terms before accessing features. Account and rate changes invalidate previous acceptance. The database serializes updates and tracks decisions, actor IDs, timestamps and versions.
+
+## Commission estimates
+
+Enter the client's verified statement reference, UTC settlement time, and net USD profit or loss after trading fees. Record all eligible gains and losses in chronological order, including losses that follow a previous peak. Use a consistent statement period. Finish prior statements before changing rates. The app rejects duplicate references for a client, future results, amounts outside the current consent period and older out-of-order statements. An entry is final when confirmed.
+
+Only the part of cumulative settled profit exceeding its previous peak earns a commission estimate. At 15%, a $100 profit, $70 loss and $90 profit give estimates of $15, $0 and $3. The previous peak carries across rate changes. The calculation uses integer cents, basis points and half-up rounding per statement. No fees accrue from open positions, balances, deposits, paper trades or the watchlist. No invoices, charges, transfers or orders are generated. This is a manual statement ledger. Check applicable performance-fee, advice, data-license and client consent requirements before charging clients.
+
+## Kalshi and data access
+
+Every active client has personal shortcuts and a per-user synced watchlist. Opening a shortcut uses the visitor's own session on Kalshi. The app never asks for client exchange passwords, API keys or signing files. The existing owner dashboard and the server's credentials are restricted to the verified owner. The old private owner watchlist remains local to that browser.
+
+Read-only OAuth and market display are independent and default off. Obtain written [software vendor](https://institutional.kalshi.com/application?type=isv) and [data permissions](https://institutional.kalshi.com/data) as applicable. Verify that the approved client metadata URL is readable by the provider and the callback is registered. Keep authentication on every API. Only after approval and testing, set KALSHI_CLIENT_SYNC=true for portfolio OAuth or KALSHI_CLIENT_MARKETS=true for licensed market display. Kalshi OAuth requests the portfolio read scope only, and tokens are encrypted per client. Balances and up to 50 unsettled positions are snapshots. They never determine fees. Disconnect removes local access and attempts revocation. Check Kalshi's connected apps if revocation cannot be verified. The client feed omits the private minuteTemp source and proprietary research services.
+
+The optional **Likely winners only** screen ranks estimated win probabilities above 50% with positive estimated value after a one-contract taker fee and half a cent of slippage. The Bitcoin NO scan is experimental, uses Coinbase as a proxy for the settlement index and requires additional conservative edge and return tests. Stale or inconsistent quotes suppress pick cues. Outcomes, fills and profitability remain uncertain. The default strategy, order controls and paper test stay separate.
+
+## Server configuration
+
+Use a dedicated Supabase project with email confirmation enabled and a verified SMTP sender for non-team recipients. Allow the dashboard origin for confirmation and recovery redirects. The client migration assumes the pre-existing public.user_watchlists table with its (user_id, ticker) key and owner-only row policies. Apply the migration under supabase/migrations and run supabase/tests/clients.sql in a transaction with rollback. Keep the private schema outside exposed schemas. Use BOI_AUTH_URL, BOI_AUTH_PUBLISHABLE_KEY and a new random 32-byte base64url BOI_MEMBER_GATE as server-only environment settings. Set the singleton boi_private.config record through an administrative database session, storing the normalized owner email and lowercase SHA-256 hex digest of the UTF-8 gate string. Never publish these values. Re-encrypt existing token grants before rotating the gate or require clients to reconnect. Never share production credentials with untrusted previews or forks.
+
+The readiness endpoint at /api/members?op=ready verifies the auth configuration and RPC gate. It does not deliver mail or simulate a real sign-in. Use a separate test project for local development. From frontend, run npm ci, npm run typecheck, npm run test:research, npm run build and npm run test:mobile. The Vite development server routes requests through the same access checks before the optional Python backend. Keep that backend private. Deployment protection stays on throughout testing.

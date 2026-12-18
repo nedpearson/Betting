@@ -1,6 +1,7 @@
+import { ownerRoute } from './_access.js';
 import { researchTelemetry } from './_research.js';
 import { tryProxyToBackend } from './_backend.js';
-export default async function handler(req:any,res:any){
+async function handler(req:any,res:any){
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
   const worker = await researchTelemetry(); if(worker) return res.status(200).json(worker.calibration);
@@ -11,3 +12,5 @@ export default async function handler(req:any,res:any){
   return res.status(200).json({status:'EVIDENCE_UNAVAILABLE',resolved_count:null,brier_score:null,log_loss:null,expected_calibration_error:null,
     note:'No independently verified calibration dataset available from the persistent backend.'});
 }
+
+export default ownerRoute(handler);

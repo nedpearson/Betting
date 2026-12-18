@@ -1,3 +1,4 @@
+import { isOwnerSession, ownerSession } from './private-owner-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { seedPrivateWatchlist } from './private-owner-fixture';
 
@@ -14,6 +15,7 @@ async function setup(page: Page) {
   const writes: string[] = [];
   await seedPrivateWatchlist(page);
   await page.route('**/api/**', async route => {
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const req = route.request();
     const url = new URL(req.url());
     // The weather panel's ticket lookup is a POST that reads data; it is allowed, as in weatheredge.spec.ts.

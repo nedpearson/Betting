@@ -43,10 +43,13 @@ export async function fetchBestTrade(): Promise<BestTradeResponse> {
   return res.json();
 }
 
-export async function fetchOpportunities(): Promise<Opportunity[]> {
+export async function fetchOpportunities(): Promise<{opportunities:Opportunity[],likelyWinners:Opportunity[]}> {
   const res = await fetchNoCache(`${BASE}/api/opportunities?_t=${Date.now()}`);
   const data = await res.json();
-  return data.opportunities || [];
+  return {
+    opportunities: Array.isArray(data.opportunities) ? data.opportunities : [],
+    likelyWinners: Array.isArray(data.likelyWinners) ? data.likelyWinners : [],
+  };
 }
 
 export async function fetchMarkets(category?: string): Promise<Market[]> {
