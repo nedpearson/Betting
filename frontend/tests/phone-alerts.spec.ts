@@ -5,6 +5,37 @@ import { privateOwnerFixture } from './private-owner-fixture';
 
 test.use({ serviceWorkers: 'block' });
 
+test('setup check reads only public receipts on demand and distinguishes acceptance, pending and error', async ({ page, isMobile }) => {
+  await privateOwnerFixture(page);
+  const headers = { 'access-control-allow-origin': '*' };
+  await page.route('https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json',
+    route => route.fulfill({ json: seed, headers }));
+  const when = new Date(Date.now() - 60_000).toISOString();
+  const receipts = ['', JSON.stringify({ key: 'setup', acceptedAt: when }) + '\n', '{"key":"setup","acceptedAt":null}\n'];
+  let requests = 0;
+  await page.route('https://raw.githubusercontent.com/nedpearson/Betting/paper-reports/forward/receipts.jsonl', async route => {
+    const req = route.request();
+    expect(req.method()).toBe('GET');
+    expect(req.postData()).toBeNull();
+    const sent = await req.allHeaders();
+    for (const key of ['cookie', 'referer', 'authorization']) expect(sent[key]).toBeUndefined();
+    await route.fulfill({ body: receipts[requests++], headers });
+  });
+  await page.goto('/?tab=calibration&panel=phone');
+  const panel = page.getByRole('region', { name: '30-day forward test' });
+  await expect(panel.getByRole('button', { name: 'Phone alerts' })).toBeInViewport();
+  await expect(panel.getByText(/use the existing topic from your phone/)).toBeVisible();
+  const check = panel.getByRole('button', { name: 'Check setup' });
+  expect(requests).toBe(0);
+  await check.click();
+  await expect(panel.getByText(/Waiting for the first setup receipt/)).toBeVisible();
+  await check.click();
+  await expect(panel.getByText(/ntfy accepted a setup message/)).toContainText(when.slice(0, 16).replace('T', ' ') + ' UTC');
+  await check.click();
+  await expect(panel.getByText(/Couldn’t verify the setup receipt/)).toBeVisible();
+  expect(requests).toBe(3);
+});
+
 test('phone setup generates locally on request, copies on demand and forgets on close', async ({ page, isMobile, baseURL }) => {
   const state = await privateOwnerFixture(page);
   const origin = new URL(baseURL!).origin;

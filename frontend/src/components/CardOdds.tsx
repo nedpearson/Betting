@@ -1,9 +1,7 @@
 import React from 'react';
-import { agoLabel, likelyWinner, useTick, useWeatherOdds } from '../weatherOddsStore';
-import { liveTemps, readingsLabel, reasonsFor } from '../oddsReasoning';
+import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
+import { liveTemps, pct, points, readingsLabel, reasonsFor, weatherView } from '../oddsReasoning';
 
-const pct = (p: unknown) => (typeof p === 'number' && Number.isFinite(p) ? (p * 100).toFixed(p < 0.1 || p > 0.9 ? 1 : 0) + '%' : '—');
-const pts = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + ' pts' : '—');
 const cents = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(Math.round(x * 100)) + '¢' : '—');
 
 /** Live model odds for a weather market. Information only. `compact` fits a table cell. */
@@ -15,39 +13,38 @@ export function CardOdds({ ticker, compact = false }: { ticker: string; compact?
   if (!odds.data) return compact ? <span className="text-amber-300">unavailable</span> : <p className="mt-3 rounded-xl bg-amber-500/5 px-3 py-2 text-xs text-amber-300">Live odds unavailable right now.</p>;
   const row = odds.data.contracts.find((c: any) => c.ticker === ticker);
   if (!row) return compact ? <span className="text-zinc-600">—</span> : null;
-  const winner = likelyWinner(odds.data.contracts) === ticker;
-  const gapClass = row.conflict ? 'text-zinc-400' : (row.gap ?? 0) >= 0.03 ? 'text-emerald-300' : (row.gap ?? 0) <= -0.03 ? 'text-rose-300' : 'text-zinc-300';
-  const edge = row.pick === 'YES' ? row.edge?.yes?.edgeAfterFee : row.edge?.no?.edgeAfterFee;
+  const { pick, side, chance, market, gap, edge } = weatherView(row);
+  const gapClass = row.conflict || gap === null ? 'text-zinc-400' : gap >= 0.03 ? 'text-emerald-300' : gap <= -0.03 ? 'text-rose-300' : 'text-zinc-300';
   const updated = `updated ${agoLabel(odds.at, now)}`;
 
   if (compact) return <span className="whitespace-nowrap font-sans">
-    {winner && <span className="mr-1 text-emerald-300" title="Most likely bracket">★</span>}
-    <strong className="text-white">{pct(row.model_yes)}</strong><span className="text-zinc-500"> vs {pct(row.market_yes)} </span>
-    <span className={gapClass}>{row.conflict ? 'market disagrees' : pts(row.gap)}</span>
-    {row.pick && !row.conflict && <span className="ml-1 font-semibold text-emerald-300">· {row.pick} {cents(edge)}</span>}
+    <strong className={pick ? 'text-emerald-300' : 'text-zinc-300'}>{pick ? `Pick ${side}` : 'No pick · YES'} {pct(chance)}</strong>
+    <span className="text-zinc-400"> vs Kalshi {pct(market)} </span>
+    <span className={gapClass}>{row.conflict ? 'market disagrees' : points(gap)}</span>
+    {pick && edge && <span className="ml-1 font-semibold text-emerald-300">· {cents(edge.edgeAfterFee)} after fees</span>}
   </span>;
 
   const t = liveTemps(odds.data);
   const why = reasonsFor(ticker, odds.data);
-  const valuePick = row.pick && !row.conflict ? row.pick : null;
-  const green = winner || !!valuePick;
-  return <div aria-label="Live odds" className={`mt-3 rounded-xl border px-3 py-2.5 ${green ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-zinc-800 bg-zinc-900/60'}`}>
-    {green && <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-emerald-300">{[winner && '★ Most likely bracket', valuePick && `✓ Value pick: ${valuePick}`].filter(Boolean).join(' · ')}</p>}
+  return <div aria-label="Live odds" className={`mt-3 rounded-xl border px-3 py-2.5 ${pick ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-zinc-800 bg-zinc-900/60'}`}>
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+      <strong className={pick ? 'text-base text-emerald-300' : 'text-sm text-zinc-300'}>{pick ? `Pick ${pick}` : 'No pick'}</strong>
+      <span className="text-xs text-zinc-300"><strong className="text-xl tabular-nums text-white">{pct(chance)}</strong> {pick ? 'est. chance to win' : 'YES chance'}</span>
+    </div>
+    <div className="flex flex-wrap justify-between gap-1 text-xs text-zinc-300">
+      <span>Kalshi {side} estimate <strong className="tabular-nums text-white">{pct(market)}</strong></span>
+      <span>Gap <strong className={`tabular-nums ${gapClass}`}>{row.conflict ? '—' : points(gap)}</strong></span>
+    </div>
+    <p className="my-2 text-xs text-zinc-400">
+      {row.conflict ? 'The model and market disagree sharply.'
+        : pick && edge ? <span className="font-semibold text-emerald-300">Estimated edge on {pick} · {cents(edge.edgeAfterFee)} after fees</span>
+        : pick ? 'Edge unavailable' : 'No clear edge after fees.'}
+    </p>
     {(t.now || t.high) && <div aria-label="Live temperature" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-zinc-950/60 px-2.5 py-1.5">
       <span className="text-sm text-zinc-300">🌡 Now <strong className="text-base tabular-nums text-white">{t.now ?? '—'}</strong>{t.nowAge !== null && <span className="text-[11px] text-zinc-500"> · {agoLabel(now - t.nowAge, now)} · {odds.data.model.current.source}</span>}</span>
       {t.high && <span className="text-xs text-zinc-400">High so far <strong className="tabular-nums text-zinc-100">{t.high}</strong></span>}
     </div>}
-    <div className="grid grid-cols-3 gap-2 text-center">
-      <div><p className="text-[11px] text-zinc-400">Our chance</p><strong className="text-lg tabular-nums text-white">{pct(row.model_yes)}</strong></div>
-      <div><p className="text-[11px] text-zinc-400">Kalshi</p><strong className="text-lg tabular-nums text-zinc-200">{pct(row.market_yes)}</strong></div>
-      <div><p className="text-[11px] text-zinc-400">Gap</p><strong className={`text-lg tabular-nums ${gapClass}`}>{row.conflict ? '—' : pts(row.gap)}</strong></div>
-    </div>
-    <p className="mt-1.5 text-[11px] text-zinc-400">
-      {row.conflict ? 'Market strongly disagrees; it likely knows a reading we don’t. No pick.'
-        : row.pick ? <span className="font-semibold text-emerald-300">Value on {row.pick} · {cents(edge)} after fees</span>
-        : 'No clear edge after fees.'}
-    </p>
-    {why.length > 0 && <details className="mt-1.5 text-[11px] text-zinc-300" open={!!row.pick || row.conflict}>
+    {why.length > 0 && <details className="mt-1.5 text-[11px] text-zinc-300" open={!!pick || row.conflict}>
       <summary className="cursor-pointer font-semibold text-zinc-200">Why</summary>
       <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug">{why.map(w => <li key={w}>{w}</li>)}</ul>
     </details>}

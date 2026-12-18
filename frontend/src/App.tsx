@@ -89,7 +89,7 @@ import {
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MainTabType>(() => {
     const tab = new URLSearchParams(window.location.search).get('tab');
-    return tab === 'portfolio' || tab === 'watchlist' ? tab : 'decision';
+    return tab === 'portfolio' || tab === 'watchlist' || tab === 'calibration' ? tab : 'decision';
   });
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
   const [watchlistReviewNonce, setWatchlistReviewNonce] = useState(0);
