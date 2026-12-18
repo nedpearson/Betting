@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ChevronRight, Mail, RefreshCw, Search, ShieldCheck } from 'lucide-react';
-import { memberRequest, type Member } from '../membership';
+import { ArrowLeft, ChartColumn, ChevronRight, Mail, MessagesSquare, RefreshCw, Search, ShieldCheck, UserPlus, Users } from 'lucide-react';
+import { memberRequest, type Invitation, type Member, type Ticket } from '../membership';
+import { BusinessFinance } from './BusinessFinance';
+import { ClientInvitations } from './ClientInvitations';
+import { MemberHelp } from './MemberHelp';
 
 type Totals = { netCents: number; peakCents: number; commissionCents: number };
 type Client = Member & Totals & { acceptedAt: string | null };
@@ -107,10 +110,10 @@ function Statements({ client, ledger, review }: { client: Client; ledger: Ledger
   </section>;
 }
 
-function ClientDetail({ client, refreshed }: { client: Client; refreshed: (message: string) => void }) {
+function ClientDetail({ client, refreshed, offer }: { client: Client; refreshed: (message: string) => void; offer?: Invitation }) {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [ledgerError, setLedgerError] = useState('');
-  const [inputRate, setInputRate] = useState(String(client.rateBps / 100));
+  const [inputRate, setInputRate] = useState(String((offer?.rateBps ?? client.rateBps) / 100));
   const [operation, setOperation] = useState<Operation | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -176,6 +179,9 @@ function ClientDetail({ client, refreshed }: { client: Client; refreshed: (messa
     <div className="grid items-start gap-4 lg:grid-cols-[2fr_3fr]">
       <section className={panel + ' min-w-0 space-y-4 p-4 sm:p-6'}>
         <h2 className="text-lg font-semibold">Access &amp; commission</h2>
+        {offer && <p className="break-words rounded-lg bg-emerald-400/10 p-3 text-sm text-emerald-200">
+          {offer.name || 'This client'} verified the invited email. Review the proposed {rate(offer.rateBps)} rate before approval.
+        </p>}
         <p className="text-sm text-zinc-400">{client.acceptedVersion === client.feeVersion && client.acceptedAt
           ? 'Rate accepted on ' + utc(client.acceptedAt) + '.'
           : 'The client has yet to accept this rate.'}</p>
@@ -220,9 +226,45 @@ function ClientDetail({ client, refreshed }: { client: Client; refreshed: (messa
   </>;
 }
 
+const panels = [
+  ['Clients', Users], ['Invitations', Mail], ['Finances', ChartColumn], ['Support', MessagesSquare],
+] as const;
+type Panel = typeof panels[number][0];
+
+function GettingStarted({ add, outstanding, review }: { add:()=>void; outstanding:number; review:()=>void }) {
+  return <section className={panel + ' overflow-hidden'} aria-label="Client onboarding">
+    <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-emerald-400/[0.08] to-transparent p-5 sm:p-7">
+      <div className="max-w-lg">
+        <h2 className="text-xl font-semibold">{outstanding ? 'Waiting for email verification' : 'Onboard your first client'}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-zinc-300">{outstanding
+          ? 'Track invitations and share signup instructions again if needed. Verified accounts appear here for approval.'
+          : 'Enter an email and a proposed commission rate. Your client chooses a private password and verifies their email.'}</p>
+      </div>
+      <button className={secondary} onClick={outstanding ? review : add}>{outstanding ? 'View invitations' : 'Create first invitation'}<ChevronRight size={16}/></button>
+    </div>
+    <ol className="grid gap-5 border-t border-white/10 p-5 sm:grid-cols-3 sm:gap-7 sm:p-7">
+      {[
+        ['Share the invitation', 'Send the draft from your email app. Grant access to the protected site first.'],
+        ['Approve the account', 'Confirm the verified address and rate here. Your client reviews and accepts the terms.'],
+        ['Track results', 'Record each verified settlement, including losses. Use Finances to review commission estimates.'],
+      ].map(([title,text],i) => <li key={title} className="flex gap-3">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-300/10 text-sm font-semibold text-emerald-300">{i+1}</span>
+        <div><h3 className="font-medium leading-7">{title}</h3>
+          <p className="mt-1 text-sm leading-relaxed text-zinc-400">{text}</p></div>
+      </li>)}
+    </ol>
+  </section>;
+}
+
 export function ClientAdmin({ onClose }: { onClose: () => void }) {
   const [clients, setClients] = useState<Client[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<Panel>('Clients');
+  const [creating, setCreating] = useState(false);
+  const [offers, setOffers] = useState<Invitation[]>([]);
+  const [offerError, setOfferError] = useState(false);
+  const [offerRevision, setOfferRevision] = useState(0);
+  const [tickets, setTickets] = useState<Ticket[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [notice, setNotice] = useState('');
@@ -243,47 +285,95 @@ export function ClientAdmin({ onClose }: { onClose: () => void }) {
     memberRequest<{ clients: Client[] }>('clients').then(result => {
       if (current) setClients(result.clients.filter(row => row.role === 'client'));
     }).catch(err => { if (current) setError(message(err)); });
+    memberRequest<{ tickets: Ticket[] }>('tickets').then(result => {
+      if (current) setTickets(result.tickets ?? []);
+    }).catch(() => { if (current) setTickets([]); });
     return () => { current = false; };
   }, [revision]);
 
   useEffect(() => {
+    let current = true;
+    memberRequest<{ invitations: Invitation[] }>('invitations').then(result => {
+      if (!current) return;
+      setOffers(result.invitations ?? []);
+      setOfferError(false);
+    }).catch(() => { if (current) { setOfferError(true); setOffers([]); } });
+    return () => { current = false; };
+  }, [revision, offerRevision]);
+
+  useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [selected, revision]);
+  }, [selected, tab, revision, creating]);
 
+  const outstanding = offers.filter(o=>o.status==='invited' || o.status==='unverified').length;
+  const replies = tickets.filter(t=>t.status==='open' && t.messages.at(-1)?.author==='client').length;
+  const pending = clients?.filter(c=>c.status==='pending').length ?? 0;
+  const counts = {Clients:pending, Invitations:outstanding, Finances:0, Support:replies};
+  const offerFor = (client:Client) => client.status==='pending' && client.feeVersion===1
+    ? offers.find(o=>o.status==='registered' && o.clientId===client.id && o.email.toLowerCase()===client.email.toLowerCase())
+    : undefined;
   const shown = (clients ?? []).filter(row =>
-    (filter === 'all' || row.status === filter) && (row.username + ' ' + row.email).toLowerCase().includes(query.trim().toLowerCase())
+    (filter === 'all' || row.status === filter || (filter === 'consent' && row.status==='active' && row.acceptedVersion!==row.feeVersion)) &&
+    (row.username + ' ' + row.email).toLowerCase().includes(query.trim().toLowerCase())
   );
-  const select = (id: string | null) => { setNotice(''); setSelected(id); };
-  return <main className="mx-auto max-w-5xl space-y-4 px-4 pb-20 pt-5 sm:px-6 sm:pt-8">
+  function go(next:Panel, add=false) {
+    setNotice('');
+    setSelected(null);
+    setTab(next);
+    setCreating(add);
+  }
+  const add = () => go('Invitations',true);
+  const select = (id:string) => { go('Clients'); setSelected(id); };
+
+  return <main className="mx-auto max-w-6xl space-y-5 px-4 pb-20 pt-5 sm:px-6 sm:pt-8">
     <div className="flex items-center justify-between gap-3">
-      <button className={secondary} onClick={() => selected ? select(null) : onClose()}><ArrowLeft size={16} />{selected ? 'All clients' : 'Dashboard'}</button>
-      <button className={button + ' text-zinc-300 hover:bg-zinc-800'} disabled={!clients && !error} onClick={() => reload()}><RefreshCw size={16} />Refresh</button>
+      <button className={button + ' -ml-4 text-zinc-300 hover:text-white'} onClick={() => selected ? go('Clients') : onClose()}><ArrowLeft size={16} />{selected ? 'All clients' : 'Dashboard'}</button>
+      {(!creating && tab !== 'Support') && <button className={button + ' -mr-3 text-zinc-300 hover:bg-zinc-800'} disabled={!clients && !error} onClick={() => reload()}><RefreshCw size={16} />Refresh</button>}
     </div>
-    <h1 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-2xl font-semibold tracking-tight outline-none"><ShieldCheck className="text-emerald-300" />{selected ? 'Client account' : 'Client management'}</h1>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-2xl font-semibold tracking-tight outline-none sm:text-3xl"><ShieldCheck className="hidden text-emerald-300 sm:block" size={28}/>{selected ? 'Client account' : 'Client management'}</h1>
+      {!creating && !selected && <button className={primary} onClick={add}><UserPlus size={17}/>Add client</button>}
+    </div>
+    {!selected && <nav aria-label="Business tools" className="grid grid-cols-2 gap-1 rounded-2xl border border-zinc-800 bg-[#0c1114] p-1.5 sm:grid-cols-4">
+      {panels.map(([name,Icon])=><button key={name} aria-label={name} aria-pressed={tab===name}
+        className={button + ' px-2 ' + (tab===name ? 'bg-emerald-300/10 text-emerald-200' : 'text-zinc-400 hover:bg-white/5 hover:text-white')} onClick={()=>go(name)}>
+        <Icon size={16} className="hidden min-[375px]:block"/>{name}
+        {counts[name]>0 && <span className="rounded-full bg-emerald-200 px-1.5 text-xs leading-5 text-zinc-950">{counts[name]}</span>}
+      </button>)}
+    </nav>}
     {notice && <p role="status" className="break-words text-sm text-emerald-300">{notice}</p>}
+    {offerError && (tab==='Invitations' || selected || tab==='Clients') && <p className="text-sm text-amber-200">Invitation history is unavailable. Refresh before confirming a proposed rate.</p>}
     {error ? <p role="alert" className="text-rose-300">{error}</p>
       : !clients ? <p role="status">Loading clients…</p>
-      : active ? <ClientDetail key={active.id + ':' + revision} client={active} refreshed={reload} />
+      : active ? <ClientDetail key={active.id + ':' + revision + ':' + offerFor(active)?.id} client={active} offer={offerFor(active)} refreshed={reload} />
       : selected ? <p role="alert">Client account unavailable. Return to all clients to refresh your selection.</p>
+      : tab === 'Invitations' ? <ClientInvitations invitations={offers} creating={creating} onClose={()=>setCreating(false)}
+          onReload={()=>setOfferRevision(n=>n+1)} onClient={select} onAdd={add}/>
+      : tab === 'Finances' ? <BusinessFinance key={revision} clients={clients} onClient={select}/>
+      : tab === 'Support' ? <MemberHelp clients={clients} onClient={select} onChange={setTickets}/>
       : <>
         <section className={panel + ' grid grid-cols-2 gap-4 p-4 sm:grid-cols-4 sm:p-6'} aria-label="All clients">
-          <Metric label="Active clients" value={String(clients.filter(c => c.status === 'active').length)} />
-          <Metric label="Awaiting approval" value={String(clients.filter(c => c.status === 'pending').length)} />
-          <Metric label="Net settled" value={usd(clients.reduce((n, c) => n + c.netCents, 0))} />
+          <Metric label="Active clients" value={String(clients.filter(c => c.status === 'active' && c.feeVersion===c.acceptedVersion).length)} />
+          <Metric label="Awaiting approval" value={String(pending)} />
+          <Metric label="Client net settled" value={usd(clients.reduce((n, c) => n + c.netCents, 0))} />
           <Metric label="Est. commission" value={usd(clients.reduce((n, c) => n + c.commissionCents, 0))} highlight />
-          <p className="col-span-full text-sm text-zinc-400">{explanation}</p>
         </section>
+        {!clients.length ? <GettingStarted add={add} outstanding={outstanding} review={()=>go('Invitations')}/> :
         <section className={panel + ' p-4 sm:p-6'} aria-label="Client directory">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Client directory</h2>
+            <p className="text-sm text-zinc-400">{clients.filter(c=>c.status==='active' && c.feeVersion!==c.acceptedVersion).length} awaiting terms · {clients.filter(c=>c.status==='suspended').length} suspended</p>
+          </div>
           <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_12rem]">
             <label className="relative min-w-0"><Search className="absolute left-3 top-4 text-zinc-400" size={16} />
               <input aria-label="Search clients" type="search" className={field + ' pl-10'} placeholder="Username or email" value={query} onChange={e => setQuery(e.target.value)} />
             </label>
             <select aria-label="Filter by status" className={field} value={filter} onChange={e => setFilter(e.target.value)}>
-              <option value="all">All statuses</option><option value="pending">Pending</option><option value="active">Active</option><option value="suspended">Suspended</option>
+              <option value="all">All statuses</option><option value="pending">Pending</option><option value="active">Approved</option><option value="consent">Awaiting terms</option><option value="suspended">Suspended</option>
             </select>
           </div>
-          {shown.length === 0 && <p className="py-5 text-center text-sm text-zinc-400">{clients.length ? 'No clients match your search.' : 'Clients will appear here after they sign up.'}</p>}
+          {shown.length === 0 && <p className="py-5 text-center text-sm text-zinc-400">No clients match your search.</p>}
           {shown.map(client => <button key={client.id} onClick={() => select(client.id)}
             className="flex w-full cursor-pointer items-center gap-2 border-t border-zinc-800 py-4 text-left hover:bg-zinc-800/30">
             <span className="grid min-w-0 flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-6">
@@ -292,13 +382,13 @@ export function ClientAdmin({ onClose }: { onClose: () => void }) {
               <span><Status client={client} />{client.status === 'active' && client.acceptedVersion !== client.feeVersion &&
                 <span className="ml-2 text-xs text-amber-200">Awaiting consent</span>}</span>
               <span className="text-sm tabular-nums sm:text-right">
-                <span className="text-zinc-400">{rate(client.rateBps)} rate</span>
+                <span className="text-zinc-400">{offerFor(client) ? rate(offerFor(client)!.rateBps) + ' proposed' : rate(client.rateBps) + ' rate'}</span>
                 <span className="ml-3 text-emerald-300 sm:ml-0 sm:block">{usd(client.commissionCents)} est.</span>
               </span>
             </span>
             <ChevronRight className="shrink-0 text-zinc-500" size={18} />
           </button>)}
-        </section>
+        </section>}
       </>}
   </main>;
 }

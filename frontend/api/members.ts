@@ -3,10 +3,21 @@ import { AccountError, db, forbidden, identity, invalid, logout, marketConsent, 
 import { memberOAuth } from './_member_oauth.js';
 import { evaluateLiveMarkets } from './_eval.js';
 import { fetchLiveKalshiMarkets } from './markets.js';
+import type { Invitation } from '../src/membership.js';
 
 const site = 'https://betting.bridgebox.ai/';
 const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const handle = /^[a-z][a-z0-9_]{2,31}$/;
+const requireId = (id:unknown) => {
+  if (typeof id!=='string' || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)) invalid();
+  return id;
+};
+function textField(value:unknown,max:number,multiline=false) {
+  if (typeof value!=='string' || !value.trim() || value.length>max ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value) ||
+      (!multiline && /[\t\r\n]/.test(value))) invalid();
+  return value.trim();
+}
 const badLogin = () => new AccountError(401,'Check your username or email and password, and confirm your email before signing in.');
 function requireEmail(value:unknown) {
   if (typeof value!=='string'|| value.length>254 || !emailPattern.test(value.trim())) invalid();
@@ -14,6 +25,7 @@ function requireEmail(value:unknown) {
 }
 async function recover(email:string) {
   const r = await provider('/auth/v1/recover?redirect_to='+encodeURIComponent(site),{email});
+  if (r.status===429) throw new AccountError(429,'Reset requests are limited. Check your inbox for a recent email before requesting another link.');
   if (!r.ok) throw new AccountError(503,'Password reset email is unavailable. Wait a few minutes and try again.');
   return {message:'If this address is registered, check your inbox for a reset link.'};
 }
@@ -64,8 +76,10 @@ export default async function handler(req:any,res:any) {
     const op = req.query?.op;
     const post = req.method==='POST';
     const methods = post
-      ? ['signup','login','logout','forgot','reset','manage','sendReset','settle','ledger','accept','watchlist','connect','disconnect']
-      : req.method==='GET' ? ['session','clients','watchlist','portfolio','callback','ledger','markets','ready'] : [];
+      ? ['signup','login','logout','forgot','reset','manage','sendReset','settle','ledger','accept','watchlist','connect','disconnect',
+         'invite','revokeInvite','resendVerification','openTicket','replyTicket','ticketStatus']
+      : req.method==='GET' ? ['session','clients','watchlist','portfolio','callback','ledger','markets','ready',
+         'invitations','finance','tickets'] : [];
     if (!methods.includes(op)) return res.status(405).json({error:'Unsupported account request.'});
     const body = req.body;
     if (post && (!/^application\/json(?:;|$)/i.test(req.headers?.['content-type'] || '') || !body ||
@@ -83,11 +97,49 @@ export default async function handler(req:any,res:any) {
     if (['connect','disconnect','portfolio','callback'].includes(op))
       return await memberOAuth(req,res,op,user,rpc);
 
+    // Pending clients can request help with onboarding. The database scopes each
+    // conversation to the authenticated caller, including during a role change.
+    if (['tickets','openTicket','replyTicket','ticketStatus'].includes(op)) {
+      if (user.role!=='owner' && !['pending','active'].includes(user.status)) throw forbidden();
+      if (op==='tickets') return ok(await rpc('tickets'));
+      if (op==='openTicket') {
+        if (user.role!=='client') throw forbidden();
+        return ok(await rpc(op,{subject:textField(body.subject,100),body:textField(body.body,1500,true)}));
+      }
+      if (op==='replyTicket') return ok(await rpc(op,{id:requireId(body.id),body:textField(body.body,1500,true)}));
+      if (user.role!=='owner') throw forbidden();
+      if (!['open','resolved'].includes(body.status)) invalid();
+      return ok(await rpc('ticketStatus',{id:requireId(body.id),status:body.status}));
+    }
+
     if (user.role==='owner') {
       if (op==='clients') return ok(await rpc('clients'));
+      if (op==='invitations' || op==='finance') return ok(await rpc(op));
+      if (op==='invite') {
+        const email = requireEmail(body.email);
+        const name = body.name===undefined || body.name==='' ? '' : textField(body.name,80);
+        const rateBps = body.rateBps;
+        if (!Number.isInteger(rateBps) || rateBps<0 || rateBps>10000 ||
+            /[\u0000-\u001f\u007f,;<>]/.test(email)) invalid();
+        return ok(await rpc(op,{email,name,rateBps}));
+      }
+      if (op==='revokeInvite') return ok(await rpc(op,{id:requireId(body.id)}));
+      if (op==='resendVerification') {
+        const id = requireId(body.id);
+        const {invitations} = await rpc('invitations');
+        const match = invitations.find((row:Invitation)=>row.id===id && row.status==='unverified');
+        if (!match) throw new AccountError(409,'This invitation is no longer awaiting verification. Refresh to check its status.');
+        // Never take an address, redirect or token from the browser. Supabase
+        // handles delivery and throttling for this existing, unconfirmed signup.
+        const r = await provider('/auth/v1/resend?redirect_to='+encodeURIComponent(site),
+          {type:'signup',email:match.email});
+        if (r.status===429) throw new AccountError(429,'Please wait before requesting another confirmation email.');
+        if (!r.ok) throw new AccountError(503,'Unable to request another confirmation email. Try again later.');
+        return ok({success:true});
+      }
       if (!['sendReset','manage','ledger','settle'].includes(op) || !post) throw forbidden();
       const {id,status,rateBps,version,netCents,reference,settledAt} = body;
-      if (typeof id!=='string'|| !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)||id===user.id) invalid();
+      if (requireId(id)===user.id) invalid();
       if (op==='sendReset') return ok(await recover((await rpc('resetAddress',{id})).email));
       if (op==='ledger') return ok(await rpc('ledger',{id}));
       if (!Number.isSafeInteger(version)||version<1) invalid();

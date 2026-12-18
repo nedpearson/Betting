@@ -11,6 +11,26 @@ export interface Member {
   marketEnabled: boolean;
 }
 
+export interface Invitation {
+  id: string;
+  email: string;
+  name: string;
+  rateBps: number;
+  createdAt: string;
+  expiresAt: string;
+  status: 'invited' | 'unverified' | 'registered' | 'revoked' | 'expired';
+  clientId: string | null;
+}
+
+export interface Ticket {
+  id: string;
+  clientId: string;
+  subject: string;
+  status: 'open' | 'resolved';
+  updatedAt: string;
+  messages: {author:'owner' | 'client'; body:string; createdAt:string}[];
+}
+
 let actor = '';
 export function bindActor(id: string) {
   if (actor !== id) window.dispatchEvent(new Event('boi:identity-changed'));

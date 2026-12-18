@@ -55,6 +55,9 @@ export async function db(op:string,args:Record<string,unknown>={},token?:string)
   switch(r.data.error) {
     case undefined: return r.data;
     case 'duplicate': throw new AccountError(409,'That statement reference is already recorded.');
+    case 'inviteExists': throw new AccountError(409,'This email already has a current invitation. Open Invitations to share it again.');
+    case 'memberExists': throw new AccountError(409,'This email already has an account. Check the client directory.');
+    case 'invalid': invalid();
     case 'version': throw new AccountError(409,'The account has changed. Refresh before continuing.');
     case 'consent': throw new AccountError(403,'The current commission terms must be accepted first.');
     case 'chronology': throw new AccountError(409,'Record settled results in order, after acceptance and before now.');

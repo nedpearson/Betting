@@ -158,3 +158,61 @@ test('board shares complete open weather quotes at original age, without leaking
   await mod.default({headers:{cookie:'__Host-boi_access=fixture'},method:'GET',query:{view:'weather_odds',ticker}},res);
   assert.ok(!calls.some(c=>c.url.includes('event_ticker=') || c.url.includes('weatheredge.bridgebox.ai')));
 });
+
+test('clients cannot invite, resend, read business records or resolve requests, even after consent', async()=>{
+  const calls=mock();
+  for(const [op,body] of [['invitations'],['finance'],['invite',{}],['revokeInvite',{}],['resendVerification',{}],['ticketStatus',{}]]) {
+    assert.equal((await invoke(op,body)).status,403,op);
+    assert.equal((await invoke(op,body,{cookie:''})).status,401,op);
+  }
+  assert.ok(calls.every(c=>c.body.op==='session'));
+});
+
+test('invitations use whole basis points, preserve the owner identity and never create a login or send on save', async()=>{
+  const headers={'x-boi-member':owner.id};
+  const calls=mock(owner,(_url,_init,req)=>json(req.args));
+  const input={email:'  Customer@Example.Test ',name:'  Client  ',rateBps:1250,actor:member.id,status:'active'};
+  assert.deepEqual((await invoke('invite',input,headers)).body,{email:'customer@example.test',name:'Client',rateBps:1250,actor:owner.id});
+  for (const extra of [{rateBps:-1},{rateBps:1.5},{rateBps:10001},{name:'x'.repeat(81)},{name:'x\ncc:test'},{email:'first,last@example.test'}])
+    assert.equal((await invoke('invite',{...input,...extra},headers)).status,400);
+  assert.equal((await invoke('invite',input,{...headers,origin:'https://other.example'})).status,403);
+  assert.equal((await invoke('revokeInvite',{id:'x'},headers)).status,400);
+  assert.equal((await invoke('invite',undefined,headers)).status,405);
+  assert.deepEqual(calls.filter(c=>c.body.op!=='session').map(c=>c.body.op),['invite']);
+});
+
+test('only an outstanding unverified invitation allows a confirmation resend to the stored address', async()=>{
+  const headers={'x-boi-member':owner.id};
+  const body={id:member.id,email:'other@example.test',redirect_to:'https://other.example'};
+  let status='unverified';
+  const deliveries=[];
+  mock(owner,(url,_init,req)=>{
+    if(req.op==='invitations') return json({invitations:[{id:member.id,email:member.email,status}]});
+    deliveries.push({url,req});
+    return json({ignored:'upstream data'});
+  });
+  assert.deepEqual((await invoke('resendVerification',body,headers)).body,{success:true});
+  for(status of ['registered','invited','expired','revoked'])
+    assert.equal((await invoke('resendVerification',body,headers)).status,409);
+  assert.deepEqual(deliveries,[{
+    url:process.env.BOI_AUTH_URL+'/auth/v1/resend?redirect_to='+encodeURIComponent('https://betting.bridgebox.ai/'),
+    req:{type:'signup',email:member.email},
+  }]);
+});
+
+test('pending members can seek help without impersonating another person or changing access',async()=>{
+  const user={...member,status:'pending',acceptedVersion:null};
+  const calls=mock(user,(_url,_init,req)=>json(req.args));
+  const spoof={actor:owner.id,clientId:owner.id,author:'owner',id:owner.id,subject:'Help',body:'Approval?'};
+  assert.deepEqual((await invoke('openTicket',spoof)).body,{actor:member.id,subject:'Help',body:'Approval?'});
+  assert.deepEqual((await invoke('replyTicket',spoof)).body,{actor:member.id,id:owner.id,body:'Approval?'});
+  assert.deepEqual((await invoke('tickets')).body,{actor:member.id});
+  for(const extra of [{body:' '},{subject:' '},{subject:'x'.repeat(101)},{body:'x'.repeat(1501)}])
+    assert.equal((await invoke('openTicket',{...spoof,...extra})).status,400);
+  assert.equal((await invoke('tickets',undefined,{'x-boi-member':owner.id})).status,403);
+  assert.ok(calls.every(c=>c.url.endsWith('/rpc/boi_member')));
+  const blocked=mock({...member,status:'suspended'});
+  assert.equal((await invoke('tickets')).status,403);
+  assert.equal((await invoke('replyTicket',spoof)).status,403);
+  assert.ok(blocked.every(c=>c.body.op==='session'));
+});
