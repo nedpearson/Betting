@@ -1,3 +1,4 @@
+import { isOwnerSession, ownerSession } from './private-owner-fixture';
 import {openMoreSection} from './navigation';
 import { expect, test } from '@playwright/test';
 import { seedPrivateWatchlist } from './private-owner-fixture';
@@ -24,6 +25,7 @@ test(`Astra uses public inputs only and rejects changes to odds (private weather
   await seedPrivateWatchlist(page);
   await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort());
   await page.route('**/api/**', route => {
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const request = route.request();
     const url = new URL(request.url());
     const view = url.searchParams.get('view');
@@ -89,6 +91,7 @@ test('the historical review sends numeric aggregates only and separates missing 
   const calls: any[] = [];
   await seedPrivateWatchlist(page);
   await page.route('**/api/**',route=>{
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const request = route.request();
     if(request.method()==='POST'){
       calls.push(request.postDataJSON());

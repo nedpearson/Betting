@@ -40,7 +40,7 @@ function openMeteoUrl(city: City) {
   });
 }
 
-export async function weatherOdds(req: any, res: any) {
+export async function weatherOdds(req: any, res: any, privateFeed = true) {
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
   const ticker = req.query?.ticker;
@@ -59,25 +59,33 @@ export async function weatherOdds(req: any, res: any) {
     const obsStart = new Date(Math.max(day.start, now - 36 * 3600000)).toISOString();
     const settle = <T,>(p: Promise<T>) => p.then(v => ({ ok: true as const, v }), () => ({ ok: false as const, v: null }));
     const [k, obs, hourly, om, mt] = await Promise.all([
-      settle(cached('kalshi:' + event, 15000, () => getJson(`${KALSHI}/markets?` + new URLSearchParams({ event_ticker: event, limit: '100' })))),
+      settle(cached('kalshi:' + event, 15000, async () => ({
+        fetchedAt: new Date(now).toISOString(),
+        feed: await getJson(`${KALSHI}/markets?` + new URLSearchParams({ event_ticker: event, limit: '100' })),
+      }))),
       now >= day.start ? settle(cached('obs:' + city.key + ':' + day.date, 15000, () => getJson(`https://api.weather.gov/stations/${city.station}/observations?` + new URLSearchParams({ start: obsStart, limit: '500' })))) : Promise.resolve({ ok: true as const, v: null }),
       settle(cached('hourly:' + city.key, 600000, () => hourlyUrl(city).then(u => getJson(u)))),
       settle(cached('om:' + city.key, 600000, () => getJson(openMeteoUrl(city), 10000))),
-      settle(cached('mt:' + city.key, 15000, () => minuteTempSnapshot(req, city.key))),
+      privateFeed ? settle(cached('mt:' + city.key, 15000, () => minuteTempSnapshot(req, city.key)))
+        : Promise.resolve({ok: false, v: null}),
     ]);
     const sources = { kalshi: k.ok, nws_observations: obs.ok && !!obs.v, nws_hourly: hourly.ok, open_meteo: om.ok, minutetemp: !!mt.v };
     const model = highDistribution({ ticker, now, nwsObservations: obs.v, nwsHourly: hourly.v, openMeteo: om.v, minuteTemp: mt.v });
-    const raw = Array.isArray((k.v as any)?.markets) ? (k.v as any).markets : [];
+    const raw = Array.isArray(k.v?.feed?.markets) ? k.v.feed.markets : [];
     const contracts = raw.map((m: any) => normalizeContract(m, event)).filter(Boolean);
+    const byTicker = new Map<string, ReturnType<typeof normalizeContract>>(contracts.map((c: any) => [c.ticker, c]));
     const result = {
-      event, retrieved: new Date(now).toISOString(), sources,
+      event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources,
       city: { key: city.key, name: city.name, station: city.station },
       climate_day: { date: day.date, start: new Date(day.start).toISOString(), end: new Date(day.end).toISOString() },
       model: model && {
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current, readings: model.readings,
         running_high: model.running, forecast: model.blend, models: model.models, warnings: model.warnings,
       },
-      contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now), dayAhead: now < model.day.start }) : [],
+      contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now), dayAhead: now < model.day.start }).map(row => {
+        const source = byTicker.get(row.ticker);
+        return { ...row, status: source?.status ?? null, close_time: source?.close_time ?? null };
+      }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };
     if (!result.model) return res.status(502).json({ ...result, error: 'Not enough weather data to estimate odds' });

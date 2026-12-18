@@ -122,15 +122,30 @@ def create_app(
                 continue
             book = agent_system.books.get(m.ticker)
             snap = book.get_snapshot(max_age_sec=cfg.max_rest_book_age_sec) if book else None
+            # SQLite drops offsets. Recover the exchange's own zone only if
+            # the stored wall time matches, never assume the server's zone.
+            close = m.close_time
+            if close and close.tzinfo is None:
+                raw_close = (m.raw or {}).get("close_time")
+                if isinstance(raw_close, str):
+                    try:
+                        exchange = datetime.fromisoformat(raw_close)
+                        if exchange.replace(tzinfo=None) == close:
+                            close = exchange
+                    except ValueError:
+                        pass
             out.append({
                 "ticker": m.ticker,
                 "title": m.title,
                 "yes_sub_title": m.yes_sub_title,
                 "category": m.category,
                 "status": m.status,
-                "close_time": m.close_time.isoformat() if m.close_time else None,
+                "close_time": close.isoformat() if close else None,
                 "yes_bid": str(snap.best_yes_bid) if snap and snap.best_yes_bid else None,
                 "yes_ask": str(snap.best_yes_ask) if snap and snap.best_yes_ask else None,
+                "no_bid": str(snap.best_no_bid) if snap and snap.best_no_bid is not None else None,
+                "no_ask": str(snap.best_no_ask) if snap and snap.best_no_ask is not None else None,
+                "fetched_at": snap.last_updated_utc.isoformat() if snap and snap.last_updated_mono > 0 else None,
                 "spread": str(snap.spread) if snap and snap.spread else None,
                 "is_stale": snap.is_stale if snap else True,
             })

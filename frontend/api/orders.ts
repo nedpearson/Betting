@@ -1,7 +1,8 @@
+import { ownerRoute } from './_access.js';
 import { tryProxyToBackend } from './_backend.js';
 import { isUncertifiedWeather } from '../src/weatheredge.js';
 
-export default async function handler(req: any, res: any) {
+async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -33,3 +34,5 @@ export default async function handler(req: any, res: any) {
   return res.status(503).json({ success: false, status: 'BACKEND_REQUIRED',
     reason: 'Central risk service is unavailable. Direct exchange order submission is disabled.' });
 }
+
+export default ownerRoute(handler);

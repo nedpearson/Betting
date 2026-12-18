@@ -37,6 +37,7 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
       yes_bid: '0.20', yes_ask: '0.24', no_ask: '0.80', close_time: '2099-12-15T18:30:00Z', is_stale: false },
   ];
   await page.route('**/api/**', async route => {
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const request = route.request();
     const url = new URL(request.url());
     state.requests.push({ method: request.method(), path: url.pathname });
@@ -90,4 +91,11 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
     return route.fulfill({ json: data[url.pathname] ?? {} });
   });
   return state;
+}
+
+export const ownerSession = {user:{id:'owner-fixture',role:'owner',email:'owner@example.test',username:'owner',
+  status:'active',rateBps:0,feeVersion:1,acceptedVersion:1,syncEnabled:false,marketEnabled:false}};
+export function isOwnerSession(route: import('@playwright/test').Route) {
+  const url = new URL(route.request().url());
+  return route.request().method()==='GET' && url.pathname==='/api/members' && url.searchParams.get('op')==='session';
 }

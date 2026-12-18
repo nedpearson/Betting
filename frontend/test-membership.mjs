@@ -1,0 +1,143 @@
+import test, {afterEach} from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {randomBytes} from 'node:crypto';
+
+process.env.NODE_ENV='production';
+process.env.VERCEL='1';
+process.env.BOI_AUTH_URL='https://test-project.supabase.co';
+process.env.BOI_AUTH_PUBLISHABLE_KEY='sb_publishable_fixture';
+process.env.BOI_MEMBER_GATE=randomBytes(32).toString('base64url');
+const original=global.fetch;
+afterEach(()=>{global.fetch=original;delete process.env.KALSHI_CLIENT_MARKETS});
+const routes=['orders','kill_switch','agents','health','portfolio','settings/kalshi','markets','opportunities','best_trade','calibration','members'];
+const handlers={};
+for(const route of routes) {
+  const result=await build({entryPoints:['api/'+route+'.ts'],bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
+  handlers[route]=(await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'))).default;
+}
+const member={id:'71082bd1-a8ed-49fa-95a2-910bc10db632',email:'client@example.test',status:'active',role:'client',feeVersion:4,acceptedVersion:4};
+const owner={...member,id:'00c48a7e-e349-4f14-8664-ba19ec940bf6',role:'owner'};
+const json=(v,status=200)=>new Response(JSON.stringify(v),{status});
+function mock(user=member,other=()=>json({},503)) {
+  const calls=[];
+  global.fetch=async(url,init)=>{
+    const body=JSON.parse(init.body||'{}');
+    calls.push({url,body,init});
+    if(url.endsWith('/rpc/boi_member')&&body.op==='session') return json(user);
+    return other(url,init,body);
+  };
+  return calls;
+}
+async function invoke(op,body,headers={},path='members',query={}) {
+  const result={headers:{}};
+  const req={method:body?'POST':'GET',body,query:{op,...query},headers:{
+    'content-type':'application/json',host:'betting.bridgebox.ai',origin:'https://betting.bridgebox.ai',
+    cookie:'__Host-boi_access=fixture','x-boi-member':member.id,...headers}};
+  const res={setHeader(k,v){result.headers[k]=v},status(n){result.status=n;return res},json(data){result.body=data},end(){}};
+  await handlers[path](req,res);
+  return result;
+}
+test('every private handler refuses anonymous and client access before any private provider reads',async()=>{
+  const calls=mock();
+  for (const route of routes.slice(0,-1)) {
+    for(const body of [undefined,{role:'owner',id:owner.id}]) {
+      assert.equal((await invoke('',body,{cookie:''},route)).status,401,route);
+      assert.equal((await invoke('',body,{},route)).status,403,route);
+    }
+  }
+  assert.ok(calls.every(c=>c.body.op==='session'));
+});
+test('private research and exchange endpoints never become client privileges after market licensing',async()=>{
+  process.env.KALSHI_CLIENT_MARKETS='true';
+  const calls=mock();
+  for(const view of ['weatheredge','astra','evidence_review','discussion','discussion_search','catalog']) {
+    assert.equal((await invoke('',undefined,{},'markets',{view})).status,403);
+  }
+  for(const op of ['clients','connect','portfolio']) assert.equal((await invoke(op,op==='connect'?{}:undefined)).status,403);
+  assert.ok(calls.every(c=>c.body.op==='session'));
+});
+test('server owns role, id, rate and ledger. Client input cannot select a different account',async()=>{
+  const calls=mock(member,(_url,_init,body)=>json(body.args));
+  for(const op of ['manage','sendReset','settle','ledger']) assert.equal((await invoke(op,{id:owner.id})).status,403);
+  const w=await invoke('watchlist',{ticker:'KXBTC-TEST',save:true,actor:owner.id,role:'owner'});
+  assert.deepEqual(w.body,{ticker:'KXBTC-TEST',save:true,actor:member.id});
+  assert.equal((await invoke('accept',{version:4},{'x-boi-member':owner.id})).status,403);
+  assert.equal((await invoke('accept',{version:4},{origin:'https://other.test'})).status,403);
+  assert.equal((await invoke('watchlist',{ticker:'https://other.test',save:true})).status,400);
+  assert.deepEqual(calls.filter(c=>c.body.op!=='session').map(c=>c.body.op),['watchlist']);
+});
+test('disabled or unconsented client gets no shortcuts or market data',async()=>{
+  for (const user of [{...member,status:'suspended'},{...member,status:'pending'},{...member,acceptedVersion:null}]) {
+    const calls=mock(user);
+    for (const op of ['watchlist','markets','portfolio']) assert.equal((await invoke(op)).status,403);
+    assert.ok(calls.every(c=>c.body.op==='session'));
+  }
+});
+test('verified owner can update only validated terms, password reset goes to the directory address',async()=>{
+  const sent=[];
+  const calls=mock(owner,(url,_init,body)=>{
+    if(url.includes('/recover?')) sent.push(body.email);
+    return json(body.op==='resetAddress'?{email:member.email}:{success:true});
+  });
+  const headers={'x-boi-member':owner.id};
+  const m={id:member.id,version:4,status:'active',rateBps:1250};
+  assert.equal((await invoke('manage',{...m,role:'owner'},headers)).status,200);
+  assert.deepEqual(calls.at(-1).body.args,{...m,actor:owner.id});
+  for(const rateBps of [-1,0.75,10001,'250',null]) assert.equal((await invoke('manage',{...m,rateBps},headers)).status,400);
+  assert.equal((await invoke('sendReset',{id:member.id,email:'other@example.test'},headers)).status,200);
+  assert.deepEqual(sent,[member.email]);
+  const item={id:member.id,version:4,settledAt:new Date().toISOString(),netCents:-1000,reference:'R-1'};
+  assert.equal((await invoke('settle',{...item,commissionCents:900,rateBps:5500},headers)).status,200);
+  assert.deepEqual(calls.at(-1).body.args,{...item,actor:owner.id});
+});
+test('username login uses a verified email, private cookies and no passwords in the database or response',async()=>{
+  const password='example-pass-fixture';
+  const calls=mock(member,(url,_init,body)=>{
+    if (body.op==='preflight') return json({email:member.email});
+    if (url.endsWith('/settings')) return json({mailer_autoconfirm:false,external:{email:true}});
+    if (url.endsWith('grant_type=password')) return json({user:{email_confirmed_at:new Date().toISOString()},access_token:'access',refresh_token:'refresh'});
+    return json({},503);
+  });
+  const result=await invoke('login',{identifier:'Client',password,role:'owner'});
+  assert.equal(result.status,200);
+  assert.equal(calls[0].body.args.username,'client');
+  assert.deepEqual(calls[2].body,{email:member.email,password});
+  assert.ok(calls.filter(c=>c.body.op).every(c=>!JSON.stringify(c.body).includes(password)));
+  assert.deepEqual(result.body,{success:true});
+  assert.ok(result.headers['Set-Cookie'].every(c=>c.startsWith('__Host-')&&c.includes('HttpOnly; SameSite=Lax')&&c.endsWith('; Secure')));
+});
+test('signup sends only username metadata. Unverified or auto-confirmed sessions fail closed',async()=>{
+  let auto=false;
+  const calls=mock(member,(url)=>url.endsWith('/settings')?json({mailer_autoconfirm:auto,external:{email:true}}):json({}));
+  const form={username:'test_user',email:member.email,password:'example-pass-fixture',adult:true,role:'owner',status:'active'};
+  assert.equal((await invoke('signup',form)).status,200);
+  assert.deepEqual(calls.at(-1).body.data,{username:'test_user'});
+  assert.equal((await invoke('login',{identifier:member.email,password:form.password})).status,401);
+  auto=true;
+  assert.equal((await invoke('signup',form)).status,503);
+  assert.equal((await invoke('login',{identifier:member.email,password:form.password})).status,503);
+});
+test('provider errors are redacted and sign-out expires both cookies',async()=>{
+  mock(member,()=>{throw Error('private upstream text')});
+  const r=await invoke('forgot',{email:member.email});
+  assert.equal(r.status,503); assert.ok(!JSON.stringify(r).includes('private upstream'));
+  const out=await invoke('logout',{});
+  assert.equal(out.status,200);assert.ok(out.headers['Set-Cookie'].every(c=>c.includes('Max-Age=0')));
+});
+test('partial lists are usable, failed reads become stale, and legacy cent quotes are normalized',async()=>{
+  let down=false;
+  mock(owner,(url)=>{
+    if(down) return json({},503);
+    if(url.includes('/orderbook?')) return json({orderbook:{yes:[[30,12]],no:[[48,3]]}});
+    if(url.includes('/markets/')) return json({market:{ticker:'KXBTC-TEST'}});
+    return json({markets:[{ticker:'KXBTC-TEST',yes_bid_dollars:'0.40',yes_ask_dollars:'0.50'}]});
+  });
+  const data=await invoke('',undefined,{},'markets');
+  assert.equal(data.body.markets[0].is_stale,false);assert.equal(data.body.markets[0].status,'unknown');
+  const details=await invoke('',undefined,{},'markets',{ticker:'KXBTC-TEST'});
+  assert.deepEqual(details.body.orderbook.yes_asks,[['0.5200','3']]);
+  down=true;
+  assert.equal((await invoke('',undefined,{},'markets')).body.markets[0].is_stale,true);
+  assert.equal((await invoke('',undefined,{},'markets',{ticker:'KXBTC-TEST'})).status,502);
+});

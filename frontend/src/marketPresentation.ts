@@ -1,4 +1,5 @@
 import type { Market, Opportunity } from './types';
+import { modelValue } from './pickQuality';
 import { quoteNumber } from './quoteMath';
 import { isUncertifiedWeather } from './weatheredge';
 import { cityForTicker } from './weatherOdds';
@@ -66,7 +67,5 @@ export function eligibleModelReview(market: Market, opportunity?: Opportunity): 
       || quoteNumber(opportunity.estimated_probability) === null || quoteNumber(opportunity.conservative_probability) === null
       || !['CANDIDATE', 'STRONG_CANDIDATE'].includes(opportunity.category)
       || !['BUY_YES', 'BUY_NO'].includes(opportunity.action)) return null;
-  const ask = quoteNumber(opportunity.action === 'BUY_YES' ? market.yes_ask : market.no_ask);
-  if (ask === null || ask <= 0 || ask >= 1) return null;
-  return opportunity;
+  return modelValue(market, opportunity) ? opportunity : null;
 }

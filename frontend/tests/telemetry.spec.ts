@@ -1,3 +1,4 @@
+import { isOwnerSession, ownerSession } from './private-owner-fixture';
 import { test, expect } from '@playwright/test';
 import { openMoreSection } from './navigation';
 import { seedPrivateWatchlist } from './private-owner-fixture';
@@ -6,6 +7,7 @@ test('telemetry never invents worker activity or calibrated outcomes; stale sour
   await seedPrivateWatchlist(page);
   const old=new Date(Date.now()-3600000).toISOString();
   await page.route('**/api/**',async route=>{
+    if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
     const url=new URL(route.request().url());
     const path=url.pathname;
     if(route.request().method()!=='GET')return route.fulfill({status:403,json:{error:'Fixture blocks writes'}});

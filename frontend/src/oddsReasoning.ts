@@ -53,6 +53,7 @@ export function reasonsFor(ticker: string, data: any): string[] {
   }
   const best = (data.contracts || []).reduce((a: any, c: any) => (typeof c.model_yes === 'number' && (!a || c.model_yes > a.model_yes) ? c : a), null);
   const view = row && weatherView(row);
+  if (row?.holdReason) return out;
   if (best && !view?.pick) out.push(`The most likely high is ${best.label} (${pct(best.model_yes)} for YES)${best.conflict ? ', but Kalshi strongly disagrees' : ''}.`);
   if (view?.pick) {
     const { pick, chance, ask } = view;

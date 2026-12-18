@@ -79,7 +79,7 @@ test('balance requests always authenticate; different and repeated credentials c
 test('settings supplied-key verification contacts Kalshi after a successful environment-key check', async () => {
   process.env.KALSHI_KEY_ID = accountA.keyId;
   process.env.KALSHI_PRIVATE_KEY = accountA.privateKeyPem;
-  const { default: handler } = await loadModule('./api/settings/kalshi.ts');
+  const { default: handler } = await loadModule('./api/_owner_kalshi.ts');
   const keys = [];
   globalThis.fetch = async (_url, options) => {
     const key = options.headers['KALSHI-ACCESS-KEY'];
@@ -170,7 +170,7 @@ test('upstream authentication identifiers survive without arbitrary error metada
 test('portfolio failed lookups publish only safe upstream identifiers and endpoint status', async () => {
   process.env.KALSHI_KEY_ID = accountA.keyId;
   process.env.KALSHI_PRIVATE_KEY = accountA.privateKeyPem;
-  const { default: handler } = await loadModule('./api/portfolio.ts');
+  const { default: handler } = await loadModule('./api/_owner_portfolio.ts');
   let calls = 0;
   globalThis.fetch = async url => {
     calls += 1;
@@ -195,7 +195,7 @@ test('portfolio failed lookups publish only safe upstream identifiers and endpoi
 test('settings keeps successful GET and POST schemas, real zero, and fixed-dollar precision', async () => {
   process.env.KALSHI_KEY_ID = accountA.keyId;
   process.env.KALSHI_PRIVATE_KEY = accountA.privateKeyPem;
-  const { default: handler } = await loadModule('./api/settings/kalshi.ts');
+  const { default: handler } = await loadModule('./api/_owner_kalshi.ts');
   const fixtures = [
     { data: { balance: 0, portfolio_value: 0 }, cash: '0.00', holdings: '0.00' },
     { data: { balance: 11781, portfolio_value: 250 }, cash: '117.81', holdings: '2.50' },
@@ -224,7 +224,7 @@ test('settings keeps successful GET and POST schemas, real zero, and fixed-dolla
 test('settings GET clears a verified connection after auth rejection, rate limits, or network failures', async () => {
   process.env.KALSHI_KEY_ID = accountA.keyId;
   process.env.KALSHI_PRIVATE_KEY = accountA.privateKeyPem;
-  const { default: handler } = await loadModule('./api/settings/kalshi.ts');
+  const { default: handler } = await loadModule('./api/_owner_kalshi.ts');
   for (const status of [401, 403, 429, 500, 'network']) {
     globalThis.fetch = async () => response({ balance: 11781, portfolio_value: 0 });
     assert.equal((await callHandler(handler, { method: 'GET' })).body.connected, true);
@@ -251,7 +251,7 @@ test('settings GET clears a verified connection after auth rejection, rate limit
 test('settings GET and POST reject malformed balances without inventing zero or falling back from malformed dollars', async () => {
   process.env.KALSHI_KEY_ID = accountA.keyId;
   process.env.KALSHI_PRIVATE_KEY = accountA.privateKeyPem;
-  const { default: handler } = await loadModule('./api/settings/kalshi.ts');
+  const { default: handler } = await loadModule('./api/_owner_kalshi.ts');
   const malformed = [
     null, {}, [], { error: { message: 'not a balance' } },
     { portfolio_value: 0 }, { balance: 0 },
@@ -280,7 +280,7 @@ test('settings GET and POST reject malformed balances without inventing zero or 
 });
 
 test('supplied-key verification distinguishes rejected credentials from unavailable verification', async () => {
-  const { default: handler } = await loadModule('./api/settings/kalshi.ts');
+  const { default: handler } = await loadModule('./api/_owner_kalshi.ts');
   for (const [upstream, expectedStatus] of [[401, 401], [403, 403], [429, 429], [500, 503], ['network', 503]]) {
     globalThis.fetch = async () => {
       if (upstream === 'network') throw new Error('Fixture network outage');
@@ -295,7 +295,7 @@ test('supplied-key verification distinguishes rejected credentials from unavaila
 });
 
 test('supplied-key verification rejects empty or non-string inputs without contacting Kalshi', async () => {
-  const { default: handler } = await loadModule('./api/settings/kalshi.ts');
+  const { default: handler } = await loadModule('./api/_owner_kalshi.ts');
   let calls = 0;
   globalThis.fetch = async () => { calls += 1; throw new Error('Invalid input must not reach Kalshi'); };
   for (const body of [{}, { key_id: ' ', private_key: accountA.privateKeyPem }, { key_id: 123, private_key: accountA.privateKeyPem }, { key_id: accountA.keyId, private_key: {} }, { key_id: accountA.keyId, private_key: ' ' }]) {

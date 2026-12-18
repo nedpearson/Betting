@@ -1,6 +1,8 @@
 // Shared, live-refreshing cache of weather odds per Kalshi event. Every card for the
 // same city/day shares one request; the server recomputes the model each time.
 import { useEffect, useState } from 'react';
+import type { Market } from './types';
+import { screenWeather, weatherValue } from './pickQuality';
 import { cityForTicker } from './weatherOdds';
 
 type Entry = { data: any | null; error: string | null; at: number; listeners: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: boolean };
@@ -14,9 +16,9 @@ async function load(event: string, e: Entry) {
   if (e.inflight) return;
   e.inflight = true;
   try {
-    const r = await fetch('/api/markets?' + new URLSearchParams({ view: 'weather_odds', ticker: event }), { cache: 'no-store' });
+    const r = await fetch('/api/markets?' + new URLSearchParams({ view: 'weather_odds', ticker: event }), { cache: 'no-store', signal: AbortSignal.timeout(14000) });
     const d = await r.json().catch(() => null);
-    if (!r.ok || !d?.model) throw Error(d?.error || 'Unavailable');
+    if (!r.ok || !d?.model || !Array.isArray(d.contracts) || d.contracts.some((c: any) => typeof c?.ticker !== 'string') || (d.event && d.event !== event)) throw Error(d?.error || 'Unavailable');
     e.data = d; e.error = null; e.at = Date.now();
   } catch (err: any) {
     e.error = err?.message || 'Unavailable';
@@ -44,27 +46,34 @@ function subscribe(event: string, listener: () => void) {
 
 // Coming back to a hidden tab: refresh every watched event right away instead of waiting for the timer.
 if (typeof document !== 'undefined') {
+  window.addEventListener('boi:identity-changed', () => {
+    for (const entry of entries.values()) {
+      if (entry.timer) clearInterval(entry.timer);
+      entry.listeners.clear();
+    }
+    entries.clear();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') return;
     entries.forEach((e, ev) => { if (e.timer && Date.now() - e.at > REFRESH_MS) void load(ev, e); });
   });
 }
 
-function snapshot(ticker: string) {
+function snapshot(ticker: string, market?: Market) {
   const e = entries.get(eventOf(ticker));
   // Never expose odds older than STALE_MS as live, whether polling is paused, pending or failing.
   const fresh = !!e?.data && Date.now() - e.at <= STALE_MS;
-  const data = fresh ? e!.data : null;
+  const data = fresh ? screenWeather(e!.data, e!.error, market) : null;
   return { data, error: e?.error ?? null, at: fresh ? e!.at : 0, loading: !data && !e?.error };
 }
 
 /** Live odds for the event of `ticker` (null when not a supported weather market). */
-export function useWeatherOdds(ticker: string) {
+export function useWeatherOdds(ticker: string, market?: Market) {
   const supported = !!cityForTicker(ticker);
   const event = eventOf(ticker);
   const [, force] = useState(0);
   useEffect(() => (supported ? subscribe(event, () => force(n => n + 1)) : undefined), [event, supported]);
-  return supported ? snapshot(ticker) : null;
+  return supported ? snapshot(ticker, market) : null;
 }
 
 /** Subscribe to many markets at once; returns a lookup that re-renders on every update. */
@@ -76,7 +85,7 @@ export function useWeatherOddsMany(tickers: string[]) {
     const offs = events.map(ev => subscribe(ev, () => force(n => n + 1)));
     return () => offs.forEach(off => off());
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (ticker: string) => (cityForTicker(ticker) ? snapshot(ticker) : null);
+  return (ticker: string, market?: Market) => (cityForTicker(ticker) ? snapshot(ticker, market) : null);
 }
 
 /**
@@ -98,9 +107,10 @@ export function likelyWinner(contracts: any[]): string | null {
 /** Live ranking score for a market: value picks first (by edge), then most-likely brackets, then the rest. */
 export function liveRank(ticker: string, data: any): number {
   const row = data?.contracts?.find((c: any) => c.ticker === ticker);
-  if (!row) return 0;
-  const edge = row.pick ? Math.max(row.edge?.yes?.edgeAfterFee ?? 0, row.edge?.no?.edgeAfterFee ?? 0) : 0;
-  return (row.pick ? 2 + edge : 0) + (likelyWinner(data.contracts) === ticker ? 1 : 0) + (row.model_yes ?? 0) * 0.01;
+  if (!row || row.holdReason || row.conflict) return 0;
+  const value = weatherValue(row);
+  if (value && value.net > 0) return 2 + value.net;
+  return (likelyWinner(data.contracts) === ticker ? 1 : 0) + (row.model_yes ?? 0) * 0.01;
 }
 
 /** "12s ago" style label that the caller re-renders on a timer. */

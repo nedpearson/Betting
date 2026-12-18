@@ -96,6 +96,7 @@ export const App: React.FC = () => {
   const [voiceFilter, setVoiceFilter] = useState<{ query: string; category: string; nonce: number } | null>(null);
 
   const [bestTrade, setBestTrade] = useState<BestTradeResponse | null>(null);
+  const [likelyWinners,setLikelyWinners] = useState<Opportunity[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [markets, setMarkets] = useState<Market[]>([]);
   const [agents, setAgents] = useState<AgentSnapshot[]>([]);
@@ -236,7 +237,8 @@ export const App: React.FC = () => {
         if (requestRevision !== mutationRevision.current) return;
 
         setBestTrade(bt.status === 'fulfilled' ? bt.value : null);
-        setOpportunities(opps.status === 'fulfilled' ? opps.value : []);
+        setOpportunities(opps.status === 'fulfilled' ? opps.value.opportunities : []);
+        setLikelyWinners(opps.status === 'fulfilled' ? opps.value.likelyWinners : []);
         setMarkets(prev => mkts.status === 'fulfilled' ? mkts.value : prev.map(m => ({
           ...m, is_stale: true, yes_bid: null, yes_ask: null, no_bid: null, no_ask: null, spread: null,
         })));
@@ -638,7 +640,7 @@ export const App: React.FC = () => {
 
       {/* Main Workspace Body */}
       <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
-        {activeTab === 'decision' && <MarketOverview refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} voiceFilter={voiceFilter} />}
+        {activeTab === 'decision' && <MarketOverview likelyWinners={likelyWinners} refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} voiceFilter={voiceFilter} />}
 
         {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
 
