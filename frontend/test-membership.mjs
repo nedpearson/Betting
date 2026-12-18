@@ -141,3 +141,20 @@ test('partial lists are usable, failed reads become stale, and legacy cent quote
   assert.equal((await invoke('',undefined,{},'markets')).body.markets[0].is_stale,true);
   assert.equal((await invoke('',undefined,{},'markets',{ticker:'KXBTC-TEST'})).status,502);
 });
+
+test('board shares complete open weather quotes at original age, without leaking the private feed',async()=>{
+  process.env.KALSHI_CLIENT_MARKETS='true';
+  const ticker='KXHIGHMIA-26DEC18-B78.5';
+  const calls=mock(member,(url)=>url.includes('series_ticker=KXHIGHMIA')?
+    json({cursor:'',markets:[{ticker,event_ticker:'KXHIGHMIA-26DEC18',status:'active',title:'Miami'}]}):json({},503));
+  // Load together to exercise the same module cache as the deployed markets handler.
+  const bundle=await build({entryPoints:['api/markets.ts'],bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
+  const mod=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#warm');
+  const before=Date.now();
+  const list=await mod.fetchLiveKalshiMarkets();
+  assert.equal(list.length,1);
+  assert.ok(Date.parse(list[0].fetched_at)>=before);
+  const res={setHeader(){},status(){return res},json(){}};
+  await mod.default({headers:{cookie:'__Host-boi_access=fixture'},method:'GET',query:{view:'weather_odds',ticker}},res);
+  assert.ok(!calls.some(c=>c.url.includes('event_ticker=') || c.url.includes('weatheredge.bridgebox.ai')));
+});
