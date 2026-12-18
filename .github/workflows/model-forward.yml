@@ -5,6 +5,9 @@ on:
     # Start ahead of the :55 cutoff to tolerate delays in GitHub's queue.
     - cron: '43 * 18-31 12 *'
     - cron: '43 * 1-20 1 *'
+    # Separate jobs for the four climate-day cutoffs, after BTC is saved.
+    - cron: '57 3,4,6 18-31 12 *'
+    - cron: '57 3,4,6 1-16 1 *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -19,7 +22,7 @@ concurrency:
 
 jobs:
   collect:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == 'nedpearson/Betting'
     runs-on: ubuntu-latest
     timeout-minutes: 26
     permissions:
@@ -37,6 +40,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         if: steps.window.outputs.finished != 'true'
         with:
+          # Freeze the model, selection, fees and schedule for this window.
+          ref: 435522b3c8698053dba66c4acd212c1cd62e0782
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: steps.window.outputs.finished != 'true'
@@ -48,7 +53,10 @@ jobs:
       - name: Record forecasts and score finalized markets
         if: steps.window.outputs.finished != 'true'
         working-directory: frontend
-        run: node scripts/forward-test.mjs "$RUNNER_TEMP/results/forward" --scheduled
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then args+=(--scheduled); fi
+          node scripts/forward-test.mjs "$RUNNER_TEMP/results/forward" "${args[@]}"
       - name: Publish the journal and scores only
         if: steps.window.outputs.finished != 'true'
         working-directory: ${{ runner.temp }}/results
@@ -58,7 +66,11 @@ jobs:
           git add -- forward/records.jsonl forward/summary.json
           if git diff --cached --quiet; then exit 0; fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update the public paper test'
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/research-results
+          for attempt in 1 2 3; do
+            if git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/research-results; then exit 0; fi
+            sleep 5
+          done
+          exit 1
 
   finish:
     needs: collect

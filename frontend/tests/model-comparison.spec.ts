@@ -7,6 +7,7 @@ test.use({ serviceWorkers: 'block' });
 
 test('historical comparison keeps samples separate, applies slippage and stays read-only', async ({ page, isMobile }) => {
   const state = await privateOwnerFixture(page);
+  await page.route('https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json', route => route.abort());
   await page.goto('/');
   await openMoreSection(page, isMobile, 'Model accuracy');
   const view = page.getByRole('region', { name: 'Historical model comparison' });

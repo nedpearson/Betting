@@ -1,3 +1,4 @@
+import { ForwardTest } from './ForwardTest';
 import { ModelComparison } from './ModelComparison';
 import { ReplayReview } from './ReplayReview';
 import { AstraReview } from './AstraReview';
@@ -28,6 +29,7 @@ export const CalibrationView:React.FC<Props>=({report})=>(
         'Expected calibration error · ' + metric(report.expected_calibration_error),
       ],
     }}/>}
+    <ForwardTest />
     <ModelComparison />
     <ReplayReview />
     <div className="bg-[#0c1114] border border-zinc-800 rounded-xl p-5 text-sm text-zinc-300">Live domain scorecards and reliability bins are withheld until supported by reproducible, independently validated evidence. No synthetic benchmarks are shown.</div>
