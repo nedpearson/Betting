@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import seed from '../forwardSummary.json';
 import { day, models, money, timestamp, utc, validSummary, variants, type Domain, type Group, type Summary } from './forwardScores';
 import { ProfitComparison } from './ProfitComparison';
+import { PhoneAlerts } from './PhoneAlerts';
 
 const source = 'https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json';
 
@@ -83,6 +84,7 @@ export function ForwardTest() {
       {loading ? 'Checking GitHub… ' : remote ? 'GitHub summary · ' : 'GitHub update unavailable. '}
       {summary ? <>{!remote && 'Bundled snapshot · '}<time dateTime={summary.updated}>{utc(summary.updated)} UTC</time></> : 'No valid snapshot.'}
     </p>
+    <PhoneAlerts/>
     {summary && group && <>
       <div className="space-y-1 text-xs text-zinc-400">
         <progress aria-label="Collection period elapsed at last update" className="block h-1.5 w-full accent-emerald-400" max={30} value={elapsed}/>
