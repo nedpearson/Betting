@@ -41,10 +41,10 @@ test('weather picks show the win chance, market estimate and gap for the same si
   await expect(odds).toContainText('NO wins if the official high is below 77°F or above 78°F.');
   await expect(yes.getByLabel('Live odds')).toContainText('more likely to lose than win');
   await expect(no.getByLabel('NO quote, model pick')).toContainText('51¢');
-  await expect(no.locator('[id^="tap-"]')).toContainText(/tap No.*72%/i);
+  await expect(no.locator('[id^="tap-"]')).toContainText(/confirm NO.*77° to 78°.*51¢.*72%/i);
   await expect(yes.getByLabel('Live odds')).toContainText(/Pick YES.*23%/i);
   await expect(skip.getByLabel('Live odds')).toContainText(/No pick/i);
-  await expect(skip).not.toContainText(/tap (Yes|No)/i);
+  await expect(skip).not.toContainText(/confirm (YES|NO)/i);
   expect(await no.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   const filter = page.getByRole('button', { name: /Likely winners only/ });
