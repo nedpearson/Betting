@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CloudSun, Search } from 'lucide-react';
 import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
@@ -18,6 +18,9 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const [limit, setLimit] = useState(9);
   const [selected, setSelected] = useState<Market | null>(null);
   const [reviewNonce, setReviewNonce] = useState(0);
+  const pointerInCards = useRef(false);
+  const focusInCards = useRef(false);
+  const [heldCards, setHeldCards] = useState<{ scope: string; markets: Market[] } | null>(null);
   const categories = useMemo(() => ['All', ...Array.from(new Set(markets.map(marketCategory))).sort((a, b) => (a === 'Weather' ? -1 : b === 'Weather' ? 1 : a.localeCompare(b)))], [markets]);
   // Apply a voice search/category the moment it arrives (nonce re-applies repeats).
   useEffect(() => {
@@ -53,9 +56,18 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
     return { m, i, g: groupOrder.get(groupOf(m))!, r: liveRank(m.ticker, odds?.data), value, loading: odds?.loading };
   });
   const winners = ranked.filter(x => x.value?.likelyWinner);
-  const rows = (likelyOnly
+  const liveRows = (likelyOnly
     ? winners.sort((a, b) => b.value!.chance - a.value!.chance || b.value!.net - a.value!.net || a.i - b.i)
     : ranked.sort((a, b) => a.g - b.g || b.r - a.r || a.i - b.i)).map(x => x.m);
+  // Keep the contract under the pointer/focus in place while quotes and ranks refresh.
+  // Current data still updates; a temporarily removed market is visibly stale, not replaced.
+  const cardScope = JSON.stringify([query, category, likelyOnly]);
+  const held = heldCards?.scope === cardScope ? heldCards.markets : null;
+  const currentByTicker = new Map(baseRows.map(m => [m.ticker, m]));
+  const heldTickers = new Set(held?.map(m => m.ticker));
+  const rows = held ? [...held.map(m => currentByTicker.get(m.ticker) || { ...m, status: 'unknown', is_stale: true }), ...liveRows.filter(m => !heldTickers.has(m.ticker))] : liveRows;
+  const holdCards = () => setHeldCards(current => current?.scope === cardScope ? current : { scope: cardScope, markets: rows });
+  const releaseCards = () => { if (!pointerInCards.current && !focusInCards.current) setHeldCards(null); };
   const checking = ranked.some(x => x.loading && marketStatus(x.m) === 'Open');
   const selectedMarket = selected ? (likelyOnly ? rows : markets).find(m => m.ticker === selected.ticker) : null;
   return <section aria-label="Find bets" className="space-y-5">
@@ -78,11 +90,15 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
     {selectedMarket && <MarketReviewPanel client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+      onPointerEnter={() => { pointerInCards.current = true; holdCards(); }}
+      onPointerLeave={() => { pointerInCards.current = false; releaseCards(); }}
+      onFocusCapture={() => { focusInCards.current = true; holdCards(); }}
+      onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) { focusInCards.current = false; releaseCards(); } }}>
       {rows.slice(0, limit).map(m => <MarketCard key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => { setSelected(m); setReviewNonce(n => n + 1); }} />)}
     </div>
     {!rows.length && <div role="status" className="rounded-2xl border border-zinc-800 bg-[#10171a] p-8 text-center"><p className="text-zinc-300">{refreshing || (likelyOnly && checking) ? 'Loading markets…' : likelyOnly && baseRows.length ? 'No fresh picks meet both the win chance and price checks.' : markets.length ? 'No markets match this search.' : 'Markets are unavailable right now.'}</p>{!refreshing && <button type="button" onClick={() => markets.length ? (setCategory('All'), setQuery(''), setLikelyOnly(false)) : onRefresh()} className="mt-3 min-h-11 rounded-xl border border-zinc-700 px-4 text-sm">{markets.length ? 'Clear filters' : 'Try again'}</button>}</div>}
     {rows.length > limit && <div className="text-center"><button type="button" className="min-h-11 rounded-xl border border-zinc-700 px-5 text-sm text-zinc-200 hover:bg-zinc-800" onClick={() => setLimit(n => n + 9)}>Show more markets</button></div>}
-    <p className="text-center text-xs leading-relaxed text-zinc-500">Review and place bets in your own Kalshi account. Links open the exact event on Kalshi; each card says which row and side to tap. A winning contract normally pays $1 before fees; settlement rules apply.</p>
+    <p className="text-center text-xs leading-relaxed text-zinc-500">Links open the exact contract on Kalshi and select the displayed YES or NO pick when available. Confirm the contract, side and current price before placing your bet. A winning contract normally pays $1 before fees; settlement rules apply.</p>
   </section>;
 }

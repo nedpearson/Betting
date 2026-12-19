@@ -38,24 +38,38 @@ export function weatherLocationLabel(ticker: string): string | null {
   return c ? `${c.name} · ${c.station} station` : null;
 }
 
-// Opens the exact event (the right city and date) on Kalshi with the exact bracket
-// selected in Kalshi's trade panel. Kalshi's own site selects a bracket with the
-// op_market_ticker query parameter; without it Kalshi selects some other bracket
-// (often the last row), which looked like the wrong bet. Cards still say which row to tap.
-export function kalshiSeriesUrl(ticker: string): string | null {
-  if (!/^[A-Z0-9_]+-[A-Z0-9_.-]+$/.test(ticker)) return null;
+export type KalshiLinkOptions = {
+  eventTicker?: string | null;
+  side?: 'YES' | 'NO' | 'yes' | 'no' | null;
+};
+
+// Keep the complete contract and selected side through Kalshi's event redirect.
+// Supplied exchange event metadata must agree; never substitute a broader event
+// or series when a contract's destination cannot be determined.
+export function kalshiSeriesUrl(ticker: string, options: KalshiLinkOptions = {}): string | null {
+  const validTicker = (value: unknown): value is string => typeof value === 'string' && value.length <= 128
+    && /^[A-Z0-9_]+(?:-[A-Z0-9_]+(?:\.[A-Z0-9_]+)*)+$/.test(value);
+  if (!validTicker(ticker)) return null;
   const parts = ticker.split('-');
-  const event = parts.length >= 3 ? parts.slice(0, 2).join('-') : ticker;
+  const suppliedEvent = options.eventTicker;
+  // A three-segment contract has the standard SERIES-EVENT-OUTCOME layout.
+  // More segments are ambiguous without the exchange's event_ticker field.
+  const event = suppliedEvent == null ? (parts.length === 3 ? parts.slice(0, 2).join('-') : null) : suppliedEvent;
+  if (!validTicker(event) || !ticker.startsWith(event + '-')) return null;
+  const side = options.side;
+  if (side != null && !['YES', 'NO', 'yes', 'no'].includes(side)) return null;
+  const query = new URLSearchParams({ op_market_ticker: ticker });
+  if (side) query.set('op_order_side', side.toLowerCase());
   const base = `https://kalshi.com/markets/${parts[0].toLowerCase()}/${event.toLowerCase()}`;
-  return parts.length >= 3 ? `${base}?op_market_ticker=${encodeURIComponent(ticker)}` : base;
+  return `${base}?${query}`;
 }
 export const kalshiEventUrl = kalshiSeriesUrl;
 
-/** What to tap on Kalshi's event page so the right contract gets picked. */
+/** A short identity check for the contract and side carried to Kalshi. */
 export function kalshiTapHint(label: string | null | undefined, side?: 'YES' | 'NO' | null): string | null {
   const row = (label || '').trim();
   if (!row) return null;
-  return side ? `On Kalshi, tap ${side === 'YES' ? 'Yes' : 'No'} on the “${row}” row` : `On Kalshi, find the “${row}” row`;
+  return side ? `On Kalshi, confirm ${side} · “${row}”` : `On Kalshi, confirm “${row}”`;
 }
 
 export function eligibleModelReview(market: Market, opportunity?: Opportunity): Opportunity | null {
