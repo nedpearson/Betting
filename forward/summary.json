@@ -2,17 +2,17 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-20T02:55:05.945Z",
+  "updated": "2026-12-20T03:55:06.002Z",
   "btc": {
-    "recorded": 43,
+    "recorded": 44,
     "pending": 1,
-    "settled": 42,
+    "settled": 43,
     "missed": 8,
     "scores": {
       "prior": {
-        "accuracy": 0.761905,
-        "brier": 0.168588,
-        "logLoss": 0.513937,
+        "accuracy": 0.767442,
+        "brier": 0.167985,
+        "logLoss": 0.513016,
         "paper": {
           "trades": 26,
           "wins": 2,
@@ -23,9 +23,9 @@
         }
       },
       "raw": {
-        "accuracy": 0.761905,
-        "brier": 0.160229,
-        "logLoss": 0.495021,
+        "accuracy": 0.767442,
+        "brier": 0.161532,
+        "logLoss": 0.498056,
         "paper": {
           "trades": 8,
           "wins": 0,
@@ -36,9 +36,9 @@
         }
       },
       "blend": {
-        "accuracy": 0.761905,
-        "brier": 0.149513,
-        "logLoss": 0.467538,
+        "accuracy": 0.767442,
+        "brier": 0.150171,
+        "logLoss": 0.4694,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -49,9 +49,9 @@
         }
       },
       "priorBlend": {
-        "accuracy": 0.738095,
-        "brier": 0.150908,
-        "logLoss": 0.465523,
+        "accuracy": 0.744186,
+        "brier": 0.150982,
+        "logLoss": 0.46629,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -62,9 +62,9 @@
         }
       },
       "market": {
-        "accuracy": 0.738095,
-        "brier": 0.148784,
-        "logLoss": 0.471827,
+        "accuracy": 0.744186,
+        "brier": 0.149045,
+        "logLoss": 0.472734,
         "paper": null
       }
     }
@@ -151,15 +151,15 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 49,
-      "settled": 44,
+      "recorded": 50,
+      "settled": 45,
       "pending": 5,
       "missed": 8,
       "scores": {
         "prior": {
-          "accuracy": 0.727273,
-          "brier": 0.183615,
-          "logLoss": 0.546911,
+          "accuracy": 0.733333,
+          "brier": 0.182705,
+          "logLoss": 0.545299,
           "paper": {
             "trades": 25,
             "wins": 2,
@@ -181,9 +181,9 @@
           }
         },
         "raw": {
-          "accuracy": 0.727273,
-          "brier": 0.175604,
-          "logLoss": 0.528529,
+          "accuracy": 0.733333,
+          "brier": 0.176507,
+          "logLoss": 0.530685,
           "paper": {
             "trades": 8,
             "wins": 1,
@@ -205,9 +205,9 @@
           }
         },
         "winner": {
-          "accuracy": 0.727273,
-          "brier": 0.172839,
-          "logLoss": 0.523157,
+          "accuracy": 0.733333,
+          "brier": 0.172169,
+          "logLoss": 0.522072,
           "paper": {
             "trades": 9,
             "wins": 4,
@@ -231,15 +231,15 @@
       }
     },
     "btc": {
-      "recorded": 41,
-      "settled": 40,
+      "recorded": 42,
+      "settled": 41,
       "pending": 1,
       "missed": 8,
       "scores": {
         "prior": {
-          "accuracy": 0.75,
-          "brier": 0.172299,
-          "logLoss": 0.522283,
+          "accuracy": 0.756098,
+          "brier": 0.171576,
+          "logLoss": 0.521114,
           "paper": {
             "trades": 25,
             "wins": 2,
@@ -261,9 +261,9 @@
           }
         },
         "raw": {
-          "accuracy": 0.75,
-          "brier": 0.162213,
-          "logLoss": 0.499685,
+          "accuracy": 0.756098,
+          "brier": 0.163531,
+          "logLoss": 0.502755,
           "paper": {
             "trades": 7,
             "wins": 0,
@@ -285,9 +285,9 @@
           }
         },
         "winner": {
-          "accuracy": 0.75,
-          "brier": 0.172299,
-          "logLoss": 0.522283,
+          "accuracy": 0.756098,
+          "brier": 0.171576,
+          "logLoss": 0.521114,
           "paper": {
             "trades": 7,
             "wins": 3,
