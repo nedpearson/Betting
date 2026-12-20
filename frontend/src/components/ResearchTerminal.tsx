@@ -1,3 +1,4 @@
+import { QuarterWatch } from "./QuarterWatch";
 import { AstraReview, ContractAstra, nwsEvidence } from './AstraReview';
 import { ContractReview, QuotePercentages } from './ContractReview';
 import { MinuteTempPanel } from './MinuteTempPanel';
@@ -105,6 +106,7 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
    <MinuteTempPanel key={city} city={city} />
    <Contracts rows={data?.contracts||[]} mode={mode}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
   </>:<>
+   <QuarterWatch />
    <section className={card}><button className={action} disabled={busy} onClick={()=>loadEvents(false)}>{loaded?'Refresh event catalog':'Load exchange event catalog'}</button><p className="mt-2 text-xs text-slate-400">Categories come from loaded exchange event metadata, not a fixed list. Coverage is page-limited and excludes unqueried event types. {catalogStamp?'Last page retrieved '+catalogStamp:''}</p>
    <div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-xs">Category<select className={field+' mt-1'} aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-xs">Search loaded events<input className={field+' mt-1'} value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
    <p className="mt-3 text-xs text-slate-400">{visible.length} matching / {events.length} loaded events {busy?'· Loading':''}</p>
