@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "2634daf52533e96c4dd7f6ba78e21092ff3ef8b1ef5470b75a8bd9ce9336383a",
+  "head": "6134444faf709925c793e4ee5e23b53f1d6f2f3f51fa7879b6e74f8f5d0b1fc0",
   "missed": [],
   "gaps": [
     {
@@ -70,6 +70,36 @@
     },
     {
       "id": "2026-12-20T16:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20T20:17:00.000Z/nyc",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20T20:17:00.000Z/chi",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20T20:17:00.000Z/mia",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20T20:17:00.000Z/lax",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20T20:17:00.000Z/den",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20T20:17:00.000Z/aus",
       "stage": "capture",
       "reason": "Station data missing, duplicated or mismatched"
     }
