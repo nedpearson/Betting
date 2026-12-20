@@ -32,9 +32,9 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
   await seedPrivateWatchlist(page, saved);
   const markets = [
     { ticker: 'FIXTURE-OWNER-HOLDING', title: 'Fixture owner holding', category: 'General', status: 'active',
-      yes_bid: '0.40', yes_ask: '0.44', no_ask: '0.63', close_time: '2099-12-14T18:30:00Z', is_stale: false },
+      yes_bid: '0.40', yes_ask: '0.44', no_bid: '0.56', no_ask: '0.60', close_time: '2099-12-14T18:30:00Z', is_stale: false },
     { ticker: 'FIXTURE-LEGACY-SAVED', title: 'Fixture previously saved bet', category: 'General', status: 'active',
-      yes_bid: '0.20', yes_ask: '0.24', no_ask: '0.80', close_time: '2099-12-15T18:30:00Z', is_stale: false },
+      yes_bid: '0.20', yes_ask: '0.24', no_bid: '0.76', no_ask: '0.80', close_time: '2099-12-15T18:30:00Z', is_stale: false },
   ];
   await page.route('**/api/**', async route => {
     if (isOwnerSession(route)) return route.fulfill({json:ownerSession});
@@ -77,7 +77,7 @@ export async function privateOwnerFixture(page: Page, saved: string[] = []) {
       verified_at: new Date().toISOString(),
     };
     const data: Record<string, unknown> = {
-      '/api/markets': { markets },
+      '/api/markets': { markets: markets.map(market => ({ ...market, fetched_at: new Date().toISOString() })) },
       '/api/opportunities': { opportunities: [] },
       '/api/best_trade': { available: false, status: 'NO QUALIFIED TRADE AVAILABLE' },
       '/api/portfolio': portfolio,

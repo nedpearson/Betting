@@ -1,7 +1,7 @@
 import { ownerRoute } from './_access.js';
-import { isUncertifiedWeather } from '../src/weatheredge.js';
 import { tryProxyToBackend } from './_backend.js';
 import { evaluateLiveMarkets } from './_eval.js';
+import { opportunityListStatus, researchOpportunities } from './_opportunity_validation.js';
 
 async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -9,19 +9,26 @@ async function handler(req: any, res: any) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 
-  // 1. Try authoritative Python backend if connected and has active candidates
+  // Normalize both proxy lists; an upstream count or label is not validation.
   const backendRes = await tryProxyToBackend('/api/opportunities');
-  if (backendRes.proxied && backendRes.data && backendRes.data.count > 0) {
-    const opportunities = Array.isArray(backendRes.data.opportunities) ? backendRes.data.opportunities.filter((item: unknown) => !isUncertifiedWeather(item)) : [];
-    return res.status(200).json({ ...backendRes.data, count: opportunities.length, opportunities });
+  if (backendRes.proxied && backendRes.data && (Array.isArray(backendRes.data.opportunities) || Array.isArray(backendRes.data.likelyWinners))) {
+    const opportunities = researchOpportunities(backendRes.data.opportunities);
+    const likelyWinners = researchOpportunities(backendRes.data.likelyWinners);
+    if (opportunities.length || likelyWinners.length) {
+      return res.status(200).json({ ...backendRes.data, count: opportunities.length, opportunities, likelyWinners,
+        status: opportunityListStatus([...opportunities, ...likelyWinners]) });
+    }
   }
 
-  // 2. Authoritative live evaluation on Kalshi open order books
-  const { opportunities, likelyWinners } = await evaluateLiveMarkets();
+  // Retain raw local estimates for research without asserting validation.
+  const evaluated = await evaluateLiveMarkets();
+  const opportunities = researchOpportunities(evaluated.opportunities, true);
+  const likelyWinners = researchOpportunities(evaluated.likelyWinners, true);
 
   return res.status(200).json({
     count: opportunities.length,
     opportunities, likelyWinners,
+    status: opportunityListStatus([...opportunities, ...likelyWinners]),
     checked_at: new Date().toISOString(),
   });
 }

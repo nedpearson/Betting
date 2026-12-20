@@ -92,27 +92,30 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
         feed: await getJson(`${KALSHI}/markets?` + new URLSearchParams({ event_ticker: event, limit: '100' })),
       }))),
       now >= day.start ? settle(cached('obs:' + city.key + ':' + day.date, 15000, () => getJson(`https://api.weather.gov/stations/${city.station}/observations?` + new URLSearchParams({ start: obsStart, limit: '500' })))) : Promise.resolve({ ok: true as const, v: null }),
-      settle(cached('hourly:' + city.key, 600000, () => hourlyUrl(city).then(u => getJson(u)))),
-      settle(cached('om:' + city.key, 600000, () => getJson(openMeteoUrl(city), 10000))),
+      settle(cached('hourly:' + city.key, 600000, async () => ({ feed: await hourlyUrl(city).then(u => getJson(u)), fetchedAt: new Date().toISOString() }))),
+      settle(cached('om:' + city.key, 600000, async () => ({ feed: await getJson(openMeteoUrl(city), 10000), fetchedAt: new Date().toISOString() }))),
       privateFeed ? settle(cached('mt:' + city.key, 15000, () => minuteTempSnapshot(req, city.key)))
         : Promise.resolve({ok: false, v: null}),
     ]);
     const sources = { kalshi: k.ok, nws_observations: obs.ok && !!obs.v, nws_hourly: hourly.ok, open_meteo: om.ok, minutetemp: !!mt.v };
-    const model = highDistribution({ ticker, now, nwsObservations: obs.v, nwsHourly: hourly.v, openMeteo: om.v, minuteTemp: mt.v });
+    const model = highDistribution({ ticker, now, nwsObservations: obs.v, nwsHourly: hourly.v?.feed, openMeteo: om.v?.feed, minuteTemp: mt.v });
     const raw = Array.isArray(k.v?.feed?.markets) ? k.v.feed.markets : [];
     const contracts = raw.map((m: any) => normalizeContract(m, event)).filter(Boolean);
     const byTicker = new Map<string, ReturnType<typeof normalizeContract>>(contracts.map((c: any) => [c.ticker, c]));
     const result = {
       event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources,
+      validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },
       city: { key: city.key, name: city.name, station: city.station },
       climate_day: { date: day.date, start: new Date(day.start).toISOString(), end: new Date(day.end).toISOString() },
       model: model && {
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current, readings: model.readings,
         running_high: model.running, forecast: model.blend, models: model.models, warnings: model.warnings,
+        forecast_inputs: { ...model.forecast_inputs, nws_fetched_at: hourly.v?.fetchedAt ?? null, open_meteo_fetched_at: om.v?.fetchedAt ?? null },
       },
       contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now), dayAhead: now < model.day.start }).map(row => {
         const source = byTicker.get(row.ticker);
-        return { ...row, status: source?.status ?? null, close_time: source?.close_time ?? null };
+        return { ...row, pick: null, holdReason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.',
+          status: source?.status ?? null, close_time: source?.close_time ?? null };
       }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };

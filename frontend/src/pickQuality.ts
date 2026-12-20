@@ -7,6 +7,7 @@ type WeatherRow = ReturnType<typeof import('./weatherOdds').priceWeatherContract
   status: string; close_time: string | null;
 };
 type WeatherSnapshot = {
+  validation?: { status?: string; reason?: string };
   retrieved: string;
   quotes_fetched_at: string;
   event: string;
@@ -43,8 +44,8 @@ export function freshMarket(market: Market, now = Date.now()) {
 
 const unit = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= 1;
 
-// Allow for a whole-cent rounded taker fee and half-cent slippage on one
-// contract. Fee schedules and actual execution prices can differ at Kalshi.
+// Conservative allowances for one contract: whole-cent fee rounding and
+// half-cent slippage. These are buffers, not an exact Kalshi fee quotation.
 export function pickValue(chance: number | null, ask: number | null) {
   if (!unit(chance) || !unit(ask) || ask === 0 || ask === 1) return null;
   const fee = Math.ceil(7 * ask * (1 - ask)) / 100;
@@ -67,7 +68,7 @@ export function checkedDetail(market: Market, detail?: { contract: Market; retri
 
 // The opportunity's probabilities already refer to the selected side, including NO.
 export function modelValue(market: Market, model: Opportunity, now = Date.now()) {
-  if (!freshMarket(market, now) || market.ticker !== model.ticker || !['BUY_YES', 'BUY_NO'].includes(model.action)) return null;
+  if (model.validation?.status !== 'validated' || !freshMarket(market, now) || market.ticker !== model.ticker || !['BUY_YES', 'BUY_NO'].includes(model.action)) return null;
   const ask = quoteNumber(model.action === 'BUY_YES' ? market.yes_ask : market.no_ask);
   const chance = quoteNumber(model.estimated_probability);
   const conservative = quoteNumber(model.conservative_probability);
@@ -103,15 +104,23 @@ function contractWarning(data: WeatherSnapshot, row: WeatherRow, now: number, ma
   if (!data.event || !row.ticker.startsWith(data.event + '-') || !open(row.status, row.close_time, now))
     return 'The contract is closed or its status is unverified.';
   if (!validBook(row.yes_bid, row.yes_ask, row.no_ask)) return 'Waiting for a consistent two-sided quote.';
+  if (!unit(row.model_yes) || !unit(row.market_yes) || !Number.isFinite(row.gap) ||
+      Math.abs(row.market_yes - (row.yes_bid! + row.yes_ask!) / 2) > 1e-8 ||
+      Math.abs(row.gap! - (row.model_yes - row.market_yes)) > 1e-8)
+    return 'The model estimate or quote midpoint is incomplete or inconsistent.';
   if (market?.ticker === row.ticker) {
     if (!freshMarket(market, now)) return 'The market list needs a fresh, open quote.';
     if (timestamp(market.close_time) !== timestamp(row.close_time) || quoteNumber(market.yes_ask) !== row.yes_ask ||
         quoteNumber(market.no_ask) !== row.no_ask) return 'Prices or close times changed. Waiting for the feeds to agree.';
   }
+  return null;
+}
+
+function edgeWarning(row: WeatherRow): string | null {
   if (row.pick && !row.conflict) {
     const value = weatherValue(row);
     const edge = row.pick === 'YES' ? row.edge?.yes : row.edge?.no;
-    if (!value || value.net <= 0 || !edge || !Number.isFinite(edge.edgeAfterFee) || edge.edgeAfterFee < 0.03)
+    if (!value || !edge || !Number.isFinite(edge.edgeAfterFee))
       return 'The edge is unverified or too small after costs.';
   }
   return null;
@@ -119,18 +128,67 @@ function contractWarning(data: WeatherSnapshot, row: WeatherRow, now: number, ma
 
 export function weatherValue(row?: WeatherRow | null) {
   if (!row || row.conflict || !unit(row.model_yes) || !unit(row.market_yes)) return null;
-  if (row.pick === 'YES') return pickValue(row.model_yes, row.yes_ask);
-  if (row.pick === 'NO') return pickValue(1 - row.model_yes, row.no_ask);
-  return null;
+  const value = row.pick === 'YES' ? pickValue(row.model_yes, row.yes_ask)
+    : row.pick === 'NO' ? pickValue(1 - row.model_yes, row.no_ask) : null;
+  return value && value.net >= 0.03 ? value : null;
 }
 
-// Keep stale data available for context, but withdraw the pick in every view.
+/** Missing validation metadata must never promote an older response into a pick. */
+export function weatherValidationReason(data?: { validation?: { status?: string; reason?: string } } | null): string | null {
+  if (data?.validation?.status === 'validated') return null;
+  const reason = data?.validation?.reason;
+  return (typeof reason === 'string' && reason.trim()) || 'Live weather probabilities have not been validated against enough out-of-sample settlements.';
+}
+
+// Brackets share one daily-high distribution. If a credible quote contradicts
+// that distribution, withhold the whole event's picks rather than moving the
+// highlight to a neighbouring bracket. Only apply this to a complete partition.
+function eventConflict(data: WeatherSnapshot, now: number): boolean {
+  if (data.contracts.length < 2) return false;
+  const intervals: { lo: number; hi: number }[] = [];
+  let total = 0;
+  for (const row of data.contracts) {
+    if (!row.ticker.startsWith(data.event + '-') || !open(row.status, row.close_time, now) || !unit(row.model_yes)) return false;
+    total += row.model_yes;
+    const low = row.floor_strike, high = row.cap_strike;
+    switch (row.strike_type) {
+      case 'less':
+      case 'less_or_equal':
+        if (!Number.isInteger(high)) return false;
+        intervals.push({ lo: -Infinity, hi: high! + (row.strike_type === 'less' ? -0.5 : 0.5) });
+        break;
+      case 'greater':
+      case 'greater_or_equal':
+        if (!Number.isInteger(low)) return false;
+        intervals.push({ lo: low! + (row.strike_type === 'greater' ? 0.5 : -0.5), hi: Infinity });
+        break;
+      case 'between':
+        if (!Number.isInteger(low) || !Number.isInteger(high) || low! > high!) return false;
+        intervals.push({ lo: low! - 0.5, hi: high! + 0.5 });
+        break;
+      default: return false;
+    }
+  }
+  intervals.sort((a, b) => a.lo - b.lo);
+  if (intervals[0].lo !== -Infinity || intervals.at(-1)!.hi !== Infinity || Math.abs(total - 1) > 1e-5 ||
+      intervals.some((r, i) => i > 0 && r.lo !== intervals[i - 1].hi)) return false;
+  return data.contracts.some(row => row.conflict && validBook(row.yes_bid, row.yes_ask, row.no_ask));
+}
+
+// Keep valid research estimates visible, but do not present stale/closed books
+// as a usable probability, midpoint or purchase price.
 // Never mutate the shared snapshot or turn a skip into a new pick.
 export function screenWeather<T extends WeatherSnapshot>(data: T, error: string | null, market?: Market, now = Date.now()) {
   const common = weatherWarning(data, error, now);
+  const validation = weatherValidationReason(data);
+  const conflict = eventConflict(data, now)
+    ? 'The model and market disagree elsewhere in this event. All brackets are held for review.' : null;
   const contracts = data.contracts.map(row => {
-    const holdReason = common || contractWarning(data, row, now, market);
-    return holdReason ? { ...row, pick: null, holdReason } : row;
+    const unavailable = common || contractWarning(data, row, now, market);
+    if (unavailable) return { ...row, pick: null, holdReason: unavailable, researchUsable: false,
+      model_yes: null, market_yes: null, gap: null, yes_ask: null, no_ask: null, yes_bid: null, no_bid: null, edge: null };
+    const holdReason = validation || conflict || edgeWarning(row);
+    return holdReason ? { ...row, pick: null, holdReason, researchUsable: true } : { ...row, researchUsable: true };
   });
   return { ...data, contracts };
 }

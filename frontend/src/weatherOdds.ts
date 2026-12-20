@@ -102,13 +102,16 @@ export function edges(pYes: number, yesAsk: number | null, noAsk: number | null)
 export type Obs = { time: number; lo: number; hi: number; f: number; source: string };
 
 const c2f = (c: number) => c * 9 / 5 + 32;
+const HOUR_MS = 3600000;
+const sourceTime = (value: unknown) => typeof value === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(value)
+  ? Date.parse(value) : NaN;
 
 /** NWS /stations/X/observations features -> observations with precision bounds in °F. */
 export function parseNwsObservations(json: any, start: number, end: number, now: number): Obs[] {
   const out: Obs[] = [];
   for (const f of Array.isArray(json?.features) ? json.features : []) {
-    const p = f?.properties, t = Date.parse(p?.timestamp), c = p?.temperature?.value;
-    if (!Number.isFinite(t) || t < start || t >= end || t > now + 120000) continue;
+    const p = f?.properties, t = sourceTime(p?.timestamp), c = p?.temperature?.value;
+    if (!Number.isFinite(t) || t < start || t >= end || t > now) continue;
     if (typeof c !== 'number' || !Number.isFinite(c) || p?.temperature?.unitCode !== 'wmoUnit:degC') continue;
     if (p.temperature.qualityControl && !['V', 'S', 'C', 'Z'].includes(p.temperature.qualityControl)) continue;
     // 5-minute ASOS reports whole °C (±0.5 °C); hourly METAR T-group has tenths.
@@ -192,20 +195,47 @@ function windowMax(points: { t: number; f: number }[], from: number, to: number)
 export function nwsHourlyPoints(json: any): { t: number; f: number }[] {
   const ps = json?.properties?.periods;
   if (!Array.isArray(ps)) return [];
-  return ps.filter((p: any) => p?.temperatureUnit === 'F' && typeof p.temperature === 'number')
-    .map((p: any) => ({ t: Date.parse(p.startTime), f: p.temperature })).filter((p: any) => Number.isFinite(p.t));
+  return ps.filter((p: any) => p?.temperatureUnit === 'F' && Number.isFinite(p.temperature))
+    .map((p: any) => ({ t: sourceTime(p.startTime), f: p.temperature })).filter((p: any) => Number.isFinite(p.t));
 }
 
 export function openMeteoPoints(json: any): Record<string, { t: number; f: number }[]> {
   const h = json?.hourly, out: Record<string, { t: number; f: number }[]> = {};
-  if (!h || !Array.isArray(h.time)) return out;
-  const times = h.time.map((s: string) => Date.parse(/Z$/.test(s) ? s : s + 'Z'));
+  // The request asks for GMT and Fahrenheit. Never reinterpret a response that
+  // declares different units or a local time offset as those requested units.
+  if (!h || !Array.isArray(h.time) || json.utc_offset_seconds !== 0) return out;
+  const times = h.time.map((s: unknown) => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z?$/.test(s)
+    ? Date.parse(s.endsWith('Z') ? s : s + 'Z') : NaN);
   for (const id of OPEN_METEO_MODELS) {
     const arr = h['temperature_2m_' + id];
-    if (!Array.isArray(arr)) continue;
-    out[id] = times.map((t: number, i: number) => ({ t, f: arr[i] })).filter((p: any) => Number.isFinite(p.t) && typeof p.f === 'number');
+    if (!Array.isArray(arr) || json.hourly_units?.['temperature_2m_' + id] !== '°F') continue;
+    out[id] = times.map((t: number, i: number) => ({ t, f: arr[i] })).filter((p: any) => Number.isFinite(p.t) && Number.isFinite(p.f));
   }
   return out;
+}
+
+/** Upcoming full hours must all be present. A fresh intraday forecast need not
+ * contain hours that have already elapsed; a day-ahead forecast needs all 24. */
+export function hourlyCoverage(points: { t: number; f: number }[], from: number, to: number) {
+  // In the final partial hour the current hour is the only remaining forecast.
+  const next = Math.ceil(from / HOUR_MS) * HOUR_MS;
+  const first = next >= to && from < to ? Math.floor(from / HOUR_MS) * HOUR_MS : next;
+  const expected = Math.max(0, Math.ceil((to - first) / HOUR_MS));
+  const slots = new Map<number, number>();
+  const inputSlots = new Map<number, number>();
+  let conflict = false, invalidHour = false;
+  const inputFrom = Math.floor(from / HOUR_MS) * HOUR_MS;
+  for (const p of points) {
+    if (!Number.isFinite(p.t) || !Number.isFinite(p.f) || p.t < inputFrom || p.t >= to) continue;
+    // modelMaxes may also use the current partial-hour slot. Validate every
+    // input that can reach its maximum, not just the required future slots.
+    if (p.t % HOUR_MS !== 0) { invalidHour = true; continue; }
+    if (inputSlots.has(p.t) && inputSlots.get(p.t) !== p.f) conflict = true;
+    inputSlots.set(p.t, p.f);
+    if (p.t >= first) slots.set(p.t, p.f);
+  }
+  return { expected_hours: expected, observed_hours: slots.size, complete: expected > 0 && slots.size === expected && !conflict && !invalidHour,
+    from: new Date(first).toISOString(), to: new Date(to).toISOString(), conflicting_duplicate: conflict, invalid_hour: invalidHour };
 }
 
 /**
@@ -256,6 +286,7 @@ export function highDistribution(inp: OddsInput) {
   const day = climateDay(inp.ticker, city);
   if (!day) return null;
   const { now } = inp;
+  if (!Number.isFinite(now)) return null;
   const started = now >= day.start, over = now >= day.end;
   const nwsObs = started ? parseNwsObservations(inp.nwsObservations, day.start, day.end, now) : [];
   // minuteTemp is the primary source: when it has today's high for this station, the NWS
@@ -264,30 +295,49 @@ export function highDistribution(inp: OddsInput) {
   // Current reading: minuteTemp first (Central Park only reports about hourly, other stations
   // every few minutes); NWS only when minuteTemp has nothing recent.
   const mtTtl = (city.key === 'nyc' ? 90 : 20) * 60000;
-  const mt = mo && typeof mo.temperature_f === 'number' ? Date.parse(mo.time ?? '') : NaN;
-  const mtFresh = Number.isFinite(mt) && mt <= now + 120000 && now - mt <= mtTtl;
+  const mt = mo && Number.isFinite(mo.temperature_f) ? sourceTime(mo.time) : NaN;
+  const mtFresh = Number.isFinite(mt) && mt <= now && now - mt <= mtTtl;
   // A stalled minuteTemp feed must not hide newer NWS readings of a higher temperature.
-  const mtHasHigh = mtFresh && !!mo && mo.day === day.date && typeof mo.high_f === 'number' && Number.isFinite(mo.high_f);
+  const mtForDay = mtFresh && mt >= day.start && mt < day.end && mo?.day === day.date;
+  const mtHasHigh = mtForDay && !!mo && typeof mo.high_f === 'number' && Number.isFinite(mo.high_f);
   const obs = mtHasHigh ? [] : nwsObs;
-  const running = started ? runningHigh(obs, inp.minuteTemp ?? null, day.date) : null;
+  // A future/misdated/stalled current snapshot must not add a temperature or
+  // daily high to today's maximum. Historical NWS observations remain valid
+  // evidence of a previously observed high. Reports need an actual issue time.
+  const verifiedMinuteTemp = inp.minuteTemp ? { ...inp.minuteTemp, observation: mtForDay ? mo : undefined,
+    reports: (inp.minuteTemp.reports ?? []).filter(r => r.date === day.date &&
+      Number.isFinite(sourceTime(r.issued)) && sourceTime(r.issued) <= now),
+  } : null;
+  const running = started ? runningHigh(obs, verifiedMinuteTemp, day.date) : null;
   const readings: 'minuteTemp' | 'NWS' | null = !started ? null : mtHasHigh ? 'minuteTemp' : nwsObs.length || running ? 'NWS' : null;
   const from = Math.max(now, day.start), hoursLeft = Math.max(0, (day.end - from) / 3600000);
   const series: Record<string, { t: number; f: number }[]> = { ...openMeteoPoints(inp.openMeteo) };
-  const nws = nwsHourlyPoints(inp.nwsHourly);
+  const nwsUpdated = sourceTime(inp.nwsHourly?.properties?.updateTime);
+  const nwsAge = Number.isFinite(nwsUpdated) ? now - nwsUpdated : null;
+  // An explicitly future or more-than-one-day-old issuance is not a current
+  // NWS forecast. Unknown issuance is exposed below, never marked verified.
+  const nws = nwsAge !== null && (nwsAge < 0 || nwsAge > 24 * HOUR_MS) ? [] : nwsHourlyPoints(inp.nwsHourly);
   if (nws.length) series.nws = nws;
-  // Include the hour mark just before `now`: hourly values describe the surrounding hour.
-  const models = over ? [] : modelMaxes(series, from - 1800000, day.end, city, inp.minuteTemp?.scores);
+  const coverage = Object.entries(series).map(([id, points]) => ({ id, ...hourlyCoverage(points, from, day.end) }));
+  const complete = Object.fromEntries(Object.entries(series).filter(([id]) => coverage.find(c => c.id === id)?.complete));
+  // Include the current partial hour: hourly values describe that hour, while
+  // coverage above only requires full upcoming hours until the final hour.
+  const models = over ? [] : modelMaxes(complete, Math.max(day.start, Math.floor(from / HOUR_MS) * HOUR_MS), day.end, city, inp.minuteTemp?.scores);
   const blend = over ? null : blendForecast(models, hoursLeft);
   const nwsLatest = nwsObs.length ? nwsObs.reduce((a, b) => (b.time > a.time ? b : a)) : null;
   let latest: { time: number; f: number; source: string } | null = null;
   if (mtFresh) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
-  else if (nwsLatest && (!Number.isFinite(mt) || nwsLatest.time > mt)) latest = { time: nwsLatest.time, f: nwsLatest.f, source: 'NWS' };
-  else if (Number.isFinite(mt) && mt <= now + 120000) latest = { time: mt, f: mo!.temperature_f!, source: 'minuteTemp' };
+  else if (nwsLatest && now - nwsLatest.time <= mtTtl) latest = { time: nwsLatest.time, f: nwsLatest.f, source: 'NWS' };
   const dist: HighDist = {
     obsLo: running?.lo ?? null, obsHi: running?.hi ?? null,
     mu: blend ? blend.mu : null, sigma: blend ? blend.sigma : 1,
   };
   const warnings: string[] = [];
+  if (coverage.some(c => !c.complete)) warnings.push('Incomplete hourly forecast models were excluded from the daily-high estimate.');
+  if (inp.nwsHourly && nwsAge === null) warnings.push('NWS forecast issue time is unavailable.');
+  if (inp.nwsHourly && nwsAge !== null && (nwsAge < 0 || nwsAge > 24 * HOUR_MS)) warnings.push('NWS forecast has a future or stale issue time and was excluded.');
+  if (inp.openMeteo) warnings.push('Open-Meteo live response does not identify each model run time; forecast vintage is unverified.');
+  if (started && !latest) warnings.push('No recent station observation is available.');
   if (started && !running) warnings.push('No station observations for today yet; using forecasts only.');
   if (!over && !blend) warnings.push('No forecast data for the rest of the day.');
   // Missing data must never read as certainty: an active day needs a rest-of-day
@@ -298,6 +348,12 @@ export function highDistribution(inp: OddsInput) {
     city, day, hoursLeft, over, dist, running, blend, models,
     current: latest ? { f: latest.f, time: new Date(latest.time).toISOString(), source: latest.source } : null,
     minutetemp: !!inp.minuteTemp,
+    forecast_inputs: { coverage,
+      nws_updated_at: Number.isFinite(nwsUpdated) ? new Date(nwsUpdated).toISOString() : null,
+      nws_age_seconds: nwsAge === null ? null : nwsAge / 1000,
+      open_meteo_run_time: null,
+      open_meteo_vintage_status: inp.openMeteo ? 'unverified' : 'unavailable',
+    },
     readings,
     warnings,
   };

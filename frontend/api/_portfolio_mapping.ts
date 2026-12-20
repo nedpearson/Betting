@@ -34,14 +34,23 @@ function side(value: unknown): 'yes' | 'no' | null {
   return value === 'yes' || value === 'no' ? value : null;
 }
 
+function action(value: unknown): 'buy' | 'sell' | null {
+  return value === 'buy' || value === 'sell' ? value : null;
+}
+
+function legacyDirection(row: Row): 'yes' | 'no' | null {
+  const leg = side(row.side);
+  const tradeAction = action(row.action);
+  if (!leg || !tradeAction) return null;
+  return tradeAction === 'buy' ? leg : leg === 'yes' ? 'no' : 'yes';
+}
+
 function direction(row: Row): 'yes' | 'no' | null {
   const canonical = side(row.outcome_side);
-  if (canonical) return canonical;
-  if (row.book_side === 'bid') return 'yes';
-  if (row.book_side === 'ask') return 'no';
-  const leg = side(row.side);
-  if (!leg || (row.action !== 'buy' && row.action !== 'sell')) return null;
-  return row.action === 'buy' ? leg : leg === 'yes' ? 'no' : 'yes';
+  const book = row.book_side === 'bid' ? 'yes' : row.book_side === 'ask' ? 'no' : null;
+  if ((row.outcome_side != null && !canonical) || (row.book_side != null && !book)
+    || (canonical && book && canonical !== book)) return null;
+  return canonical ?? book ?? legacyDirection(row);
 }
 
 function legPrice(row: Row, leg: 'yes' | 'no' | null): number | null {
@@ -50,12 +59,43 @@ function legPrice(row: Row, leg: 'yes' | 'no' | null): number | null {
   return price !== null && price >= 0 && price <= 1 ? price : null;
 }
 
-function transaction(row: Row) {
+function tickerAliasConflict(row: Row): boolean {
+  return (row.ticker != null && typeof row.ticker !== 'string')
+    || (row.market_ticker != null && typeof row.market_ticker !== 'string')
+    || (row.ticker != null && row.market_ticker != null && row.ticker !== row.market_ticker);
+}
+
+function ticker(row: Row): string {
+  if (tickerAliasConflict(row)) return '';
+  return typeof row.ticker === 'string' ? row.ticker : typeof row.market_ticker === 'string' ? row.market_ticker : '';
+}
+
+function tradeTerms(row: Row) {
   const leg = side(row.side);
-  const action = row.action === 'buy' || row.action === 'sell' ? row.action : null;
+  const tradeAction = action(row.action);
+  // Canonical exposure can disagree with deprecated fill action/side fields.
+  // Exposure alone cannot establish which leg was bought or sold for cash.
+  const verified = !tickerAliasConflict(row) && leg !== null && tradeAction !== null && direction(row) === legacyDirection(row);
+  return { leg: verified ? leg : null, action: verified ? tradeAction : null };
+}
+
+function fillTerms(row: Row, order: Row | null | undefined) {
+  if (order === undefined) return tradeTerms(row);
+  const unknown = { leg: null, action: null };
+  if (!order || typeof row.order_id !== 'string' || !row.order_id
+    || row.order_id !== order.order_id || !ticker(row) || ticker(row) !== ticker(order)) return unknown;
+  const terms = tradeTerms(order);
+  const exposure = direction(row);
+  if (!terms.leg || !terms.action || !exposure || exposure !== direction(order)
+    || (action(row.action) && action(row.action) !== terms.action)) return unknown;
+  return terms;
+}
+
+function transaction(row: Row, terms = tradeTerms(row)) {
+  const { leg, action } = terms;
   const price = legPrice(row, leg);
   return {
-    ticker: typeof row.ticker === 'string' ? row.ticker : typeof row.market_ticker === 'string' ? row.market_ticker : '',
+    ticker: ticker(row),
     side: leg,
     action,
     outcome_side: direction(row),
@@ -108,8 +148,8 @@ export function mapOrder(row: Row) {
   };
 }
 
-export function mapFill(row: Row) {
-  const base = transaction(row);
+function mappedFill(row: Row, matchingOrder?: Row | null) {
+  const base = transaction(row, fillTerms(row, matchingOrder));
   const countValue = fixedOrLegacy(row, 'count_fp', 'count');
   const count = countValue !== null && countValue >= 0 ? countValue : null;
   const price = accountNumber(base.price);
@@ -131,6 +171,10 @@ export function mapFill(row: Row) {
   };
 }
 
+export function mapFill(row: Row) {
+  return mappedFill(row);
+}
+
 export function mapPortfolio(balance: Row, holdings: Row, orderPage: Row, fillPage: Row, checkedAt: string) {
   const cash = dollars(balance, 'balance_dollars', 'balance');
   const value = dollars(balance, 'portfolio_value_dollars', 'portfolio_value');
@@ -145,7 +189,13 @@ export function mapPortfolio(balance: Row, holdings: Row, orderPage: Row, fillPa
   const costTotal = complete && costs.every((n: number | null) => n !== null)
     ? costs.reduce((sum: number, n: number) => sum + n, 0) : null;
   const orders = orderPage.orders.map(mapOrder);
-  const fills = fillPage.fills.map(mapFill);
+  const ordersById = new Map<string, Row | null>();
+  for (const order of orderPage.orders) {
+    if (typeof order.order_id !== 'string' || !order.order_id) continue;
+    // Duplicate IDs cannot provide an unambiguous original order.
+    ordersById.set(order.order_id, ordersById.has(order.order_id) ? null : order);
+  }
+  const fills = fillPage.fills.map((fill: Row) => mappedFill(fill, ordersById.get(fill.order_id)));
   const sourceTime = accountNumber(balance.updated_ts);
   return {
     available_cash: amount(cash),
@@ -170,6 +220,6 @@ export function mapPortfolio(balance: Row, holdings: Row, orderPage: Row, fillPa
     status: 'verified_live',
     verified_at: checkedAt,
     source_updated_ts: sourceTime !== null && sourceTime >= 0 ? sourceTime : null,
-    mapping_version: 2,
+    mapping_version: 3,
   };
 }

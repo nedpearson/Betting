@@ -36,6 +36,18 @@ export function liveTemps(data: any): { now: string | null; nowAge: number | nul
   return { now, nowAge, high };
 }
 
+export function forecastAdjustmentSummary(model: any): string {
+  const models = model?.models;
+  if (!Array.isArray(models) || !models.length || models.length !== model?.forecast?.models)
+    return 'unverified correction history';
+  const measured = models.filter(m => m?.biasSource === 'measured').length;
+  const defaults = models.filter(m => m?.biasSource === 'default').length;
+  if (measured + defaults !== models.length) return 'incomplete correction history';
+  if (!measured) return 'default adjustments; no measured station error corrections';
+  if (!defaults) return `measured station error corrections for all ${measured} models`;
+  return `measured station error corrections for ${measured} of ${models.length} models and default adjustments for ${defaults}`;
+}
+
 export function reasonsFor(ticker: string, data: any): string[] {
   const m = data?.model; if (!m) return [];
   const row = data.contracts?.find((c: any) => c.ticker === ticker);
@@ -44,7 +56,7 @@ export function reasonsFor(ticker: string, data: any): string[] {
   const start = Date.parse(data.climate_day?.start ?? '');
   const started = Number.isFinite(start) ? Date.now() >= start : !!rh || !!m.current;
   if (m.over) out.push('The climate day is over; the final number comes from the official report.');
-  else if (!started) out.push(`This day hasn't started yet. ${fc ? `${fc.models} forecast models, corrected for their past errors at ${data.city?.station}, put the high near ${f0(fc.mu)} (give or take ${fc.sigma.toFixed(1)}°).` : ''}`.trim());
+  else if (!started) out.push(`This day hasn't started yet. ${fc ? `${fc.models} forecast model${fc.models === 1 ? '' : 's'} put the high near ${f0(fc.mu)} (model uncertainty ${fc.sigma.toFixed(1)}°F). Correction inputs: ${forecastAdjustmentSummary(m)}.` : ''}`.trim());
   else if (!rh) out.push(`No station readings for today are available right now, so this uses forecasts only${fc ? ` (peak near ${f0(fc.mu)} in the ${m.hours_left.toFixed(1)} h left)` : ''}. Treat it with extra caution.`);
   else if (fc) {
     if (fc.mu + fc.sigma < rh.lo) out.push(`It's cooling off: the rest of the day should peak near ${f0(fc.mu)}, below today's high, so the high is most likely already set.`);

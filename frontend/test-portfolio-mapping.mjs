@@ -113,3 +113,102 @@ test('missing leg price or fee cannot silently use the opposite price or a zero 
   assert.equal(missingFee.fee, null);
   assert.equal(missingFee.total_cost, null);
 });
+
+// Synthetic regression for a live API shape: the fill's deprecated side can
+// describe its canonical exposure even though its original order sold NO.
+const inconsistentExit = {
+  fill_id: 'F-exit', order_id: 'O-exit', ticker: 'KXTEST-EXIT',
+  action: 'sell', side: 'yes', outcome_side: 'yes', count_fp: '8.00',
+  yes_price_dollars: '0.2000', no_price_dollars: '0.8000', fee_cost: '0.0400',
+};
+const originalExitOrder = {
+  order_id: 'O-exit', ticker: 'KXTEST-EXIT', action: 'sell', side: 'no',
+  outcome_side: 'yes', book_side: 'bid', status: 'executed',
+  initial_count_fp: '8.00', fill_count_fp: '8.00', remaining_count_fp: '0.00',
+  yes_price_dollars: '0.3500', no_price_dollars: '0.6500',
+};
+const exitPortfolio = (orders, fill = inconsistentExit) => mapPortfolio(
+  { balance: 0, portfolio_value: 0 }, { market_positions: [] },
+  { orders }, { fills: [fill] }, checkedAt,
+);
+function unknownTransaction(fill) {
+  for (const key of ['action', 'side', 'price', 'price_cents', 'gross_amount', 'cash_flow', 'total_cost', 'net_proceeds'])
+    assert.equal(fill[key], null, key);
+  assert.equal(fill.outcome_side, 'yes');
+  assert.equal(fill.contracts, '8.00');
+  assert.equal(fill.fee, '0.0400');
+  assert.equal(fill.yes_price, '0.2000');
+  assert.equal(fill.no_price, '0.8000');
+}
+
+test('a standalone fill with contradictory legacy direction cannot fabricate sale proceeds', () => {
+  unknownTransaction(mapFill(inconsistentExit));
+  unknownTransaction([inconsistentExit].map(mapFill)[0]);
+});
+
+test('a missing original order leaves contradictory fill cash flow unavailable', () => {
+  unknownTransaction(exitPortfolio([]).recent_fills[0]);
+  unknownTransaction(exitPortfolio([{ ...originalExitOrder, order_id: 'OTHER' }]).recent_fills[0]);
+});
+
+test('an exact original order reconciles the leg using the executed fill price and fee once', () => {
+  const portfolio = exitPortfolio([originalExitOrder]);
+  const fill = portfolio.recent_fills[0];
+  assert.equal(portfolio.orders[0].price, '0.6500');
+  assert.equal(fill.action, 'sell');
+  assert.equal(fill.side, 'no');
+  assert.equal(fill.outcome_side, 'yes');
+  assert.equal(fill.price, '0.8000');
+  assert.equal(fill.gross_amount, '6.4000');
+  assert.equal(fill.net_proceeds, '6.3600');
+  assert.equal(fill.cash_flow, '6.3600');
+  assert.equal(fill.total_cost, null);
+  assert.equal(portfolio.mapping_version, 3);
+});
+
+test('a matching ID is insufficient when order ticker, canonical direction, or original terms conflict', () => {
+  for (const change of [
+    { ticker: 'OTHER-MARKET' },
+    { outcome_side: 'no' },
+    { book_side: 'ask' },
+    { action: 'buy', side: 'yes' },
+    { side: 'yes' },
+    { action: undefined },
+  ]) unknownTransaction(exitPortfolio([{ ...originalExitOrder, ...change }]).recent_fills[0]);
+});
+
+test('duplicate original order IDs and conflicting orders never repair a fill', () => {
+  unknownTransaction(exitPortfolio([originalExitOrder, { ...originalExitOrder }]).recent_fills[0]);
+  const otherwiseConsistent = { ...inconsistentExit, side: 'no' };
+  unknownTransaction(exitPortfolio([{ ...originalExitOrder, ticker: 'OTHER' }], otherwiseConsistent).recent_fills[0]);
+});
+
+test('contradictory or malformed canonical fields fail closed even when legacy terms look valid', () => {
+  for (const change of [{ book_side: 'ask' }, { outcome_side: 'invalid' }, { book_side: 'invalid' }]) {
+    const fill = mapFill({ ...inconsistentExit, side: 'no', ...change });
+    assert.equal(fill.outcome_side, null);
+    assert.equal(fill.action, null);
+    assert.equal(fill.side, null);
+    assert.equal(fill.cash_flow, null);
+  }
+});
+
+test('contradictory ticker aliases cannot provide a standalone cash flow or an original-order join', () => {
+  const conflictingFill = { ...inconsistentExit, market_ticker: 'OTHER-MARKET' };
+  unknownTransaction(mapFill({ ...conflictingFill, side: 'no' }));
+  unknownTransaction(exitPortfolio([originalExitOrder], conflictingFill).recent_fills[0]);
+  unknownTransaction(exitPortfolio([{ ...originalExitOrder, market_ticker: 'OTHER-MARKET' }]).recent_fills[0]);
+  assert.equal(mapFill({ ...conflictingFill, side: 'no' }).ticker, '');
+});
+
+test('matching ticker aliases and the single market_ticker form retain safe order reconciliation', () => {
+  for (const identity of [
+    { ticker: 'KXTEST-EXIT', market_ticker: 'KXTEST-EXIT' },
+    { ticker: undefined, market_ticker: 'KXTEST-EXIT' },
+  ]) {
+    const fill = exitPortfolio([{ ...originalExitOrder, ...identity }], { ...inconsistentExit, ...identity }).recent_fills[0];
+    assert.equal(fill.ticker, 'KXTEST-EXIT');
+    assert.equal(fill.side, 'no');
+    assert.equal(fill.net_proceeds, '6.3600');
+  }
+});

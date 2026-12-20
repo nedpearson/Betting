@@ -1,7 +1,17 @@
 import { ownerRoute } from './_access.js';
-import { isUncertifiedWeather } from '../src/weatheredge.js';
 import { tryProxyToBackend } from './_backend.js';
 import { evaluateLiveMarkets } from './_eval.js';
+import { RESEARCH_ONLY_REASON, researchOpportunity, type ResearchOpportunity } from './_opportunity_validation.js';
+
+function researchResult(opportunity: ResearchOpportunity) {
+  return {
+    available: false,
+    status: 'RESEARCH_ONLY',
+    reason: opportunity.validation.reason || RESEARCH_ONLY_REASON,
+    research_opportunity: opportunity,
+    checked_at: new Date().toISOString(),
+  };
+}
 
 async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -9,29 +19,25 @@ async function handler(req: any, res: any) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 
-  // 1. Try authoritative Python backend if connected and has active opportunity
+  // Backend availability alone does not establish probability validation.
   const backendRes = await tryProxyToBackend('/api/best_trade');
-  if (backendRes.proxied && backendRes.data && backendRes.data.available && backendRes.data.opportunity && !isUncertifiedWeather(backendRes.data.opportunity)) {
-    return res.status(200).json(backendRes.data);
+  if (backendRes.proxied && backendRes.data?.available === true) {
+    const opportunity = researchOpportunity(backendRes.data.opportunity);
+    if (opportunity) {
+      return res.status(200).json(opportunity.validation.status === 'validated'
+        ? { ...backendRes.data, opportunity } : researchResult(opportunity));
+    }
   }
 
-  // 2. Authoritative live evaluation on Kalshi open order books
+  // Current local probabilities remain research estimates, even on live quotes.
   const { bestTrade, reason } = await evaluateLiveMarkets();
-
-  if (bestTrade) {
-    return res.status(200).json({
-      available: true,
-      opportunity: bestTrade,
-      status: 'LIVE',
-      created_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 180000).toISOString(),
-    });
-  }
+  const research = researchOpportunity(bestTrade, true);
+  if (research) return res.status(200).json(researchResult(research));
 
   return res.status(200).json({
     available: false,
     status: 'NO QUALIFIED LIVE TRADE AVAILABLE',
-    reason: reason || 'Evaluated live open Kalshi markets. No market currently clears conservative edge thresholds (> +$0.03/contract) after quadratic taker fees and slippage.',
+    reason: reason || 'No validated live opportunity is available. Model research does not establish a trading advantage.',
     checked_at: new Date().toISOString(),
   });
 }
