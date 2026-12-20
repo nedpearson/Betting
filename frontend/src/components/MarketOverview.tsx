@@ -3,6 +3,7 @@ import { ArrowRight, CloudSun, Search } from 'lucide-react';
 import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
+import { ModelAudit } from './ModelAudit';
 import { modelValue, weatherValue } from '../pickQuality';
 import { liveRank, useTick, useWeatherOddsMany } from '../weatherOddsStore';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
@@ -55,6 +56,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
     const value = model ? modelValue(m, model) : weatherValue(contract);
     return { m, i, g: groupOrder.get(groupOf(m))!, r: liveRank(m.ticker, odds?.data), value, loading: odds?.loading };
   });
+  const anyQualified = ranked.some(x => x.value);
   const winners = ranked.filter(x => x.value?.likelyWinner);
   const liveRows = (likelyOnly
     ? winners.sort((a, b) => b.value!.chance - a.value!.chance || b.value!.net - a.value!.net || a.i - b.i)
@@ -81,13 +83,15 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
     </div>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <button type="button" aria-pressed={likelyOnly} onClick={() => { setLikelyOnly(!likelyOnly); setLimit(9); setSelected(null); }}
-        className={`min-h-11 rounded-xl border px-4 text-sm font-semibold ${likelyOnly ? 'border-emerald-400 bg-emerald-400 text-zinc-950' : 'border-emerald-400/40 text-emerald-200 hover:bg-emerald-400/10'}`}>
+        className={`min-h-11 rounded-xl border px-4 text-sm font-semibold ${likelyOnly ? 'border-white bg-white text-zinc-950' : 'border-zinc-600 text-zinc-200 hover:bg-zinc-800'}`}>
         Likely winners only · {winners.length}
       </button>
       <p className="max-w-2xl flex-1 basis-64 text-xs leading-relaxed text-zinc-400">
-        Only explicitly validated estimates can qualify: over 50% estimated chance and positive value after a conservative fee allowance and 0.5¢ slippage buffer on one contract. {likelyOnly && 'Highest chance first. '}Unvalidated weather and Bitcoin research cannot create picks. Estimates can be wrong.
+        <strong role="status" className={anyQualified ? 'text-emerald-300' : 'text-zinc-200'}>{anyQualified ? 'VALIDATED OPPORTUNITY' : 'NO QUALIFIED OPPORTUNITY'}</strong>
+        {anyQualified ? ' · The filter also requires a win probability over 50%.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
       </p>
     </div>
+    <ModelAudit />
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
     {selectedMarket && <MarketReviewPanel client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"

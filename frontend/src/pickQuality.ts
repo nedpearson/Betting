@@ -1,5 +1,6 @@
 // A display-only check on the live board. It does not change the forecasts,
 // the paper study's locked decisions, or any order parameters.
+import { qualify } from './qualification.ts';
 import type { Market, Opportunity } from './types';
 import { quoteNumber } from './quoteMath.ts';
 
@@ -39,6 +40,7 @@ function validBook(bid: number | null, ask: number | null, noAsk: number | null)
 
 export function freshMarket(market: Market, now = Date.now()) {
   return market.is_stale === false && recent(market.fetched_at, now) && open(market.status, market.close_time, now)
+    && (market.no_bid == null || Math.abs((quoteNumber(market.no_bid) ?? -2) + (quoteNumber(market.yes_ask) ?? -2) - 1) < 1e-8)
     && validBook(quoteNumber(market.yes_bid), quoteNumber(market.yes_ask), quoteNumber(market.no_ask));
 }
 
@@ -70,14 +72,8 @@ export function checkedDetail(market: Market, detail?: { contract: Market; retri
 export function modelValue(market: Market, model: Opportunity, now = Date.now()) {
   if (model.validation?.status !== 'validated' || !freshMarket(market, now) || market.ticker !== model.ticker || !['BUY_YES', 'BUY_NO'].includes(model.action)) return null;
   const ask = quoteNumber(model.action === 'BUY_YES' ? market.yes_ask : market.no_ask);
-  const chance = quoteNumber(model.estimated_probability);
-  const conservative = quoteNumber(model.conservative_probability);
-  const cap = quoteNumber(model.max_entry_price);
-  const edge = quoteNumber(model.conservative_edge);
-  if (ask === null || cap === null || ask > cap || quoteNumber(model.entry_price) !== ask ||
-      chance === null || conservative === null || conservative > chance || !edge) return null;
-  const value = pickValue(chance, ask);
-  return value && conservative > value.cost ? value : null;
+  const value = qualify(model, now);
+  return value && value.ask === ask ? value : null;
 }
 
 function weatherWarning(data: WeatherSnapshot, error: string | null, now: number): string | null {

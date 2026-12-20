@@ -68,14 +68,14 @@ test('weather picks show the win chance, market estimate and gap for the same si
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
-test('an explicitly validated synthetic Bitcoin NO fixture is visible only on the likely winners board', async ({ page }) => {
+test('a self-declared Bitcoin NO validation cannot enter either board', async ({ page }) => {
   const market = {
     ticker: 'KXBTC-99DEC1720-B45350', title: 'Bitcoin price range', category: 'Crypto', status: 'active',
     yes_sub_title: '$45,300 to $45,399.99', is_stale: false, fetched_at: new Date().toISOString(),
     yes_ask: '0.50', yes_bid: '0.49', no_ask: '0.51', close_time: '2099-12-19T05:00:00Z',
   };
   const research = {
-    validation: { status: 'validated' }, // Synthetic positive path only; production BTC research is unvalidated.
+    validation: { status: 'validated' }, // Simulate an upstream false validation claim.
     ticker: market.ticker, model: 'crypto_diffusion_v1_no_research', action: 'BUY_NO', category: 'CANDIDATE',
     estimated_probability: '0.7584', conservative_probability: '0.7184', conservative_edge: '0.1834',
     entry_price: '0.5100', max_entry_price: '0.5100', evidence_summary: 'Experimental BTC screen',
@@ -86,13 +86,13 @@ test('an explicitly validated synthetic Bitcoin NO fixture is visible only on th
   await page.goto('/');
   const card = page.getByRole('article', { name: market.title, exact: true });
   const filter = page.getByRole('button', { name: /Likely winners only/ });
-  await expect(filter).toHaveText('Likely winners only · 1');
+  await expect(filter).toHaveText('Likely winners only · 0');
+  await expect(page.getByText('NO QUALIFIED OPPORTUNITY', { exact: true })).toBeVisible();
   await expect(card).toBeVisible();
-  await expect(card).not.toContainText('Model estimate');
+  await expect(card.getByLabel('NO quote, model pick')).toHaveCount(0);
+  await expect(card).not.toContainText('75.8%');
   await filter.click();
-  await expect(card).toContainText('NO · 75.8% win chance');
-  await expect(card).toContainText('53.5¢ incl. estimated fee');
-  await expect(card.getByLabel('NO quote, model pick')).toContainText('51¢');
+  await expect(card).toHaveCount(0);
   await filter.click();
   await expect(card).not.toContainText('Model estimate');
 });

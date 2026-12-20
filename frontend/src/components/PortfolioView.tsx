@@ -1,5 +1,7 @@
 import type { Market, Order, PortfolioSummary, TradeFill } from '../types';
 import { PortfolioHeading, PortfolioHoldings, PortfolioTotals } from './PortfolioParts';
+import { positionRisk } from '../portfolioRisk';
+import { useTick } from '../weatherOddsStore';
 import { portfolioCount, portfolioMoney, portfolioNumber, portfolioTimestamp, transactionLabel } from './portfolioDisplay';
 
 interface PortfolioViewProps {
@@ -61,6 +63,22 @@ function TradeHistory({ rows, markets, kind, complete }: {
   );
 }
 
+function Exposure({ account }: { account: PortfolioSummary }) {
+  const risk = positionRisk(account, useTick());
+  const largest = risk?.clusters[0];
+  if (!risk) return <p className="text-xs text-zinc-400">Exposure unavailable. Refresh for a complete, recent position snapshot.</p>;
+  if (!largest) return null;
+  return <details aria-label="Position exposure" className="rounded-xl border border-zinc-800 p-4 text-sm text-zinc-300">
+    <summary className="cursor-pointer break-words">Largest exposure · {largest.event} · {portfolioMoney(String(largest.cost))}
+      {largest.share !== null && ' · ' + (largest.share * 100).toFixed(1) + '% of open cost'}</summary>
+    <p className="my-3">Open cost {portfolioMoney(String(risk.gross))} before fees. Each row groups bets tied to one daily high or shows a single contract.</p>
+    <ul className="space-y-2">{risk.clusters.map(g => <li key={g.event} className="break-words">
+      {g.event} · {g.count} {g.count === 1 ? 'position' : 'positions'} · cost {portfolioMoney(String(g.cost))} · settlement loss up to {portfolioMoney(String(g.lossBound))}
+    </li>)}</ul>
+    <p className="mt-3 text-xs text-zinc-400">Assumes one winning bracket per mapped daily high, $1 per winning contract, and no future trades. Excludes fees, outstanding orders, early exits and voids. Exit liquidity is unverified.</p>
+  </details>;
+}
+
 export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onOpenSettings }: PortfolioViewProps) {
   // Preserve support for the existing authoritative backend shape, which has no status field.
   const readable = portfolio && (!portfolio.status || portfolio.status === 'verified_live') && Array.isArray(portfolio.positions);
@@ -72,6 +90,7 @@ export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onO
       </div> : <>
         <PortfolioTotals cash={portfolio.available_cash} holdingsValue={portfolio.portfolio_value} equity={portfolio.total_equity}
           sourceTime={portfolio.source_updated_ts} checkedAt={portfolio.verified_at} />
+        <Exposure account={portfolio} />
         <PortfolioHoldings positions={portfolio.positions} markets={markets} complete={portfolio.positions_complete} />
         <div className="space-y-3">
           <TradeHistory rows={portfolio.orders} markets={markets} kind="orders" complete={portfolio.orders_complete} />

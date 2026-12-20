@@ -71,12 +71,37 @@ async function setup(page: Page, mode: Mode = 'active', validation: 'missing' | 
       status: 'verified_live', available_cash: '100.00', portfolio_value: '4.00', total_equity: '104.00',
       total_cost_basis: '4.00', total_open_risk: '4.00', open_positions_count: 1,
       positions: [{ ticker: TICKER, title: TITLE, yes_sub_title: '45° to 46°', side: 'YES', contracts: '10.00',
-        cost_basis: '4.00', avg_entry: '0.40', max_payout: '10.00' }],
+        cost_basis: '4.00', cost_basis_excludes_fees: true, avg_entry: '0.40', max_payout: '10.00' }],
       positions_complete: true, orders: [], resting_orders: [], recent_fills: [], verified_at: new Date().toISOString(),
     } });
   });
   return { owner, outbound, writes };
 }
+
+test('Astra reviews only the dated public comparison and cannot change the decision', async ({ page }) => {
+  await setup(page);
+  const calls: any[] = [];
+  await page.route('**/api/markets?view=astra', route => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ json: { model: 'gpt-6.3-astra', verified: false, probability_weight: 0,
+      review: { flag: 'clear', summary: 'Synthetic review', challenge: 'Sample size', checks: ['Check timing'],
+        sources: [2], limitations: 'Paper test' } } });
+  });
+  await page.goto('/');
+  await page.getByText('See model results · Dec 20 audit').click();
+  await expect(page.getByRole('table', { name: 'Brier scores' })).toContainText('0.3292');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  expect(calls).toEqual([]);
+  const audit = page.getByRole('region', { name: 'Astra · Model audit' });
+  await audit.getByRole('button', { name: 'Review with Astra' }).click();
+  await expect(audit).toContainText('Synthetic review');
+  expect(calls).toHaveLength(1);
+  expect(Object.keys(calls[0]).sort()).toEqual(['domain', 'evidence']);
+  expect(calls[0].domain).toBe('calibration');
+  expect(calls[0].evidence).toHaveLength(6);
+  expect(JSON.stringify(calls)).not.toContain(TICKER);
+  await expect(page.getByText('NO QUALIFIED OPPORTUNITY', { exact: true })).toBeVisible();
+});
 
 const card = (page: Page) => page.getByRole('article', { name: TITLE, exact: true });
 const stat = (live: Locator, name: string) => live.locator('dl > div').filter({ hasText: name }).locator('dd');
@@ -150,6 +175,11 @@ for (const mode of ['closed', 'empty'] as const) {
 
     await page.goto('/?tab=portfolio');
     await expect(page.getByRole('heading', { name: 'My bets', exact: true })).toBeVisible();
+    const risk = page.getByLabel('Position exposure');
+    await expect(risk).toContainText('100.0% of open cost');
+    await risk.locator('summary').click();
+    await expect(risk).toContainText('settlement loss up to $4.00');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     const holding = page.getByRole('region', { name: 'Current bets', exact: true }).getByRole('article').filter({ hasText: TICKER });
     const live = holding.getByLabel('Live position data');
     await expect(live).toBeVisible();

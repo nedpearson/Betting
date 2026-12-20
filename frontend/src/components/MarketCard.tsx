@@ -83,9 +83,18 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
     <p className="mt-2 text-xs text-zinc-500">Quoted ask · before fees</p>
     <MarketStats market={market} />
     <CardOdds ticker={market.ticker} snapshot={market} />
-    {model && <p className="mt-3 rounded-lg bg-emerald-500/5 px-3 py-2 text-sm text-emerald-300">Model estimate (uncertified) · {modelSide} · {pct(Number(model.estimated_probability))} win chance <span className="text-zinc-400">· review evidence below</span>
-      {value && <span className="mt-1 block text-xs text-zinc-200">One contract · {Number((value.cost * 100).toFixed(2))}¢ incl. estimated fee and 0.5¢ slippage · {value.likelyWinner ? 'More likely to win' : 'Win chance 50% or less'}</span>}
-    </p>}
+    {model && value && <div className="mt-3 space-y-1 break-words rounded-lg bg-emerald-500/5 px-3 py-2 text-sm text-zinc-200">
+      <strong className="text-emerald-300">VALIDATED OPPORTUNITY · {modelSide} · {pct(value.chance)} win chance</strong>
+      <p className="break-all">{market.ticker}</p>
+      <p>Probability range {pct(value.lower)}–{pct(value.upper)} · {value.size} offered at {quoteCents(model.entry_price)}</p>
+      <p>One contract · fee {(100 * value.fee).toFixed(2)}¢ · slippage {(100 * value.slip).toFixed(2)}¢</p>
+      <p>Net EV {(100 * value.net).toFixed(2)}¢ · conservative {(100 * value.conservativeNet).toFixed(2)}¢</p>
+      <details><summary>Evidence and risks</summary>
+        <p>{model.evidence_summary}</p><p>{value.risk}</p>
+        <p className="break-all">{model.model} · {value.study}</p>
+        <p>Book verified {new Date(value.checked).toLocaleString()}</p>
+      </details>
+    </div>}
     <div className="mb-4 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
       <span className="flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" /><span>Closes {closeLabel(market.close_time)}</span></span>
       <span>{status}</span>
