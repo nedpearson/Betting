@@ -158,7 +158,9 @@ export function forecastAtCutoff({city,event,day,now,run}, weather, newer=false)
     check(weather.hourly_units?.[key] === '°F' && temps.every(Number.isFinite), 'Missing complete forecast for ' + id);
     hourly[key] = temps;
   }
-  const model=highDistribution({ticker:event, now, openMeteo:{hourly}});
+  // Preserve the unit/time metadata already verified above for the shared
+  // input validator. Forecast values and archived run selection are unchanged.
+  const model=highDistribution({ticker:event, now, openMeteo:{hourly, hourly_units:weather.hourly_units, utc_offset_seconds:weather.utc_offset_seconds}});
   check(model?.models.length === MODELS.length, 'No model distribution');
   return model;
 }

@@ -5,6 +5,7 @@ import type { HoldingInput } from './portfolioDisplay';
 import { HoldingLive } from './HoldingLive';
 import { MapPin } from 'lucide-react';
 import { weatherLocationLabel } from '../marketPresentation';
+import { holdingClosed } from '../holdingMath';
 
 export function PortfolioHeading({ onRefresh, onConnect, loading, connected, personal = false }: {
   onRefresh?: () => void; onConnect?: () => void; loading?: boolean; connected?: boolean; personal?: boolean;
@@ -77,7 +78,8 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
         : <div className="grid gap-4 2xl:grid-cols-2">{visible.map((position, index) => {
           const bet = holdingDisplay(position, markets);
           const location = bet.ticker ? weatherLocationLabel(bet.ticker) : null;
-          const closed = bet.status === 'closed' || bet.status === 'settled' || bet.status === 'determined';
+          const closed = holdingClosed(bet.status, bet.closeTime?.toISOString());
+          const settled = bet.status === 'settled' || bet.status === 'finalized';
           return (
             <article key={`${bet.ticker}-${index}`} className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-5 sm:p-6">
               <div className="flex items-start justify-between gap-3">
@@ -98,7 +100,7 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
               <p className="mt-3 text-xs leading-relaxed text-zinc-500">Cost basis excludes fees. Payout assumes $1 per winning contract under the market rules; it is not profit.</p>
               <div className="mt-5 border-t border-zinc-800 pt-4 text-sm text-zinc-400">
                 <p>{closed ? 'Trading closed' : 'Trading closes'}: <span className="text-zinc-300">{portfolioTimestamp(bet.closeTime?.toISOString())}</span></p>
-                {closed && bet.status !== 'settled' && <p className="mt-1 text-xs text-zinc-500">Awaiting the exchange outcome or settlement.</p>}
+                {closed && !settled && <p className="mt-1 text-xs text-zinc-500">Awaiting the exchange outcome or settlement.</p>}
               </div>
               <details className="mt-4 text-sm">
                 <summary className="min-h-8 cursor-pointer text-zinc-400 hover:text-zinc-100">Value, fees, and update time</summary>

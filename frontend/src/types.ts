@@ -1,4 +1,6 @@
 export interface Opportunity {
+  /** Recommendation cues require explicit validation; missing metadata is research-only. */
+  validation?: { status?: string; reason?: string };
   ticker: string;
   action: 'BUY_YES' | 'BUY_NO' | 'NO_TRADE';
   category: 'STRONG_CANDIDATE' | 'CANDIDATE' | 'WATCHLIST' | 'NO_TRADE';

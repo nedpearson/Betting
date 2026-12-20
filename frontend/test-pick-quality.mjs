@@ -12,6 +12,7 @@ const market = {
 };
 const row = Object.freeze({ ...priceWeatherContract(market, 0.28), status: 'active', close_time: market.close_time });
 const snapshot = {
+  validation: { status: 'validated' }, // Explicitly validated test fixture; live feeds remain research-only.
   event: 'KXHIGHMIA-26DEC18', retrieved: stamp(), quotes_fetched_at: stamp(-10_000), city: { key: 'mia' },
   climate_day: { start: stamp(3600_000), end: market.close_time }, contracts: [row],
   model: { forecast: { models: 3, mu: 76, sigma: 2.5 }, over: false },
@@ -50,11 +51,13 @@ test('contract review needs a matching fresh detail response', () => {
 
 test('model probability is already side-specific and expired entry or edge suppresses the cue', () => {
   const model = {
+    validation: { status: 'validated' }, // Synthetic permitted-pick case, not a live model claim.
     ticker: market.ticker, action: 'BUY_NO', estimated_probability: '0.72', conservative_probability: '0.68',
     entry_price: '0.51', max_entry_price: '0.55', conservative_edge: '0.12',
   };
   assert.equal(modelValue(market, model, now).chance, .72);
   for (const patch of [
+    { validation: undefined }, { validation: {} }, { validation: { status: 'research_only' } }, { validation: { status: 'unknown' } },
     { conservative_probability: '.52' }, { conservative_probability: '0.53' }, { conservative_probability: '0.8' },
     { max_entry_price: '0.5' }, { entry_price: '0.50' }, { conservative_edge: '0' }, { ticker: 'OTHER' },
   ]) assert.equal(modelValue(market, { ...model, ...patch }, now), null);
@@ -127,6 +130,8 @@ test('Bitcoin NO research independently clears the one-contract costs without ch
   assert.equal(pick.recommended_contracts, '0');
   assert.equal(pick.recommended_stake, '0');
   assert.match(pick.evidence_summary, /53.5¢/);
+  assert.equal(modelValue({ ...market, ticker: pick.ticker, fetched_at: new Date().toISOString(), close_time: base.close_time }, pick), null,
+    'a raw research candidate must not become a displayed recommendation');
   const yes = { ...base, ticker: 'KXBTC-26DEC1720-B45250', floor_strike: 45200, cap_strike: 45299.99,
     yes_bid_dollars: '0.19', yes_ask_dollars: '0.20', no_ask_dollars: '0.81' };
   feed = [yes];

@@ -22,6 +22,7 @@ test('weather picks show the win chance, market estimate and gap for the same si
     const params = new URL(route.request().url()).searchParams;
     const retrieved = new Date().toISOString();
     if (params.get('view') === 'weather_odds') return route.fulfill({ json: {
+      validation: { status: 'validated' }, // Synthetic fixture tests allowed pick presentation, not live model validation.
       contracts: contracts.map((c, i) => ({ ...c, status: 'active', yes_bid: Number(markets[i].yes_bid), close_time: markets[i].close_time })),
       event: 'KXHIGHMIA-99DEC18', retrieved, quotes_fetched_at: retrieved, city: { key: 'mia', name: 'Miami', station: 'KMIA' },
       model: { hours_left: 24, forecast: { mu: 78, models: 12, sigma: 2, spread: 1 } },
@@ -50,7 +51,7 @@ test('weather picks show the win chance, market estimate and gap for the same si
   const filter = page.getByRole('button', { name: /Likely winners only/ });
   await expect(filter).toHaveText('Likely winners only · 1');
   await filter.click();
-  await expect(no).toContainText('53.5¢ incl. estimated fee');
+  await expect(no).toContainText('53.5¢ including a conservative whole-cent fee allowance');
   await expect(no).toContainText('+18.5¢ after costs');
   await expect(yes).toHaveCount(0);
   await expect(skip).toHaveCount(0);
@@ -59,7 +60,7 @@ test('weather picks show the win chance, market estimate and gap for the same si
 
   await no.screenshot({ path: test.info().outputPath('no-pick-card.png'), animations: 'disabled' });
   await no.getByRole('button', { name: 'Review bet' }).click();
-  const review = page.getByRole('region', { name: 'Recommended odds' });
+  const review = page.getByRole('region', { name: 'Weather estimates' });
   await expect(review).toContainText(/NO win chance.*72%/i);
   await expect(review).toContainText('NO costs 51¢');
   await expect(review.getByRole('row').filter({ hasText: contracts[0].label })).toContainText('72%');
@@ -67,13 +68,14 @@ test('weather picks show the win chance, market estimate and gap for the same si
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
-test('Bitcoin research NO is visible only on the likely winners board', async ({ page }) => {
+test('an explicitly validated synthetic Bitcoin NO fixture is visible only on the likely winners board', async ({ page }) => {
   const market = {
     ticker: 'KXBTC-99DEC1720-B45350', title: 'Bitcoin price range', category: 'Crypto', status: 'active',
     yes_sub_title: '$45,300 to $45,399.99', is_stale: false, fetched_at: new Date().toISOString(),
     yes_ask: '0.50', yes_bid: '0.49', no_ask: '0.51', close_time: '2099-12-19T05:00:00Z',
   };
   const research = {
+    validation: { status: 'validated' }, // Synthetic positive path only; production BTC research is unvalidated.
     ticker: market.ticker, model: 'crypto_diffusion_v1_no_research', action: 'BUY_NO', category: 'CANDIDATE',
     estimated_probability: '0.7584', conservative_probability: '0.7184', conservative_edge: '0.1834',
     entry_price: '0.5100', max_entry_price: '0.5100', evidence_summary: 'Experimental BTC screen',

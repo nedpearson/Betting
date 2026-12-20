@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Market } from '../types';
-import { weatherValue } from '../pickQuality';
+import { weatherValidationReason, weatherValue } from '../pickQuality';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
 import { liveTemps, pct, points, readingsLabel, reasonsFor, weatherView } from '../oddsReasoning';
 
@@ -11,19 +11,21 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
   const odds = useWeatherOdds(ticker, snapshot);
   const now = useTick(5000);
   if (!odds) return compact ? <span className="text-zinc-600">—</span> : null;
-  if (odds.loading) return compact ? <span className="text-zinc-500">…</span> : <p className="mt-3 rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400" role="status">Loading live odds…</p>;
-  if (!odds.data) return compact ? <span className="text-amber-300">unavailable</span> : <p className="mt-3 rounded-xl bg-amber-500/5 px-3 py-2 text-xs text-amber-300">Live odds unavailable right now.</p>;
-  const row = odds.data.contracts.find((c: any) => c.ticker === ticker);
+  if (odds.loading) return compact ? <span className="text-zinc-500">…</span> : <p className="mt-3 rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400" role="status">Loading weather estimate…</p>;
+  if (!odds.data) return compact ? <span className="text-amber-300">unavailable</span> : <p className="mt-3 rounded-xl bg-amber-500/5 px-3 py-2 text-xs text-amber-300">Weather estimate unavailable right now.</p>;
+  const unvalidated = weatherValidationReason(odds.data);
+  const found = odds.data.contracts.find((c: any) => c.ticker === ticker);
+  const row = found && unvalidated ? { ...found, pick: null, holdReason: found.holdReason || unvalidated } : found;
   if (!row) return compact ? <span className="text-zinc-600">—</span> : null;
   const { pick, side, chance, market, gap } = weatherView(row);
-  const value = weatherValue(row);
+  const value = unvalidated ? null : weatherValue(row);
   const gapClass = row.holdReason || row.conflict || gap === null ? 'text-zinc-400' : gap >= 0.03 ? 'text-emerald-300' : gap <= -0.03 ? 'text-rose-300' : 'text-zinc-300';
   const updated = `updated ${agoLabel(odds.at, now)}`;
 
-  if (compact && row.holdReason) return <span className="text-amber-300">No pick · {row.holdReason}</span>;
+  if (compact && row.holdReason) return <span className="text-zinc-400">{row.researchUsable === false ? 'Estimate unavailable · ' : unvalidated ? `Research YES estimate ${pct(chance)} · ` : 'No pick · '}{row.holdReason}</span>;
   if (compact) return <span className="whitespace-nowrap font-sans">
     <strong className={pick ? 'text-emerald-300' : 'text-zinc-300'}>{pick ? `Pick ${side}` : 'No pick · YES'} {pct(chance)}</strong>
-    <span className="text-zinc-400"> vs Kalshi {pct(market)} </span>
+    <span className="text-zinc-400"> vs quote midpoint {pct(market)} </span>
     <span className={gapClass}>{row.conflict ? 'market disagrees' : points(gap)}</span>
     {pick && value && <span className="ml-1 font-semibold text-emerald-300">· {cents(value.net)} after costs</span>}
   </span>;
@@ -32,12 +34,12 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
   const why = reasonsFor(ticker, odds.data);
   return <div aria-label="Live odds" className={`mt-3 rounded-xl border px-3 py-2.5 ${pick ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-zinc-800 bg-zinc-900/60'}`}>
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-      <strong className={pick ? 'text-base text-emerald-300' : 'text-sm text-zinc-300'}>{pick ? `Pick ${pick}` : 'No pick'}</strong>
-      <span className="text-xs text-zinc-300"><strong className="text-xl tabular-nums text-white">{pct(chance)}</strong> {pick ? 'est. chance to win' : 'YES chance'}</span>
+      <strong className={pick ? 'text-base text-emerald-300' : 'text-sm text-zinc-300'}>{pick ? `Pick ${pick}` : row.researchUsable === false ? 'Estimate unavailable · No pick' : unvalidated ? 'Research only · No pick' : 'No pick'}</strong>
+      <span className="text-xs text-zinc-300"><strong className="text-xl tabular-nums text-white">{pct(chance)}</strong> {pick ? 'est. chance to win' : 'model YES estimate'}</span>
     </div>
     <div className="flex flex-wrap justify-between gap-1 text-xs text-zinc-300">
-      <span>Kalshi {side} estimate <strong className="tabular-nums text-white">{pct(market)}</strong></span>
-      <span>Gap <strong className={`tabular-nums ${gapClass}`}>{row.conflict ? '—' : points(gap)}</strong></span>
+      <span>Kalshi {side} quote midpoint <strong className="tabular-nums text-white">{pct(market)}</strong></span>
+      <span>{unvalidated ? 'Model − quote' : 'Gap'} <strong className={`tabular-nums ${gapClass}`}>{row.conflict ? '—' : points(gap)}</strong></span>
     </div>
     <p className="my-2 text-xs text-zinc-400">
       {row.holdReason ? <span className="text-amber-200">{row.holdReason}</span>
@@ -45,7 +47,7 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
         : pick && value ? <span className="font-semibold text-emerald-300">Estimated edge on {pick} · {cents(value.net)} after costs</span>
         : pick ? 'Edge unavailable' : 'No clear edge after fees.'}
     </p>
-    {value && <p className="mb-2 text-xs text-zinc-200">One contract · {Number((value.cost * 100).toFixed(2))}¢ incl. estimated fee and 0.5¢ slippage · {value.likelyWinner ? 'More likely to win' : 'Win chance 50% or less'}</p>}
+    {value && <p className="mb-2 text-xs text-zinc-200">One contract · {Number((value.cost * 100).toFixed(2))}¢ including a conservative whole-cent fee allowance and 0.5¢ slippage buffer · {value.likelyWinner ? 'More likely to win' : 'Win chance 50% or less'}</p>}
     {(t.now || t.high) && <div aria-label="Live temperature" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-zinc-950/60 px-2.5 py-1.5">
       <span className="text-sm text-zinc-300">🌡 Now <strong className="text-base tabular-nums text-white">{t.now ?? '—'}</strong>{t.nowAge !== null && <span className="text-[11px] text-zinc-500"> · {agoLabel(now - t.nowAge, now)} · {odds.data.model.current.source}</span>}</span>
       {t.high && <span className="text-xs text-zinc-400">High so far <strong className="tabular-nums text-zinc-100">{t.high}</strong></span>}

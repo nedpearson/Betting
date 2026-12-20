@@ -85,7 +85,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
         Likely winners only · {winners.length}
       </button>
       <p className="max-w-2xl flex-1 basis-64 text-xs leading-relaxed text-zinc-400">
-        Over 50% estimated chance to win and positive value after a rounded taker fee and 0.5¢ slippage on one contract. {likelyOnly && 'Highest chance first. Includes experimental Bitcoin YES and NO picks. '}Estimates can be wrong.
+        Only explicitly validated estimates can qualify: over 50% estimated chance and positive value after a conservative fee allowance and 0.5¢ slippage buffer on one contract. {likelyOnly && 'Highest chance first. '}Unvalidated weather and Bitcoin research cannot create picks. Estimates can be wrong.
       </p>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>

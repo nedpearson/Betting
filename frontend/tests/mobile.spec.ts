@@ -188,6 +188,7 @@ test.describe('Private owner UI and PWA', () => {
       { ...fixtureMarket, ticker: 'FIXTURE-INCOMPLETE', title: 'Fixture incomplete model contract', is_stale: false },
     ];
     const opportunities = markets.map(market => ({
+      validation: { status: 'validated' }, // Synthetic presentation fixtures only.
       ticker: market.ticker, action: 'BUY_NO', category: 'CANDIDATE',
       entry_price: '0.63', max_entry_price: '0.65', estimated_probability: market.ticker === 'FIXTURE-INCOMPLETE' ? '1.20' : '0.80', conservative_probability: '0.70',
       market_probability: '0.42', conservative_edge: '0.07', net_roi: '0.11', recommended_contracts: '1',

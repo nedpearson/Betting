@@ -17,10 +17,13 @@ const success = {
 for (const privateWeather of [true, false]) {
 test(`Astra uses public inputs only and rejects changes to odds (private weather ${privateWeather ? 'on' : 'off'})`, async ({ page }) => {
   const calls: any[] = [];
+  const now = '2026-12-11T18:00:00Z';
+  await page.clock.setFixedTime(new Date(now));
   const ticker = 'KXHIGHNY-26DEC12-B40';
   const market = {
     ticker, title: 'NY high', status: 'active', category: 'Weather', yes_bid: '0.22', yes_ask: '0.28',
-    close_time: '2099-12-12T22:00:00Z', rules_primary: 'Use Central Park.', privateNote: 'never forward',
+    no_bid: '0.72', no_ask: '0.78', is_stale: false, fetched_at: now,
+    close_time: '2026-12-13T04:59:00Z', rules_primary: 'Use Central Park.', privateNote: 'never forward',
   };
   await seedPrivateWatchlist(page);
   await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort());
@@ -38,12 +41,16 @@ test(`Astra uses public inputs only and rejects changes to odds (private weather
     }
     if (view === 'weatheredge') return route.fulfill({ status: 503, json: {} });
     expect(request.method()).toBe('GET');
-    const now = new Date().toISOString();
     if (view === 'contract') return route.fulfill({ json: { contract: market, retrieved: now } });
     if (view === 'weather_odds') return route.fulfill({ json: {
-      retrieved: now, city: { station: 'KNYC', name: 'NYC' }, sources: { minutetemp: privateWeather },
-      climate_day: { date: '2026-12-12' }, model: { hours_left: 10, warnings: ['never forward'], forecast: { mu: 42, sigma: 1.4, spread: 2, models: 3 } },
-      contracts: [{ ticker, label: 'High', model_yes: 0.879, market_yes: 0.25 }],
+      retrieved: now, quotes_fetched_at: now, event: 'KXHIGHNY-26DEC12',
+      validation: { status: 'research_only', reason: 'Unvalidated research fixture.' },
+      city: { key: 'nyc', station: 'KNYC', name: 'NYC' }, sources: { minutetemp: privateWeather },
+      climate_day: { date: '2026-12-12', start: '2026-12-12T05:00:00Z', end: '2026-12-13T05:00:00Z' },
+      model: { over: false, hours_left: 24, warnings: ['never forward'], forecast: { mu: 42, sigma: 1.4, spread: 2, models: 3 } },
+      contracts: [{ ticker, label: 'High', status: 'active', close_time: market.close_time,
+        model_yes: 0.879, market_yes: 0.25, gap: 0.629,
+        yes_bid: 0.22, yes_ask: 0.28, no_bid: 0.72, no_ask: 0.78, conflict: true, pick: null }],
     } });
     if (view === 'station') return route.fulfill({ json: {
       city: { key: 'nyc', station: 'KNYC' }, retrieved: now, discussion: { issued: now, text: 'NWS guidance' },

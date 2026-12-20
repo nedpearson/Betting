@@ -86,6 +86,7 @@ async function setup(page: Page, fixtures: Fixture[] = FIXTURES) {
         };
       });
       return route.fulfill({ json: {
+        validation: { status: 'validated' }, // Synthetic fixture for exact-link behavior; production remains research_only.
         event, retrieved, quotes_fetched_at: retrieved, contracts,
         city: { key: f.cityKey, name: f.city, station: f.station },
         climate_day: { date: f.date, start: f.start, end: f.close_time },
