@@ -102,6 +102,12 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const raw = Array.isArray(k.v?.feed?.markets) ? k.v.feed.markets : [];
     const contracts = raw.map((m: any) => normalizeContract(m, event)).filter(Boolean);
     const byTicker = new Map<string, ReturnType<typeof normalizeContract>>(contracts.map((c: any) => [c.ticker, c]));
+    // Never collapse a duplicate, drop a malformed market, or use a sibling
+    // bracket as a substitute for a requested contract.
+    if (!contracts.length || k.v?.feed?.cursor || contracts.length !== raw.length || byTicker.size !== contracts.length ||
+        (ticker !== event && !byTicker.has(ticker))) {
+      return res.status(502).json({error:'Complete weather quotes are unavailable. No pick.'});
+    }
     const result = {
       event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources,
       validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },
@@ -119,7 +125,6 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };
-    if (!contracts.length || k.v?.feed?.cursor) return res.status(502).json({error:'Complete weather quotes are unavailable. No pick.'});
     if (!result.model) return res.status(502).json({ ...result, error: 'Not enough weather data to estimate odds' });
     return res.status(200).json(result);
   } catch {

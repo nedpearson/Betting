@@ -1,4 +1,5 @@
 import { isUncertifiedWeather } from '../src/weatheredge.js';
+import { qualify } from '../src/qualification.js';
 
 export const RESEARCH_ONLY_REASON = 'Live model probabilities have not been validated against enough out-of-sample settlements.';
 
@@ -15,12 +16,13 @@ export function researchOpportunity(value: unknown, local = false): ResearchOppo
   if (!record(value) || typeof value.ticker !== 'string' || !value.ticker.trim()
       || typeof value.action !== 'string' || !['BUY_YES', 'BUY_NO'].includes(value.action) || isUncertifiedWeather(value)) return null;
   const validation = record(value.validation) ? value.validation : {};
-  if (!local && validation.status === 'validated') {
+  if (!local && qualify(value)) {
     return { ...value, ticker: value.ticker, validation: { ...validation, status: 'validated' } };
   }
   const reason = !local && validation.status === 'research_only' && typeof validation.reason === 'string' && validation.reason.trim()
     ? validation.reason.trim() : RESEARCH_ONLY_REASON;
-  return { ...value, ticker: value.ticker, validation: { status: 'research_only', reason } };
+  return { ...value, ticker: value.ticker, recommended_contracts: null, recommended_stake: null,
+    validation: { status: 'research_only', reason } };
 }
 
 export function researchOpportunities(value: unknown, local = false): ResearchOpportunity[] {

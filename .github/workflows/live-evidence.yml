@@ -1,0 +1,57 @@
+name: Public weather evidence
+on:
+  schedule:
+    - cron: '17 3 * * *'
+    - cron: '17 16 * * *'
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: public-weather-evidence
+  cancel-in-progress: false
+
+jobs:
+  research:
+    if: github.repository == 'nedpearson/Betting' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Test evidence rules
+        run: node --test frontend/test-live-evidence.mjs
+      - name: Fetch earlier public records or initialize isolated branch
+        run: |
+          url=https://github.com/nedpearson/Betting.git
+          folder="$RUNNER_TEMP/evidence"
+          if git ls-remote --exit-code --heads "$url" refs/heads/live-evidence-results; then
+            git clone --single-branch --branch live-evidence-results --depth 1 "$url" "$folder"
+            test -s "$folder/records.jsonl"
+          else
+            test "$?" = 2
+            git init -b live-evidence-results "$folder"
+            git -C "$folder" remote add origin "$url"
+          fi
+          test ! -L "$folder/records.jsonl"
+          test ! -L "$folder/summary.json"
+      - name: Capture and reconcile public evidence
+        env:
+          CRON: ${{ github.event.schedule }}
+        run: node frontend/scripts/live-evidence-run.mjs "$RUNNER_TEMP/evidence"
+      - name: Publish only research records and summary
+        working-directory: ${{ runner.temp }}/evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -s records.jsonl ]]; then exit 0; fi
+          git add -- records.jsonl summary.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Record public weather evidence'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/live-evidence-results

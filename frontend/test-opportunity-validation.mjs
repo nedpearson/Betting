@@ -71,7 +71,7 @@ test('normalization preserves raw estimates, rejects weather/malformed rows and 
     assert.ok(result.validation.reason);
   }
   const validated = { ...candidate, validation: { status: 'validated', evidence: 'fixture only' } };
-  assert.equal(researchOpportunity(validated).validation.status, 'validated');
+  assert.equal(researchOpportunity(validated).validation.status, 'research_only');
   assert.equal(researchOpportunity(validated, true).validation.status, 'research_only', 'current local models cannot assert validation');
   assert.equal(validated.validation.status, 'validated', 'normalization must not mutate its input');
   for (const bad of [null, 'candidate', [], {}, { ...candidate, ticker: '' }, { ...candidate, action: 'NO_TRADE' },
@@ -92,13 +92,14 @@ test('unvalidated backend best trade is unavailable and exposed only as research
   assert.equal(calls.length, 1, 'do not replace rejected validation with a different local pick');
 });
 
-test('only an explicitly validated nonweather backend opportunity may remain available', async t => {
+test('a backend validation label without a reviewed study cannot release a trade', async t => {
   const validated = { ...candidate, validation: { status: 'validated' } };
   const backend = { available: true, status: 'LIVE', opportunity: validated };
   const calls = feeds(t, backend);
   const result = await invoke(bestTrade);
-  assert.equal(result.available, true);
-  assert.deepEqual(result.opportunity, validated);
+  assert.equal(result.available, false);
+  assert.equal(result.opportunity, undefined);
+  assert.equal(result.research_opportunity.recommended_contracts, null);
   assert.equal(calls.length, 1);
   backend.opportunity = weather;
   const excluded = await invoke(bestTrade);
@@ -136,10 +137,10 @@ test('proxy opportunities and likelyWinners both exclude weather, recompute coun
   };
   feeds(t, backend);
   const list = await invoke(opportunities);
-  assert.equal(list.status, 'MIXED_VALIDATION');
+  assert.equal(list.status, 'RESEARCH_ONLY');
   assert.equal(list.count, 2);
   assert.equal(list.opportunities[0].validation.status, 'research_only');
-  assert.equal(list.opportunities[1].validation.status, 'validated');
+  assert.equal(list.opportunities[1].validation.status, 'research_only');
   assert.equal(list.likelyWinners.length, 1);
   assert.equal(list.likelyWinners[0].validation.status, 'research_only');
   assert.equal(list.likelyWinners[0].estimated_probability, candidate.estimated_probability);

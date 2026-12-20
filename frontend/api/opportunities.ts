@@ -15,7 +15,7 @@ async function handler(req: any, res: any) {
     const opportunities = researchOpportunities(backendRes.data.opportunities);
     const likelyWinners = researchOpportunities(backendRes.data.likelyWinners);
     if (opportunities.length || likelyWinners.length) {
-      return res.status(200).json({ ...backendRes.data, count: opportunities.length, opportunities, likelyWinners,
+      return res.status(200).json({ checked_at: new Date().toISOString(), count: opportunities.length, opportunities, likelyWinners,
         status: opportunityListStatus([...opportunities, ...likelyWinners]) });
     }
   }

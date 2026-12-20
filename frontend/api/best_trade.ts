@@ -25,7 +25,7 @@ async function handler(req: any, res: any) {
     const opportunity = researchOpportunity(backendRes.data.opportunity);
     if (opportunity) {
       return res.status(200).json(opportunity.validation.status === 'validated'
-        ? { ...backendRes.data, opportunity } : researchResult(opportunity));
+        ? { available: true, status: 'VALIDATED OPPORTUNITY', checked_at: new Date().toISOString(), opportunity } : researchResult(opportunity));
     }
   }
 

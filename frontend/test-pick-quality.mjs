@@ -36,7 +36,7 @@ test('markets require fresh open quotes, future close, and a matching two-sided 
   for (const patch of [
     { is_stale: true }, { status: 'paused' }, { close_time: stamp() }, { close_time: null },
     { fetched_at: stamp(-90_000) }, { fetched_at: stamp(6000) }, { fetched_at: null },
-    { yes_bid: '0.50' }, { yes_bid: null }, { yes_ask: '0.48' }, { no_ask: '0.55' },
+    { no_bid: '0.44' }, { yes_bid: '0.50' }, { yes_bid: null }, { yes_ask: '0.48' }, { no_ask: '0.55' },
   ]) assert.equal(freshMarket({ ...market, ...patch }, now), false);
 });
 
@@ -49,13 +49,13 @@ test('contract review needs a matching fresh detail response', () => {
   assert.equal(checkedDetail(market, { ...detail, contract: { ...market, status: 'closed' } }, now).is_stale, true);
 });
 
-test('model probability is already side-specific and expired entry or edge suppresses the cue', () => {
+test('a status alone cannot certify a model or its side-specific probability', () => {
   const model = {
     validation: { status: 'validated' }, // Synthetic permitted-pick case, not a live model claim.
     ticker: market.ticker, action: 'BUY_NO', estimated_probability: '0.72', conservative_probability: '0.68',
     entry_price: '0.51', max_entry_price: '0.55', conservative_edge: '0.12',
   };
-  assert.equal(modelValue(market, model, now).chance, .72);
+  assert.equal(modelValue(market, model, now), null);
   for (const patch of [
     { validation: undefined }, { validation: {} }, { validation: { status: 'research_only' } }, { validation: { status: 'unknown' } },
     { conservative_probability: '.52' }, { conservative_probability: '0.53' }, { conservative_probability: '0.8' },
@@ -65,7 +65,7 @@ test('model probability is already side-specific and expired entry or edge suppr
 
 test('weather picks are withdrawn on failed refresh, stale sources, mismatches and incomplete prices', () => {
   assert.match(screen({}, market, 'failed').holdReason, /Refresh failed/);
-  assert.match(screen({}, { ...market, yes_ask: '0.53' }).holdReason, /agree/);
+  assert.match(screen({}, { ...market, yes_ask: '0.53', no_bid: '0.47' }).holdReason, /agree/);
   for (const patch of [
     { event: 'KXHIGHNY-26DEC18' }, { retrieved: stamp(-120_000) }, { quotes_fetched_at: stamp(-120_000) },
     { quotes_fetched_at: null }, { model: { over: true } }, { model: { forecast: null } },

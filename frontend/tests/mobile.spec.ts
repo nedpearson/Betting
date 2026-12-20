@@ -178,7 +178,7 @@ test.describe('Private owner UI and PWA', () => {
     expect(writes).toEqual([]);
   });
 
-  test('Fixture Find bets model cues require eligible evidence and missing quotes or closing times stay unavailable', async ({ page }, testInfo) => {
+  test('Fixture Find bets rejects unsupported model labels and withholds missing quotes or close times', async ({ page }, testInfo) => {
     const markets = [
       { ...fixtureMarket, ticker: 'FIXTURE-ELIGIBLE', title: 'Fixture eligible contract', is_stale: false, fetched_at: new Date().toISOString(), yes_bid: '0.37' },
       { ...fixtureMarket, ticker: 'FIXTURE-STALE', title: 'Fixture stale contract' },
@@ -199,7 +199,10 @@ test.describe('Private owner UI and PWA', () => {
     await page.goto('/');
     const overview = page.getByRole('region', { name: 'Find bets', exact: true });
     const eligible = overview.getByRole('article', { name: 'Fixture eligible contract', exact: true });
-    await expect(eligible.getByText('Model estimate (uncertified) · NO · 80% win chance', { exact: false })).toBeVisible();
+    await expect(eligible).toBeVisible();
+    await expect(eligible).not.toContainText(/Model estimate|80% win chance|VALIDATED OPPORTUNITY/);
+    await expect(eligible.getByLabel('NO quote, model pick')).toHaveCount(0);
+    await expect(overview.getByText('NO QUALIFIED OPPORTUNITY', { exact: true })).toBeVisible();
     for (const title of ['Fixture stale contract', 'Fixture weather contract', 'Fixture missing data contract', 'Fixture missing NO ask contract', 'Fixture incomplete model contract'])
       await expect(overview.getByRole('article', { name: title, exact: true }).getByText(/Model estimate/)).toHaveCount(0);
     const missing = overview.getByRole('article', { name: 'Fixture missing data contract', exact: true });

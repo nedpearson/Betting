@@ -122,9 +122,10 @@ test('the live endpoint preserves research estimates but withholds unvalidated p
     status: 'active', close_time: '2026-12-21T05:59:00Z', strike_type: 'between', floor_strike: 45, cap_strike: 46,
     yes_bid_dollars: '0.38', yes_ask_dollars: '0.39', no_bid_dollars: '0.61', no_ask_dollars: '0.62' };
   const oldFetch = globalThis.fetch, oldNow = Date.now;
+  let responseMarkets = [market];
   globalThis.fetch = async url => {
     const u = String(url);
-    if (u.includes('external-api.kalshi.com')) return Response.json({ cursor: '', markets: [market] });
+    if (u.includes('external-api.kalshi.com')) return Response.json({ cursor: '', markets: responseMarkets });
     if (u.includes('api.weather.gov/gridpoints')) return Response.json(forecast());
     if (u.includes('api.open-meteo.com')) return Response.json(om());
     throw Error('Unexpected request: ' + u);
@@ -143,5 +144,14 @@ test('the live endpoint preserves research estimates but withholds unvalidated p
     assert.equal(res.body.model.forecast_inputs.open_meteo_vintage_status, 'unverified');
     const unguarded = priceContracts([{ ...row, yes_ask: '0.39', no_ask: '0.62', yes_bid: '0.38', no_bid: '0.61' }], res.body.model.dist, { dayAhead: true });
     assert.equal(unguarded[0].pick, 'NO', 'fixture must exercise a real pick that the endpoint withholds');
+    let clock = before;
+    for (const invalid of [[market, market], [market, null], [{ ...market, ticker: 'KXHIGHCHI-26DEC20-B47.5' }]]) {
+      responseMarkets = invalid;
+      clock += 16000;
+      Date.now = () => clock;
+      await weatherOdds({ method: 'GET', query: { ticker } }, res, false);
+      assert.equal(res.code, 502);
+      assert.equal(res.body.contracts, undefined);
+    }
   } finally { globalThis.fetch = oldFetch; Date.now = oldNow; }
 });
