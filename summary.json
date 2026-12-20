@@ -1,0 +1,53 @@
+{
+  "status": "RESEARCH ONLY",
+  "actionable": false,
+  "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
+  "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
+  "head": "93e9b358dd941e0958cf90695d6d8cb60d88d7037578eb468b8ed96dd9dd9e78",
+  "missed": [],
+  "gaps": [
+    {
+      "id": "2026-12-20/pilot/nyc",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20/pilot/chi",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20/pilot/mia",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    },
+    {
+      "id": "2026-12-20/pilot/lax",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHLAX-26DEC20-B76.5",
+        "KXHIGHLAX-26DEC20-T77"
+      ]
+    },
+    {
+      "id": "2026-12-20/pilot/den",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHDEN-26DEC20-T56",
+        "KXHIGHDEN-26DEC20-B56.5",
+        "KXHIGHDEN-26DEC20-B58.5"
+      ]
+    },
+    {
+      "id": "2026-12-20/pilot/aus",
+      "stage": "capture",
+      "reason": "Station data missing, duplicated or mismatched"
+    }
+  ],
+  "pending": [
+    "2026-12-20/pilot/lax",
+    "2026-12-20/pilot/den"
+  ],
+  "groups": {},
+  "errors": []
+}
