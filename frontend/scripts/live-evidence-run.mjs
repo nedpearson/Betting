@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync } from 'node:fs
 import { join } from 'node:path'
 import { CITIES, OPEN_METEO_MODELS } from '../src/weatherOdds.ts'
 import { captureDepth } from './forward-depth.mjs'
-import { digest, eventPlan, iso, ladder, resolution, seal, snapshot, summary, verify, windows } from './live-evidence.mjs'
+import { digest, eventPlan, iso, ladder, resolution, seal, snapshot, stationDay, summary, verify, windows } from './live-evidence.mjs'
 
 const listingUrl = event => 'https://external-api.kalshi.com/trade-api/v2/markets?event_ticker='+encodeURIComponent(event)+'&limit=100'
 const weather = 'https://api.weather.gov'
@@ -24,14 +24,13 @@ async function observe(city, window) {
   const [nws,om,obs] = await Promise.all([
     read(weather+'/gridpoints/'+grid+'/forecast/hourly'),
     read('https://api.open-meteo.com/v1/forecast?'+params),
-    Date.now() >= plan.day.start ? read(weather+'/stations/'+city.station+'/observations?start='+
-      encodeURIComponent(iso(plan.day.start).replace('.000Z','Z'))+'&limit=500') : null,
+    Date.now() >= plan.day.start ? stationDay(plan,read) : null,
   ])
   const listing = await read(listingUrl(plan.event))
   const strikes = ladder(plan, listing.body)
   const books = new Map(await Promise.all(strikes.map(async ({ticker}) => [ticker,await captureDepth(ticker)])))
   const at = Date.now()
-  const receipts = [nws,om,obs,listing].filter(Boolean).map(r=>r.receipt)
+  const receipts = [nws.receipt,om.receipt,...(obs?.receipts??[]),listing.receipt]
   if (receipts.some(r=> at-Date.parse(r.received)>45000 || at<Date.parse(r.received))) throw Error('Source receipt outside interval')
   return {...snapshot(plan,window,listing.body,books,
     {nwsHourly:nws.body,openMeteo:om.body,nwsObservations:obs?.body},at),receipts}

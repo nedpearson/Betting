@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { OPEN_METEO_MODELS } from './src/weatherOdds.ts'
-import { eventPlan, iso, ladder, resolution, seal, snapshot, summary, verify, windows } from './scripts/live-evidence.mjs'
+import { eventPlan, iso, ladder, resolution, seal, snapshot, stationDay, summary, verify, windows } from './scripts/live-evidence.mjs'
 
 const now = Date.parse('2026-12-20T03:20:00Z')
 const plan = eventPlan('chi',now)
@@ -140,4 +140,58 @@ test('validly chained duplicate, premature, orphan and mislabeled results are re
   const {first,second} = pairedBatches()
   first.results=second.results
   assert.throws(()=>summary([seal([],first)]),/Unknown or duplicate resolution/)
+})
+
+const station = 'https://api.weather.gov/stations/KMDW'
+const cursor = station+'/observations?cursor=YWJj%3D'
+function pages(list) {
+  let index = 0
+  return async url => {
+    const [minutes,next,source=station] = list[index++]
+    const features = minutes.map(min=>({properties:{station:source,timestamp:iso(plan.day.start+60000*min)}}))
+    return {body:{features,pagination:{next}},receipt:{url,received:iso(plan.day.start+4*3600000),sha256:'page'+index}}
+  }
+}
+
+test('NWS cursor may lead entirely to the prior day, retaining source receipts only', async()=>{
+  const result = await stationDay(plan,pages([[[9,4],cursor],[[-1,-6,-11],cursor]]))
+  assert.equal(result.body.features.length,2)
+  assert.equal(result.receipts[1].url,cursor)
+  assert.deepEqual(result.receipts.map(r=>r.sha256),['page1','page2'])
+  const inclusive = await stationDay(plan,pages([[[21,15],cursor],[[10,5,0],cursor]]))
+  assert.equal(inclusive.body.features.length,5)
+  assert.equal(inclusive.receipts.length,2)
+})
+
+test('NWS pagination rejects unsafe links, invalid ordering, duplicates, missing coverage and excessive pages', async()=>{
+  for (const target of [cursor.replace('https:','http:'), cursor.replace('KMDW','KORD'),
+    cursor.replace('api.weather.gov','example.com'),cursor+'&other=x',cursor+'#more',cursor+'%26field']) {
+    await assert.rejects(stationDay(plan,pages([[[10],target]])),/NWS/)
+  }
+  for (const list of [
+    [[[15,10],cursor],[[10,0]]], [[[10,15]]], [[[241,180]]], [[[200,5]]], [[[100]]],
+    [[[10],cursor],[[]]], [[[10],cursor],[[5],cursor]], [[[10],null,station+'2']],
+    [[[15],cursor],[[10],cursor+'b'],[[5],cursor+'c']],
+  ]) await assert.rejects(stationDay(plan,pages(list)),/NWS/)
+})
+
+test('NWS preserves literal plus signs in opaque cursor values', async()=>{
+  const result=await stationDay(plan,pages([[[10],station+'/observations?cursor=a+b%3D'],[[0]]]))
+  assert.equal(result.receipts[1].url,station+'/observations?cursor=a%2Bb%3D')
+})
+
+test('retry only one timed out station GET and never fill a genuine gap', async () => {
+  let attempts = 0
+  const timeout = () => { attempts++; throw new DOMException('slow', 'TimeoutError') }
+  const read = pages([[[10,0]]])
+  const day = await stationDay(plan, url => attempts === 0 ? timeout() : read(url))
+  assert.equal(day.receipts.length,1)
+  assert.equal(day.body.features.length,2)
+  attempts = 0
+  await assert.rejects(stationDay(plan,timeout),/slow/)
+  assert.equal(attempts,2)
+  attempts = 0
+  await assert.rejects(stationDay(plan,()=>{attempts++;throw Error('HTTP 403')}),/HTTP 403/)
+  assert.equal(attempts,1)
+  await assert.rejects(stationDay(plan,pages([[[200,60,10]]])),/Gap in NWS observations at KMDW from .* to /)
 })
