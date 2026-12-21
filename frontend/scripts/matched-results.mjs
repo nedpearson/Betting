@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {cityForTicker, climateDay} from '../src/weatherOdds.ts'
 import {digest, eventPlan, iso, ladder, resolution} from './live-evidence.mjs'
-import {validateStudy} from './matched-study.mjs'
+import {OUTLOOK_VERSION,studyModels,validateStudy} from './matched-study.mjs'
 import {MODEL, PROMPT_VERSION} from '../api/_astra.mjs'
 
 const check = (ok, why) => { if (!ok) throw Error(why) }
@@ -29,20 +29,24 @@ function events(records, now) {
     check(rows.length === 6 && /^[0-9a-f]{64}$/.test(rulesHash) &&
       rows.every(r=>r.rulesHash===rulesHash && r.asOf===asOf), 'Incomplete ladder, mixed snapshots or changed rules')
     const [first] = rows
+    const outlook = first.version === OUTLOOK_VERSION
     const shared = ['review','reviewedAt','minuteAt','publicInputHash']
-    check(rows.every(r=>r.station===city.station && r.version==='weather-comparison-v1' &&
+    if (outlook) shared.push('outlookReview','outlookStatus')
+    check((outlook || first.version==='weather-comparison-v1') && rows.every(r=>r.station===city.station &&
+      r.version===first.version &&
       r.model===MODEL && r.prompt===PROMPT_VERSION && shared.every(k=>r[k]===first[k])),
       'Different station, source snapshots or model versions')
     const {probs,review,reviewedAt,minuteAt,publicInputHash} = first
-    check((probs.astra === null || (review === 'clear' && /^[0-9a-f]{64}$/.test(publicInputHash) &&
-      Date.parse(asOf)-Date.parse(reviewedAt)<90000)) &&
+    const publicReview = /^[0-9a-f]{64}$/.test(publicInputHash) && Date.parse(asOf)-Date.parse(reviewedAt)<90000
+    check((probs.astra === null || (review === 'clear' && publicReview)) &&
+      (!outlook || probs.outlook === null || publicReview) &&
       (probs.minutetemp !== null) === (minuteAt !== null) &&
       (probs.hybrid === null || (probs.astra !== null && probs.minutetemp !== null)), 'Inconsistent model attribution')
     const strikes = new Set(rows.map(r=>r.ticker.slice(id.length+1)))
     const low = Math.min(...[...strikes].filter(s=>s[0]==='T').map(s=>Number(s.slice(1))))
     check(Number.isSafeInteger(low) && ['T'+low,'T'+(low+7),...[0,2,4,6].map(i=>'B'+(low+i+0.5))]
       .every(s=>strikes.has(s)), 'Invalid bracket coverage')
-    for (const key of ['minutetemp','astra','hybrid']) {
+    for (const key of studyModels(first.version)) {
       const values = rows.map(r=>r.probs[key])
       check(values.every(p=>p===null) || (!values.includes(null) && Math.abs(values.reduce((s,p)=>s+p,0)-1) < 1e-6), 'Invalid event probability mass')
     }
@@ -73,8 +77,13 @@ export async function importDecisions(folder, prior, now=Date.now()) {
   for (const entry of files) {
     check(entry.isFile(), 'Expected a regular export file')
     const rows = await read(join(folder,entry.name))
-    check(rows.length===6 && rows.every(r=>r.type==='decision' && event(r)===event(rows[0])),
-      'Expected one six-bracket decision export per file')
+    // One legacy event or one outlook sweep. A partial ladder cannot borrow
+    // its missing contracts from a different download.
+    check([6,12,18,24].includes(rows.length) &&
+      rows.every(r=>r.type==='decision' && (rows.length===6 || r.version===OUTLOOK_VERSION)) &&
+      Object.values(Object.groupBy(rows,r=>r.station)).every(group=>
+        group.length===6 && group.every(r=>event(r)===event(group[0]))),
+      'Expected a six-bracket export or an outlook sweep of up to four distinct stations')
     records.push(...rows)
   }
   records.sort((a,b)=>time(a)-time(b))
@@ -99,7 +108,8 @@ export async function finalize(records) {
     // The original decision was already checked to precede the close and every result.
     const outcome = resolution({city:plan.city.key,event:plan.event,contracts,asOf:iso(plan.day.start)},listing,at)
     if (!outcome) continue
-    for (const {ticker,close} of rows) combined.push({type:'result',ticker,close,rulesHash,
+    for (const {ticker,close,version} of rows) combined.push({type:'result',ticker,close,rulesHash,
+      ...(version === OUTLOOK_VERSION && {version}),
       settledAt:outcome.settledAt,recordedAt:iso(at),high:outcome.high,outcome:Number(ticker===outcome.winner)})
   }
   events(combined,Date.now())

@@ -4,7 +4,9 @@ import { CITIES, climateDay, highDistribution, runningHigh, yesProbability, type
 import { analyze, MODEL, PROMPT_VERSION, reviewGate } from './_astra.mjs';
 import { minuteHighCheck } from '../src/minuteEvidence.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
-import { readStationDay, stationCoverage } from './_weather_odds.js';
+import { guidance, publicOutlookEvidence, outlookResult } from './_outlook.js';
+import { metarCheck } from './_metarCheck.js';
+import { openMeteoUrl, readStationDay, stationCoverage } from './_weather_odds.js';
 import { digest, iso, ladder } from './_weatherLadder.mjs';
 import { captureDepth } from '../scripts/forward-depth.mjs';
 
@@ -49,15 +51,17 @@ function publicModel(plan: Plan, station: Awaited<ReturnType<typeof readStationD
   return m;
 }
 
-async function capture(req: any, city: City, key: string) {
+async function capture(req: any, city: City, key: string, sweep:boolean) {
   const started = Date.now(), plan = localDay(city, started);
   const close = plan.day.end - 60000;
   if (started >= close) throw Error();
   const listingUrl = 'https://external-api.kalshi.com/trade-api/v2/markets?event_ticker=' + plan.event + '&limit=100';
-  const [listing, station, hourly, mt] = await Promise.all([
+  const [listing, station, hourly, mt, ensemble, metar] = await Promise.all([
     read(listingUrl), readStationDay(city,plan.day).catch(() => null),
     read('https://api.weather.gov/gridpoints/'+city.grid+'/forecast/hourly').catch(() => null),
     minuteTempSnapshot(req,city.key),
+    sweep ? read(openMeteoUrl(city)).catch(()=>null) : null,
+    sweep ? metarCheck(city,plan.day,started) : null,
   ]);
   const contracts = ladder(plan, listing), rulesHash = digest(contracts);
   const cutoff = Date.now();
@@ -67,7 +71,7 @@ async function capture(req: any, city: City, key: string) {
   const model = publicModel(plan, station, hourly, cutoff);
   // Freeze the forecast before review. Limit review to a single public input
   // set for all six mutually exclusive brackets and require a usable response.
-  const input = model && { domain:'weather', evidence:[
+  const nwsInput = model && { domain:'weather', evidence:[
     'Review the public daily-high model for ' + plan.event + ' at ' + iso(cutoff) + '. Station ' + city.station +
     '. Climate day ' + iso(plan.day.start) + ' to ' + iso(plan.day.end) + '. Evaluate input fitness only.',
     'NWS latest ' + model.current!.f + ' F at ' + model.current!.time + '. Running high interval in F ' +
@@ -75,6 +79,14 @@ async function capture(req: any, city: City, key: string) {
       '. Remaining peak mean and sigma in F ' + model.dist.mu + ', ' + model.dist.sigma + '.',
     'Whole-degree settlement. Measured high and remaining peak combine by maximum. ' + contracts[0].rules,
   ] };
+  // Keep the original single-station study and its prompt reproducible.
+  // The sweep is a separately versioned experiment. Private data never
+  // selects the prompt or supplies any of the numbers sent to Astra.
+  const publicForecast = sweep ? guidance(plan,ensemble,cutoff) : null;
+  const input = publicForecast && (model || metar) ? {domain:'weather',evidence:[
+    ...publicOutlookEvidence(plan,publicForecast,metar,cutoff),
+    ...(nwsInput?.evidence ?? ['Settlement requires the maximum through close. '+contracts[0].rules]),
+  ]} : nwsInput;
   const analysis = input ? await analyze(input, key) : null;
   const reviewed = Date.now();
   const [latest,books] = await Promise.all([read(listingUrl),Promise.all(contracts.map(c => captureDepth(c.ticker)))]);
@@ -90,29 +102,43 @@ async function capture(req: any, city: City, key: string) {
   const minute = checked && !conflict ? currentHigh(plan, mt, at) : null;
   // Disjoint running-high ranges are a conflict. No averaging away disagreement.
   const overlap = minute && reviewedModel && minute.obsHi >= reviewedModel.dist.obsLo! && minute.obsLo <= reviewedModel.dist.obsHi!;
+  const expired = Math.floor(cutoff/3600000)!==Math.floor(at/3600000) || !!(model && !fresh);
+  const outlook = sweep ? outlookResult({
+    contracts, minute, conflict, expired, at, metar,
+    station:model ? {obsLo:model.dist.obsLo!,obsHi:model.dist.obsHi!} : null,
+    // Freeze the projection window at the pre-review cutoff. Only the original
+    // private station scores, if available, can change its error weights.
+    forecast:publicForecast ? guidance(plan,ensemble,cutoff,minute ? mt?.scores : null) : null,
+    review:expired ? 'expired' : analysis?.review?.flag ?? analysis?.code ?? 'public_inputs_missing',
+    notes:analysis?.review,
+  }) : null;
   const records = contracts.map((c, i) => {
     const book = books[i], paired = liquid(book,at);
     return {
       type:'decision', ticker:c.ticker, asOf:iso(at), close:c.close, rulesHash, station:city.station,
-      version:'weather-comparison-v1', model:MODEL, prompt:PROMPT_VERSION, review,
+      version:sweep?'weather-outlook-v1':'weather-comparison-v1', model:MODEL, prompt:PROMPT_VERSION, review,
+      ...(outlook && {outlookReview:outlook.review,outlookStatus:outlook.status}),
       publicInputHash:input ? digest(input) : null, reviewedAt:analysis?.review ? iso(reviewed) : null,
       minuteAt:minute?.time ?? null, quoteAt:paired ? book.observedAt : null,
       yesBid:paired ? Math.round((1-book.no.ask)*10000)/10000 : null, yesAsk:paired ? book.yes.ask : null,
       probs:{
+        ...(outlook && {outlook:outlook.brackets[i]?.yes ?? null}),
         minutetemp:minute ? yesProbability(c,{obsLo:minute.obsLo,obsHi:minute.obsHi,mu:null,sigma:1}) : null,
         astra:reviewedModel ? yesProbability(c,reviewedModel.dist) : null,
         hybrid:overlap ? yesProbability(c,{...reviewedModel!.dist,obsLo:minute!.obsLo,obsHi:minute!.obsHi}) : null,
       },
     };
   });
-  return {event:plan.event, station:city.station, asOf:iso(at), review, records, ...(conflict && {minuteConflict:true})};
+  return {event:plan.event, station:city.station, asOf:iso(at), review, records, ...(outlook && {outlook}), ...(conflict && {minuteConflict:true})};
 }
 
 export async function matchedCapture(req: any, res: any, env = process.env) {
   const name = req.query?.city;
   if (typeof name !== 'string' || !['nyc','chi','mia','lax'].includes(name)) return res.status(400).json({error:'Unsupported city'});
+  const mode = req.query?.mode;
+  if (mode !== undefined && mode !== 'outlook') return res.status(400).json({error:'Unsupported study'});
   const key = reviewGate(req,res,env);
   if (!key) return;
-  try { return res.status(200).json(await capture(req,CITIES[name],key)); }
+  try { return res.status(200).json(await capture(req,CITIES[name],key,mode==='outlook')); }
   catch { return res.status(502).json({error:'No capture. Current contracts or their settlement terms could not be verified.'}); }
 }
