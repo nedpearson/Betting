@@ -57,7 +57,7 @@ function QuickFeed({ now, candidates }: { now: number; candidates: Map<string, O
         </div>)}
     </div>
     <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-      Favorites show Kalshi midpoints. They imply no proven edge. Asks exclude fees. Refreshes 2s after each response. Exchange quote time unknown.
+      Favorites show Kalshi midpoints. They imply no proven edge. Asks exclude fees. Checks again 2s after each response. Exchange quote time unknown.
     </p>
     {selected && <QuickReview key={selected.market.ticker} row={selected} onClose={() => select(null)}/>}
   </>;

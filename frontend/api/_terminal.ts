@@ -131,7 +131,12 @@ async function bookQuote(url: string, ticker: string) {
   const age = response.headers.get('age'), elapsed = Date.now() - Date.parse(response.headers.get('date') || '')
   if (!(elapsed >= -2000 && elapsed < 5000) || (age !== null && age !== '0')) throw Error('Stale depth')
   if (data?.ticker != null && data.ticker !== ticker) throw Error('Wrong order book')
-  const yes = topBid(data?.orderbook_fp?.yes_dollars), no = topBid(data?.orderbook_fp?.no_dollars)
+  const book = data?.orderbook_fp
+  // An exchange with no opposing bids is normal near expiry. Continue
+  // polling at rollover instead of treating an empty book as an outage.
+  if (Array.isArray(book?.yes_dollars) && Array.isArray(book?.no_dollars)
+      && (!book.yes_dollars.length || !book.no_dollars.length)) return null
+  const yes = topBid(book?.yes_dollars), no = topBid(book?.no_dollars)
   const spread = 10000 - yes.ticks - no.ticks
   if (spread <= 0) throw Error('Locked or crossed book')
   const dollars = (ticks: number) => (ticks / 10000).toFixed(4)
@@ -144,7 +149,7 @@ async function bookQuote(url: string, ticker: string) {
 // The open-markets list may be cached upstream for 15 seconds. Use it for discovery
 // only. Recheck the specific contract alongside each depth read and never substitute
 // a list price when depth, status, identity or settlement terms cannot be confirmed.
-async function readFeatured(series: string, windowId: number) {
+async function readQuarterBook(series: string, windowId: number) {
   const listed = await cached('discover:'+series+':'+windowId, 15000, async () => {
     const q = new URLSearchParams({series_ticker: series, status: 'open', limit: '100'})
     return currentWindow(await get(BASE+'/markets?'+q, 4300), series, Date.now())
@@ -161,10 +166,11 @@ async function readFeatured(series: string, windowId: number) {
       market.floor_strike !== listed.floor_strike || market.strike_type !== listed.strike_type ||
       market.rules_primary !== listed.rules_primary || market.rules_secondary !== listed.rules_secondary)
     throw Error('Contract changed')
+  if (!depth) return {series, market: null, fetched_at}
   return {series, market: {...market, ...depth}, fetched_at}
 }
 
-type FeaturedSnapshot = Awaited<ReturnType<typeof readFeatured>> & {error?: string}
+type FeaturedSnapshot = Awaited<ReturnType<typeof readQuarterBook>> & {error?: string}
 function checkFeatured(snapshot: FeaturedSnapshot, now: number) {
   const {market, fetched_at} = snapshot
   const age = now - Date.parse(fetched_at)
@@ -175,9 +181,14 @@ function checkFeatured(snapshot: FeaturedSnapshot, now: number) {
 
 export async function featuredSnapshot(series: string): Promise<FeaturedSnapshot> {
   if (!featuredSeries.includes(series)) throw Error('Unknown featured series')
+  return quarterSnapshot(series)
+}
+
+// Called only after fixed-list or catalog membership has been checked.
+async function quarterSnapshot(series: string): Promise<FeaturedSnapshot> {
   const windowId = Math.floor(Date.now() / 900000)
   try {
-    const snapshot = await cached('depth:'+series+':'+windowId, 1000, () => readFeatured(series, windowId))
+    const snapshot = await cached('depth:'+series+':'+windowId, 1000, () => readQuarterBook(series, windowId))
     return checkFeatured(snapshot, Date.now())
   } catch {
     return {series, market: null, fetched_at: new Date().toISOString(), error: 'Contract or order book unavailable'}
@@ -208,14 +219,8 @@ export async function terminal(req:any,res:any){
       if(series===undefined) return res.status(200).json(catalog)
       if(!catalog.entries.some(([key]:string[])=>key===series))
         return res.status(400).json({error:'Unknown series'})
-      const page=await cached('quarter:'+series,1000,async()=>{
-        const q=new URLSearchParams({series_ticker:series,status:'open',limit:'100'})
-        const started=Date.now()
-        const data=await get(BASE+'/markets?'+q)
-        const market=currentWindow(data,series,Date.now())
-        return {series,market,fetched_at:new Date(started).toISOString()}
-      })
-      return res.status(200).json(page)
+      const page=await quarterSnapshot(series)
+      return res.status(page.error ? 502 : 200).json(page)
     }
     if(view==='catalog'){
       const q=new URLSearchParams({status:'open',limit:'100'});if(cursor)q.set('cursor',cursor);

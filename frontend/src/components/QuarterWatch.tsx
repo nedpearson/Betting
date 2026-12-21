@@ -28,7 +28,7 @@ function Watch({series,select,now}:Selection & {now:number}){
   const catalog=usePage<Catalog>(endpoint,60000,370000,now)
   const entries=Array.isArray(catalog.page?.entries)?catalog.page.entries:[]
   const active=entries.some(([key])=>key===series)
-  const feed=usePage<Snapshot>(active?endpoint+'&series='+encodeURIComponent(series):'',2000,5000,now)
+  const feed=usePage<Snapshot>(active?endpoint+'&series='+encodeURIComponent(series):'',2000,5000,now,16000)
   const m=active && feed.page?.series===series ? feed.page.market : null
   const clock=Math.max(now,Date.now())
   const seconds=m?Math.ceil((Date.parse(m.close_time)-clock)/1000):0
@@ -43,7 +43,7 @@ function Watch({series,select,now}:Selection & {now:number}){
       <option value="">{catalog.error || (!catalog.page?'Loading series…':entries.length?'Choose a series':'No matching series')}</option>
       {entries.map(([id,title])=><option key={id} value={id}>{title} · {id}</option>)}
     </select>
-    {active && (!visible ? <p role="status">{feed.error || 'Waiting for a single active window with a strike and rules.'}</p> :
+    {active && (!visible ? <p role="status">{feed.error || 'Waiting for a single active window with rules, a strike and two-sided quotes.'}</p> :
       <article key={m.ticker} className="space-y-2 break-words">
         <div className="flex flex-wrap justify-between gap-2 text-lg font-bold">
           <h3>{m.title}</h3><time className="tabular-nums text-cyan-200">{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>
@@ -57,7 +57,7 @@ function Watch({series,select,now}:Selection & {now:number}){
         <details><summary>Settlement rules</summary><p>{m.rules_primary}</p><p>{m.rules_secondary}</p></details>
         <AstraReview title="15-minute risks" input={{domain:series==='KXBTC15M'?'btc':'market',
           evidence:[m.ticker+' · '+m.title+' · '+m.open_time+' to '+m.close_time+' · '+m.strike_type+' '+m.floor_strike,
-            m.rules_primary,m.rules_secondary,'List fetched '+feed.page?.fetched_at+'. Exchange quote age unknown.'],
+            m.rules_primary,m.rules_secondary,'Book requested '+feed.page?.fetched_at+'. Exchange quote age unknown.'],
           yesBid:quoteNumber(m.yes_bid),yesAsk:quoteNumber(m.yes_ask)}}/>
         <ContractReview market={m}/>
       </article>)}

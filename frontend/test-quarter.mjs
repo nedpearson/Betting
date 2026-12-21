@@ -138,7 +138,9 @@ test('featured refuses missing, stale, inconsistent and crossed depth without fa
   const res = response()
   const page = await featured(res)
   assert.equal(res.code, 200)
-  assert.ok(page.snapshots.slice(0,3).every(s => !s.market && s.error))
+  assert.ok(page.snapshots.slice(0,3).every(s => !s.market))
+  assert.ok(page.snapshots[0].error && page.snapshots[2].error)
+  assert.equal(page.snapshots[1].error, undefined) // empty book, retry without outage backoff
   assert.equal(page.snapshots[3].series,d)
   assert.equal(page.snapshots[3].market.yes_ask,'0.4900')
   assert.doesNotMatch(JSON.stringify(page), /private upstream/)
@@ -209,4 +211,13 @@ test('market route protects featured GETs even for consenting clients and never 
   assert.equal(marketReads, 4)
   assert.equal(data.snapshots.length,4)
   assert.doesNotMatch(JSON.stringify(data), /fixture/)
+})
+
+test('one-sided books near rollover keep polling without serving stale list prices', async t => {
+  const f = fixture(t, 26)
+  f.book = () => ({orderbook_fp:{yes_dollars:[],no_dollars:[['0.09','8']]}})
+  const res = response()
+  const page = await featured(res)
+  assert.equal(res.code,200)
+  assert.ok(page.snapshots.every(s => !s.market && !s.error))
 })
