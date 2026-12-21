@@ -112,14 +112,20 @@ def create_app(
             return await get_market_detail(ticker)
 
         async with db.session() as s:
-            stmt = select(MarketRecord).limit(limit)
-            res = await s.execute(stmt)
+            # The table also retains expired contracts for historical review.
+            # Filter them and the requested category before limiting the live list.
+            stmt = select(MarketRecord).where(
+                MarketRecord.status.in_(("active", "open")),
+                MarketRecord.close_time > datetime.now(UTC),
+                MarketRecord.result.is_(None) | (MarketRecord.result == ""),
+            )
+            if category and category.upper() != "ALL":
+                stmt = stmt.where(MarketRecord.category == category)
+            res = await s.execute(stmt.order_by(MarketRecord.updated_at.desc(), MarketRecord.ticker).limit(limit))
             markets = list(res.scalars().all())
 
         out = []
         for m in markets:
-            if category and m.category != category:
-                continue
             book = agent_system.books.get(m.ticker)
             snap = book.get_snapshot(max_age_sec=cfg.max_rest_book_age_sec) if book else None
             # SQLite drops offsets. Recover the exchange's own zone only if

@@ -4,12 +4,14 @@ import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
 import { QuickPicks } from './QuickPicks';
+import { prioritizePicks } from '../pickPriority';
+import { featured } from '../quarterHighlights';
 import { ModelAudit } from './ModelAudit';
 import { modelValue, weatherValue } from '../pickQuality';
 import { liveRank, useTick, useWeatherOddsMany } from '../weatherOddsStore';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
 
-export function MarketOverview({ markets, opportunities = [], likelyWinners = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist, voiceFilter }: {
+export function MarketOverview({ markets: tracked, opportunities = [], likelyWinners = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist, voiceFilter }: {
   markets: Market[]; opportunities?: Opportunity[]; likelyWinners?: Opportunity[]; refreshRevision?: number; refreshing: boolean; onRefresh: () => void; onWeather?: () => void; onBrowse?: (quick?: boolean) => void; watchlist: WatchlistActions; voiceFilter?: { query: string; category: string; nonce: number } | null;
 }) {
   // Expire price checks even if the next fetch stalls.
@@ -23,6 +25,13 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const pointerInCards = useRef(false);
   const focusInCards = useRef(false);
   const [heldCards, setHeldCards] = useState<{ scope: string; markets: Market[] } | null>(null);
+  const [quick, setQuick] = useState<Market[]>([]);
+  const ownerBoard = !!onBrowse;
+  const markets = useMemo(() => {
+    if (!quick.length || !ownerBoard) return tracked;
+    const ids = new Set(quick.map(m => m.ticker));
+    return [...quick, ...tracked.filter(m => !ids.has(m.ticker))];
+  }, [tracked, quick, ownerBoard]);
   const categories = useMemo(() => ['All', ...Array.from(new Set(markets.map(marketCategory))).sort((a, b) => (a === 'Weather' ? -1 : b === 'Weather' ? 1 : a.localeCompare(b)))], [markets]);
   // Apply a voice search/category the moment it arrives (nonce re-applies repeats).
   useEffect(() => {
@@ -58,9 +67,11 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   });
   const anyQualified = ranked.some(x => x.value);
   const winners = ranked.filter(x => x.value?.likelyWinner);
-  const liveRows = (likelyOnly
+  const showQuick = !likelyOnly && !selected && category === 'All' && !query.trim();
+  const needsBooks = [...candidates.keys()].some(t => featured.some(s => t.startsWith(s + '-')));
+  const liveRows = prioritizePicks(likelyOnly
     ? winners.sort((a, b) => b.value!.chance - a.value!.chance || b.value!.net - a.value!.net || a.i - b.i)
-    : ranked.sort((a, b) => Number(!!b.value) - Number(!!a.value) || a.g - b.g || b.r - a.r || a.i - b.i)).map(x => x.m);
+    : ranked.sort((a, b) => Number(!!b.value) - Number(!!a.value) || a.g - b.g || b.r - a.r || a.i - b.i), Date.now()).map(x => x.m);
   // Keep the contract under the pointer/focus in place while quotes and ranks refresh.
   // Current data still updates; a temporarily removed market is visibly stale, not replaced.
   const cardScope = JSON.stringify([query, category, likelyOnly]);
@@ -73,9 +84,11 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const checking = ranked.some(x => x.loading && marketStatus(x.m) === 'Open');
   const selectedMarket = selected ? (likelyOnly ? rows : markets).find(m => m.ticker === selected.ticker) : null;
   return <section aria-label="Find bets" className="space-y-5">
-    {onBrowse && !likelyOnly && !selected && category === 'All' && !query.trim() && <QuickPicks candidates={candidates} browse={() => onBrowse(true)}/>}
+    {onBrowse && (showQuick || needsBooks) && <div hidden={!showQuick}>
+      <QuickPicks candidates={candidates} onQualified={setQuick} browse={() => onBrowse(true)}/>
+    </div>}
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">Compare the price. Review the details. Open it in Kalshi.</p></div>
+      <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">15-minute picks get priority within 1¢ of the best remaining conservative gap, starting at 3¢ after costs.</p></div>
       {onWeather && <button type="button" onClick={onWeather} className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-emerald-200 hover:bg-zinc-800"><CloudSun className="h-4 w-4" />Weather research<ArrowRight className="h-4 w-4" /></button>}
     </div>
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -92,7 +105,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
         {anyQualified ? ' · The filter also requires a win probability over 50%.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
       </p>
     </div>
-    <ModelAudit />
+    <ModelAudit owner={ownerBoard} />
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={() => onBrowse()} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
     {selectedMarket && <MarketReviewPanel client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"

@@ -73,7 +73,17 @@ export function modelValue(market: Market, model: Opportunity, now = Date.now())
   if (model.validation?.status !== 'validated' || !freshMarket(market, now) || market.ticker !== model.ticker || !['BUY_YES', 'BUY_NO'].includes(model.action)) return null;
   const ask = quoteNumber(model.action === 'BUY_YES' ? market.yes_ask : market.no_ask);
   const value = qualify(model, now);
-  return value && value.ask === ask ? value : null;
+  if (!value || value.ask !== ask || value.close !== timestamp(market.close_time)) return null;
+  // A short window needs a fresh two-sided match, including the opposite side.
+  const open = timestamp(market.open_time);
+  if (/^[A-Z0-9]+15M-/.test(market.ticker) || value.close - open === 900000) {
+    const fetched = timestamp(market.fetched_at), book = timestamp(value.checked);
+    if (!(value.close - open === 900000 && open <= fetched && open <= book &&
+        fetched <= now && now - fetched < 5000 && now - book < 5000 && value.close - now > 30000 &&
+        value.yesBid === quoteNumber(market.yes_bid) && value.noBid === quoteNumber(market.no_bid) &&
+        1 - value.yesBid - value.noBid <= 0.03000001)) return null;
+  }
+  return value;
 }
 
 function weatherWarning(data: WeatherSnapshot, error: string | null, now: number): string | null {

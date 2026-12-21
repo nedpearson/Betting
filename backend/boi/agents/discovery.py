@@ -10,15 +10,42 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
+from sqlalchemy import update
+
 from ..config import Settings, get_settings
 from ..db import Database, MarketRecord
 from ..events import MARKET_DISCOVERED, Event, EventBus
 from ..kalshi.client import KalshiRestClient
-from ..money import PriceGrid
+from ..money import ONE, D, PriceGrid, complement, q_price, q_qty
 from ..orderbook import MarketOrderBook
 from .base import BaseAgent
 
 log = logging.getLogger("boi.agents.discovery")
+
+
+def _bid(market: dict, side: str) -> list[list]:
+    """A resting bid and the opposite ask are the same level, with the same size."""
+    opposite = "no" if side == "yes" else "yes"
+    for field in (f"{side}_bid", f"{opposite}_ask"):
+        try:
+            price = D(market.get(field + "_dollars"))
+            size = D(market.get(field + "_size_fp"))
+            if (price.is_finite() and size.is_finite() and 0 < price < ONE and size > 0
+                    and q_price(price) == price and q_qty(size) == size):
+                return [[complement(price) if field.endswith("_ask") else price, size]]
+        except (ValueError, ArithmeticError):
+            continue
+    return []
+
+
+def _close(market: dict) -> datetime | None:
+    if market.get("status") not in ("open", "active") or market.get("result") or market.get("settlement_ts"):
+        return None
+    try:
+        close = datetime.fromisoformat(market.get("close_time"))
+    except (ValueError, TypeError):
+        return None
+    return close if close.tzinfo is not None and close > datetime.now(UTC) else None
 
 
 class MarketDiscoveryAgent(BaseAgent):
@@ -35,7 +62,10 @@ class MarketDiscoveryAgent(BaseAgent):
         self.db = db
         self.books = books
         self.settings = settings or get_settings()
-        self.known_tickers: set[str] = set()
+        self._closes: dict[str, datetime] = {}
+        self.known_tickers = self._closes.keys()
+        self._retired: set[str] = set()
+        self._timer: asyncio.TimerHandle | None = None
         self._running = False
         self._task: asyncio.Task | None = None
 
@@ -54,9 +84,34 @@ class MarketDiscoveryAgent(BaseAgent):
                 pass
             self._task = None
 
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+
+    def _retire(self, ticker: str) -> None:
+        self._closes.pop(ticker, None)
+        self._retired.add(ticker)
+        book = self.books.pop(ticker, None)
+        if book:
+            book.reset()
+            book.gap_detected = True
+
+    def _expire(self) -> None:
+        # Expire at the exchange close even while discovery is blocked on network I/O.
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        now = datetime.now(UTC)
+        for ticker, close in list(self._closes.items()):
+            if close <= now or ticker not in self.books:
+                self._retire(ticker)
+        if self._closes:
+            delay = (min(self._closes.values()) - now).total_seconds()
+            self._timer = asyncio.get_running_loop().call_later(delay, self._expire)
+
     async def run_scan_once(self) -> int:
         self.mark_active()
-        prefixes = self.settings.series_prefixes
+        self._expire()
         discovered = 0
         try:
             # 1. Fetch targeted high-volume liquid series
@@ -65,12 +120,20 @@ class MarketDiscoveryAgent(BaseAgent):
                 "KXBTC", "KXETH", "KXNHLGAME", "KXNBASPREAD", "KXNBA"
             ]
             raw_markets: list[dict] = []
+            complete: set[str] = set()
             for s in target_series:
                 try:
                     resp = await self.rest.get_markets(status="open", series_ticker=s, limit=50)
-                    raw_markets.extend(resp.get("markets", []))
-                except Exception:
-                    pass
+                    rows = resp["markets"]
+                    if not isinstance(rows, list):
+                        continue
+                    raw_markets.extend(rows)
+                    if resp.get("cursor") == "" and all(
+                        isinstance(m, dict) and str(m.get("ticker")).startswith(s + "-") for m in rows
+                    ):
+                        complete.add(s)
+                except Exception as exc:
+                    log.debug("Discovery unavailable for %s: %s", s, type(exc).__name__)
 
             # 2. Also fetch broader open markets (excluding multivariate MVE)
             try:
@@ -81,64 +144,45 @@ class MarketDiscoveryAgent(BaseAgent):
 
             log.info("MarketDiscovery gathered %d candidate market objects", len(raw_markets))
 
+            # Only an exhaustive series response can establish absence. A timeout or
+            # a truncated page must not evict open markets beyond its first page.
+            candidates = {m["ticker"]: m for m in raw_markets
+                          if isinstance(m, dict) and isinstance(m.get("ticker"), str) and m["ticker"]}
+            self._expire()
+            for ticker in list(self.known_tickers):
+                if ticker not in candidates and ticker.partition("-")[0] in complete:
+                    self._retire(ticker)
+                elif ticker in candidates and _close(candidates[ticker]) is None:
+                    self._retire(ticker)
+
             records_to_save: list[MarketRecord] = []
-            for m in raw_markets:
-                ticker = m.get("ticker")
-                if not ticker:
+            for ticker, m in candidates.items():
+                close_time = _close(m)
+                if close_time is None:
                     continue
-
-                event_ticker = m.get("event_ticker", "")
-                series_ticker = event_ticker.split("-")[0] if "-" in event_ticker else event_ticker
-
-                if len(self.known_tickers) >= self.settings.max_tracked_markets and ticker not in self.known_tickers:
-                    continue
+                event_ticker = m.get("event_ticker") or ""
+                series_ticker = event_ticker.partition("-")[0]
 
                 is_new = ticker not in self.known_tickers
-                self.known_tickers.add(ticker)
-
-                # Initialize or update OrderBook PriceGrid and apply snapshot
-                price_ranges = m.get("price_ranges", [])
-                grid = PriceGrid.from_api(price_ranges)
+                if is_new and len(self.known_tickers) >= self.settings.max_tracked_markets:
+                    continue
                 book = self.books.get(ticker)
                 if not book:
+                    grid = PriceGrid.from_api(m.get("price_ranges"))
                     book = MarketOrderBook(ticker=ticker, grid=grid)
                     self.books[ticker] = book
+                self._closes[ticker] = close_time
+                self._retired.discard(ticker)
 
-                yes_bid = m.get("yes_bid_dollars")
-                no_bid = m.get("no_bid_dollars")
-                yes_ask = m.get("yes_ask_dollars")
-                no_ask = m.get("no_ask_dollars")
-                yes_bid_size = m.get("yes_bid_size_fp") or "25.0"
-                no_bid_size = m.get("no_bid_size_fp") or "25.0"
-                yes_ask_size = m.get("yes_ask_size_fp") or "25.0"
-                no_ask_size = m.get("no_ask_size_fp") or "25.0"
-
-                yes_bids = [[yes_bid, yes_bid_size]] if yes_bid and float(yes_bid) > 0 else []
-                no_bids = [[no_bid, no_bid_size]] if no_bid and float(no_bid) > 0 else []
-
-                # If no_ask is present, derive yes_bid complement with no_ask_size
-                if not yes_bids and no_ask and float(no_ask) < 1.0:
-                    yes_bids = [[str(round(1.0 - float(no_ask), 4)), no_ask_size]]
-                # If yes_ask is present, derive no_bid complement with yes_ask_size
-                if not no_bids and yes_ask and float(yes_ask) < 1.0:
-                    no_bids = [[str(round(1.0 - float(yes_ask), 4)), yes_ask_size]]
-
-                if yes_bids or no_bids:
-                    book.apply_snapshot(
-                        yes_bids_raw=yes_bids,
-                        no_bids_raw=no_bids,
-                        source_ts=datetime.now(UTC),
-                        transport="discovery",
-                    )
-
-                # Parse close time
-                close_time_raw = m.get("close_time") or m.get("expiration_time")
-                close_time = None
-                if close_time_raw:
-                    try:
-                        close_time = datetime.fromisoformat(close_time_raw.replace("Z", "+00:00"))
-                    except Exception:
-                        pass
+                # A discovery row cannot replace a fresh depth snapshot or reset a WS sequence.
+                if book.transport != "ws" and (book.transport in ("init", "discovery")
+                        or book.get_snapshot(self.settings.max_rest_book_age_sec).is_stale):
+                    yes_bids, no_bids = _bid(m, "yes"), _bid(m, "no")
+                    if yes_bids or no_bids:
+                        book.apply_snapshot(yes_bids, no_bids, transport="discovery")
+                    else:
+                        book.reset()
+                        book.gap_detected = True
 
                 rec = MarketRecord(
                     ticker=ticker,
@@ -176,11 +220,18 @@ class MarketDiscoveryAgent(BaseAgent):
                         )
                     )
 
-            if records_to_save:
-                async with self.db.session() as s:
+            self._expire()
+            retired = self._retired.copy()
+            if records_to_save or retired:
+                async with self.db.session() as session:
                     for r in records_to_save:
-                        await s.merge(r)
-                    await s.commit()
+                        await session.merge(r)
+                    if retired:
+                        await session.execute(update(MarketRecord).where(
+                            MarketRecord.ticker.in_(retired), MarketRecord.status.in_(("active", "open"))
+                        ).values(status="inactive"))
+                    await session.commit()
+                self._retired.difference_update(retired)
 
             self.record_decision(
                 f"Scanned {len(raw_markets)} markets; tracking {len(self.known_tickers)} (new: {discovered})"
@@ -189,6 +240,8 @@ class MarketDiscoveryAgent(BaseAgent):
         except Exception as e:
             self.record_error(f"Market discovery scan error: {e}")
             return 0
+        finally:
+            self._expire()
 
     async def _scan_loop(self) -> None:
         while self._running:

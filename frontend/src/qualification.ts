@@ -46,5 +46,6 @@ export function qualify(candidate: unknown, now = Date.now(), registry = approva
   if (!(risk.complete === true && risk.pending_included === true && risk.fixed_size === true && risk.limit_breached === false
     && cluster >= 0 && total >= cluster && total + cost <= approval.maxLoss && cluster + cost <= approval.maxClusterLoss)) return null;
   return { side, lower, upper, chance: p, ask, fee, slip, cost, size, net: p - cost, conservativeNet,
+    close: time(book.close), yesBid: yes, noBid: no,
     likelyWinner: p > 0.5, checked: new Date(quote).toISOString(), risk: e.failure_mode, study: approval.study };
 }

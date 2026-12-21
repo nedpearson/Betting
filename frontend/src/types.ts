@@ -35,6 +35,7 @@ export interface Market {
   yes_sub_title?: string | null;
   category?: string | null;
   status: string;
+  open_time?: string | null;
   close_time?: string | null;
   yes_bid?: string | null;
   yes_ask?: string | null;

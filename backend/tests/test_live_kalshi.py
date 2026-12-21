@@ -8,11 +8,8 @@ Verifies:
 5. Crypto intelligence evaluates live BTC/ETH contracts with Coinbase spot.
 """
 
-from decimal import Decimal
-
 import pytest
 
-from boi.agents.discovery import MarketDiscoveryAgent
 from boi.config import Settings
 from boi.db import Database
 from boi.events import EventBus
@@ -20,6 +17,8 @@ from boi.external.crypto import CryptoIntelligenceEngine
 from boi.external.weather import WeatherIntelligenceEngine
 from boi.kalshi.client import KalshiRestClient
 from boi.orderbook import MarketOrderBook
+
+pytestmark = pytest.mark.live
 
 
 @pytest.fixture

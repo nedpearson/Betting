@@ -1,0 +1,691 @@
+{
+  "version": 1,
+  "status": "RESEARCH ONLY",
+  "promotionAllowed": false,
+  "journal": {
+    "sha256": "391715c7639086c86ae3f53f4371204c1d5ca2899d72b9633fbd56a3b09f4f9d",
+    "head": "bf990172c83ac00d323fe95393c0eb4263afc55c7cf5cf76c3b13e82a641ec7e",
+    "records": 156,
+    "lastRecordedAt": "2026-12-21T01:55:06.117Z"
+  },
+  "all": {
+    "combined": {
+      "recorded": 75,
+      "settled": 70,
+      "pending": 5,
+      "missed": 11,
+      "missingPastDeadline": 0
+    },
+    "btc": {
+      "recorded": 63,
+      "settled": 62,
+      "pending": 1,
+      "missed": 11,
+      "missingPastDeadline": 0
+    },
+    "weather": {
+      "recorded": 12,
+      "settled": 8,
+      "pending": 4,
+      "missed": 0,
+      "missingPastDeadline": 0
+    }
+  },
+  "forward": {
+    "start": "2026-12-18T02:55:00.000Z",
+    "combined": {
+      "recorded": 73,
+      "settled": 68,
+      "pending": 5,
+      "missed": 11,
+      "missingPastDeadline": 0,
+      "days": 3,
+      "firstDay": "2026-12-18",
+      "lastDay": "2026-12-20",
+      "models": {
+        "market": {
+          "brier": 0.13114118,
+          "logLoss": 0.41251762,
+          "brierDelta": 0,
+          "logLossDelta": 0,
+          "exploratory95": null,
+          "paper": null
+        },
+        "prior": {
+          "brier": 0.17275382,
+          "logLoss": 0.52149611,
+          "brierDelta": 0.04161264,
+          "logLossDelta": 0.10897849,
+          "exploratory95": null,
+          "paper": {
+            "trades": 41,
+            "costUsd": 4.705,
+            "feesUsd": 0.46,
+            "netBeforeSlippageUsd": -1.5,
+            "netUsd": -1.705,
+            "expectedNetUsd": 5.11610685,
+            "returnOnCost": -0.36238045,
+            "drawdownUsd": 1.705,
+            "winRate": 0.07317073,
+            "profitFactor": 0.57481297,
+            "wins": 3,
+            "observed": 41,
+            "supported": 33,
+            "supportedNetUsd": -1.535
+          }
+        },
+        "raw": {
+          "brier": 0.1703036,
+          "logLoss": 0.51346876,
+          "brierDelta": 0.03916243,
+          "logLossDelta": 0.10095115,
+          "exploratory95": null,
+          "paper": {
+            "trades": 12,
+            "costUsd": 2.61,
+            "feesUsd": 0.16,
+            "netBeforeSlippageUsd": -1.55,
+            "netUsd": -1.61,
+            "expectedNetUsd": 1.37015686,
+            "returnOnCost": -0.61685824,
+            "drawdownUsd": 1.61,
+            "winRate": 0.08333333,
+            "profitFactor": 0.22781775,
+            "wins": 1,
+            "observed": 12,
+            "supported": 10,
+            "supportedNetUsd": -1.4
+          }
+        },
+        "winner": {
+          "brier": 0.16242774,
+          "logLoss": 0.49614105,
+          "brierDelta": 0.03128656,
+          "logLossDelta": 0.08362344,
+          "exploratory95": null,
+          "paper": {
+            "trades": 14,
+            "costUsd": 6.66,
+            "feesUsd": 0.28,
+            "netBeforeSlippageUsd": -1.59,
+            "netUsd": -1.66,
+            "expectedNetUsd": 2.00392294,
+            "returnOnCost": -0.24924925,
+            "drawdownUsd": 1.67,
+            "winRate": 0.35714286,
+            "profitFactor": 0.60802834,
+            "wins": 5,
+            "observed": 14,
+            "supported": 11,
+            "supportedNetUsd": -1.215
+          }
+        }
+      }
+    },
+    "btc": {
+      "recorded": 61,
+      "settled": 60,
+      "pending": 1,
+      "missed": 11,
+      "missingPastDeadline": 0,
+      "days": 3,
+      "firstDay": "2026-12-18",
+      "lastDay": "2026-12-20",
+      "models": {
+        "market": {
+          "brier": 0.12171,
+          "logLoss": 0.3884508,
+          "brierDelta": 0,
+          "logLossDelta": 0,
+          "exploratory95": null,
+          "paper": null
+        },
+        "prior": {
+          "brier": 0.14547762,
+          "logLoss": 0.45923746,
+          "brierDelta": 0.02376762,
+          "logLossDelta": 0.07078666,
+          "exploratory95": null,
+          "paper": {
+            "trades": 39,
+            "costUsd": 3.615,
+            "feesUsd": 0.42,
+            "netBeforeSlippageUsd": -1.42,
+            "netUsd": -1.615,
+            "expectedNetUsd": 4.7373989,
+            "returnOnCost": -0.44674965,
+            "drawdownUsd": 1.615,
+            "winRate": 0.05128205,
+            "profitFactor": 0.53391053,
+            "wins": 2,
+            "observed": 39,
+            "supported": 32,
+            "supportedNetUsd": -1.99
+          }
+        },
+        "raw": {
+          "brier": 0.13162106,
+          "logLoss": 0.42133983,
+          "brierDelta": 0.00991106,
+          "logLossDelta": 0.03288903,
+          "exploratory95": null,
+          "paper": {
+            "trades": 10,
+            "costUsd": 1.57,
+            "feesUsd": 0.12,
+            "netBeforeSlippageUsd": -1.52,
+            "netUsd": -1.57,
+            "expectedNetUsd": 1.1575142,
+            "returnOnCost": -1,
+            "drawdownUsd": 1.57,
+            "winRate": 0,
+            "profitFactor": 0,
+            "wins": 0,
+            "observed": 10,
+            "supported": 8,
+            "supportedNetUsd": -1.36
+          }
+        },
+        "winner": {
+          "brier": 0.14547762,
+          "logLoss": 0.45923746,
+          "brierDelta": 0.02376762,
+          "logLossDelta": 0.07078666,
+          "exploratory95": null,
+          "paper": {
+            "trades": 9,
+            "costUsd": 4.305,
+            "feesUsd": 0.18,
+            "netBeforeSlippageUsd": -0.26,
+            "netUsd": -0.305,
+            "expectedNetUsd": 1.32257981,
+            "returnOnCost": -0.07084785,
+            "drawdownUsd": 1.08,
+            "winRate": 0.44444444,
+            "profitFactor": 0.87318087,
+            "wins": 4,
+            "observed": 9,
+            "supported": 7,
+            "supportedNetUsd": -0.405
+          }
+        }
+      }
+    },
+    "weather": {
+      "recorded": 12,
+      "settled": 8,
+      "pending": 4,
+      "missed": 0,
+      "missingPastDeadline": 0,
+      "days": 2,
+      "firstDay": "2026-12-18",
+      "lastDay": "2026-12-19",
+      "models": {
+        "market": {
+          "brier": 0.201875,
+          "logLoss": 0.59301879,
+          "brierDelta": 0,
+          "logLossDelta": 0,
+          "exploratory95": null,
+          "paper": null
+        },
+        "prior": {
+          "brier": 0.37732531,
+          "logLoss": 0.98843595,
+          "brierDelta": 0.17545031,
+          "logLossDelta": 0.39541716,
+          "exploratory95": null,
+          "paper": {
+            "trades": 2,
+            "costUsd": 1.09,
+            "feesUsd": 0.04,
+            "netBeforeSlippageUsd": -0.08,
+            "netUsd": -0.09,
+            "expectedNetUsd": 0.37870794,
+            "returnOnCost": -0.08256881,
+            "drawdownUsd": 0.545,
+            "winRate": 0.5,
+            "profitFactor": 0.83486239,
+            "wins": 1,
+            "observed": 2,
+            "supported": 1,
+            "supportedNetUsd": 0.455
+          }
+        },
+        "raw": {
+          "brier": 0.46042268,
+          "logLoss": 1.20443578,
+          "brierDelta": 0.25854768,
+          "logLossDelta": 0.61141699,
+          "exploratory95": null,
+          "paper": {
+            "trades": 2,
+            "costUsd": 1.04,
+            "feesUsd": 0.04,
+            "netBeforeSlippageUsd": -0.03,
+            "netUsd": -0.04,
+            "expectedNetUsd": 0.21264266,
+            "returnOnCost": -0.03846154,
+            "drawdownUsd": 0.515,
+            "winRate": 0.5,
+            "profitFactor": 0.9223301,
+            "wins": 1,
+            "observed": 2,
+            "supported": 2,
+            "supportedNetUsd": -0.04
+          }
+        },
+        "winner": {
+          "brier": 0.28955366,
+          "logLoss": 0.77291802,
+          "brierDelta": 0.08767866,
+          "logLossDelta": 0.17989923,
+          "exploratory95": null,
+          "paper": {
+            "trades": 5,
+            "costUsd": 2.355,
+            "feesUsd": 0.1,
+            "netBeforeSlippageUsd": -1.33,
+            "netUsd": -1.355,
+            "expectedNetUsd": 0.68134314,
+            "returnOnCost": -0.57537155,
+            "drawdownUsd": 1.485,
+            "winRate": 0.2,
+            "profitFactor": 0.25956284,
+            "wins": 1,
+            "observed": 5,
+            "supported": 4,
+            "supportedNetUsd": -0.81
+          }
+        }
+      }
+    }
+  },
+  "historical": {
+    "inputs": {
+      "model-inputs": "530b6f9cc418366a29d50c685dc5dc7636e9f25c3d5fc1863bb8dc792fb94962",
+      "settled": "340aca6ab34ed5daf1782b367a686d553e3aee526f5b413ada01a141f87d43e5",
+      "holdout": "33c8069c432ee88bddbe2e945c05be84dcfa0aa0407631a5a4e0ecf9349724cd"
+    },
+    "excludedBtc": 4,
+    "combined": {
+      "settled": 461,
+      "days": 44,
+      "firstDay": "2026-11-01",
+      "lastDay": "2026-12-17",
+      "models": {
+        "market": {
+          "brier": 0.20675521,
+          "logLoss": 0.59329657,
+          "brierDelta": 0,
+          "logLossDelta": 0,
+          "exploratory95": null,
+          "paper": null
+        },
+        "prior": {
+          "brier": 0.25389944,
+          "logLoss": 0.70616084,
+          "brierDelta": 0.04714423,
+          "logLossDelta": 0.11286426,
+          "exploratory95": {
+            "brierDelta": [
+              0.02373469,
+              0.08702676
+            ],
+            "logLossDelta": [
+              0.05837631,
+              0.20647188
+            ],
+            "paperNetUsdPerEvent": [
+              -0.02685714,
+              0.00043726
+            ]
+          },
+          "paper": {
+            "trades": 147,
+            "costUsd": 38.315,
+            "feesUsd": 2.18,
+            "netBeforeSlippageUsd": -4.58,
+            "netUsd": -5.315,
+            "expectedNetUsd": 21.14035729,
+            "returnOnCost": -0.13871852,
+            "drawdownUsd": 6.86,
+            "winRate": 0.2244898,
+            "profitFactor": 0.77392599,
+            "wins": 33,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        },
+        "raw": {
+          "brier": 0.2461026,
+          "logLoss": 0.71380556,
+          "brierDelta": 0.0393474,
+          "logLossDelta": 0.12050898,
+          "exploratory95": {
+            "brierDelta": [
+              0.02180711,
+              0.07197241
+            ],
+            "logLossDelta": [
+              0.07134547,
+              0.20564956
+            ],
+            "paperNetUsdPerEvent": [
+              -0.03362426,
+              0.00132388
+            ]
+          },
+          "paper": {
+            "trades": 79,
+            "costUsd": 31.545,
+            "feesUsd": 1.4,
+            "netBeforeSlippageUsd": -6.15,
+            "netUsd": -6.545,
+            "expectedNetUsd": 9.61452783,
+            "returnOnCost": -0.20748138,
+            "drawdownUsd": 8.27,
+            "winRate": 0.3164557,
+            "profitFactor": 0.64525745,
+            "wins": 25,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        },
+        "winner": {
+          "brier": 0.2384741,
+          "logLoss": 0.6734631,
+          "brierDelta": 0.03171889,
+          "logLossDelta": 0.08016652,
+          "exploratory95": {
+            "brierDelta": [
+              0.01237132,
+              0.05950477
+            ],
+            "logLossDelta": [
+              0.03719942,
+              0.14342491
+            ],
+            "paperNetUsdPerEvent": [
+              -0.01162413,
+              0.03421474
+            ]
+          },
+          "paper": {
+            "trades": 111,
+            "costUsd": 53.535,
+            "feesUsd": 2.21,
+            "netBeforeSlippageUsd": 6.02,
+            "netUsd": 5.465,
+            "expectedNetUsd": 15.66370592,
+            "returnOnCost": 0.10208275,
+            "drawdownUsd": 3.265,
+            "winRate": 0.53153153,
+            "profitFactor": 1.22601323,
+            "wins": 59,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        }
+      }
+    },
+    "btc": {
+      "settled": 305,
+      "days": 14,
+      "firstDay": "2026-12-04",
+      "lastDay": "2026-12-17",
+      "models": {
+        "market": {
+          "brier": 0.18973172,
+          "logLoss": 0.55246341,
+          "brierDelta": 0,
+          "logLossDelta": 0,
+          "exploratory95": null,
+          "paper": null
+        },
+        "prior": {
+          "brier": 0.20489483,
+          "logLoss": 0.59179023,
+          "brierDelta": 0.01516311,
+          "logLossDelta": 0.03932682,
+          "exploratory95": {
+            "brierDelta": [
+              -0.00147383,
+              0.03247461
+            ],
+            "logLossDelta": [
+              -0.00478802,
+              0.08510033
+            ],
+            "paperNetUsdPerEvent": [
+              -0.0144386,
+              0.00944795
+            ]
+          },
+          "paper": {
+            "trades": 99,
+            "costUsd": 11.605,
+            "feesUsd": 1.22,
+            "netBeforeSlippageUsd": -0.11,
+            "netUsd": -0.605,
+            "expectedNetUsd": 13.02752245,
+            "returnOnCost": -0.0521327,
+            "drawdownUsd": 2.865,
+            "winRate": 0.11111111,
+            "profitFactor": 0.93556976,
+            "wins": 11,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        },
+        "raw": {
+          "brier": 0.19935168,
+          "logLoss": 0.57680362,
+          "brierDelta": 0.00961996,
+          "logLossDelta": 0.02434021,
+          "exploratory95": {
+            "brierDelta": [
+              0.00149672,
+              0.01737745
+            ],
+            "logLossDelta": [
+              -0.00017859,
+              0.04512684
+            ],
+            "paperNetUsdPerEvent": [
+              -0.01063758,
+              -0.00103448
+            ]
+          },
+          "paper": {
+            "trades": 18,
+            "costUsd": 1.58,
+            "feesUsd": 0.19,
+            "netBeforeSlippageUsd": -1.49,
+            "netUsd": -1.58,
+            "expectedNetUsd": 2.01461134,
+            "returnOnCost": -1,
+            "drawdownUsd": 1.58,
+            "winRate": 0,
+            "profitFactor": 0,
+            "wins": 0,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        },
+        "winner": {
+          "brier": 0.20489483,
+          "logLoss": 0.59179023,
+          "brierDelta": 0.01516311,
+          "logLossDelta": 0.03932682,
+          "exploratory95": {
+            "brierDelta": [
+              -0.00147383,
+              0.03247461
+            ],
+            "logLossDelta": [
+              -0.00478802,
+              0.08510033
+            ],
+            "paperNetUsdPerEvent": [
+              -0.01122951,
+              0.03197115
+            ]
+          },
+          "paper": {
+            "trades": 48,
+            "costUsd": 21.63,
+            "feesUsd": 0.96,
+            "netBeforeSlippageUsd": 3.61,
+            "netUsd": 3.37,
+            "expectedNetUsd": 7.73311886,
+            "returnOnCost": 0.15580213,
+            "drawdownUsd": 3.24,
+            "winRate": 0.52083333,
+            "profitFactor": 1.33515664,
+            "wins": 25,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        }
+      }
+    },
+    "weather": {
+      "settled": 156,
+      "days": 39,
+      "firstDay": "2026-11-01",
+      "lastDay": "2026-12-16",
+      "models": {
+        "market": {
+          "brier": 0.2400383,
+          "logLoss": 0.67313065,
+          "brierDelta": 0,
+          "logLossDelta": 0,
+          "exploratory95": null,
+          "paper": null
+        },
+        "prior": {
+          "brier": 0.34970972,
+          "logLoss": 0.92977004,
+          "brierDelta": 0.10967142,
+          "logLossDelta": 0.25663939,
+          "exploratory95": {
+            "brierDelta": [
+              0.04544156,
+              0.17399319
+            ],
+            "logLossDelta": [
+              0.11171286,
+              0.40322446
+            ],
+            "paperNetUsdPerEvent": [
+              -0.06539286,
+              0.005
+            ]
+          },
+          "paper": {
+            "trades": 48,
+            "costUsd": 26.71,
+            "feesUsd": 0.96,
+            "netBeforeSlippageUsd": -4.47,
+            "netUsd": -4.71,
+            "expectedNetUsd": 8.11283484,
+            "returnOnCost": -0.17633845,
+            "drawdownUsd": 5.61,
+            "winRate": 0.45833333,
+            "profitFactor": 0.66643059,
+            "wins": 22,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        },
+        "raw": {
+          "brier": 0.33750665,
+          "logLoss": 0.98166191,
+          "brierDelta": 0.09746835,
+          "logLossDelta": 0.30853126,
+          "exploratory95": {
+            "brierDelta": [
+              0.04238779,
+              0.15085996
+            ],
+            "logLossDelta": [
+              0.14217277,
+              0.49810666
+            ],
+            "paperNetUsdPerEvent": [
+              -0.07384375,
+              0.0101875
+            ]
+          },
+          "paper": {
+            "trades": 61,
+            "costUsd": 29.965,
+            "feesUsd": 1.21,
+            "netBeforeSlippageUsd": -4.66,
+            "netUsd": -4.965,
+            "expectedNetUsd": 7.59991649,
+            "returnOnCost": -0.16569331,
+            "drawdownUsd": 6.69,
+            "winRate": 0.40983607,
+            "profitFactor": 0.70569057,
+            "wins": 25,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        },
+        "winner": {
+          "brier": 0.30412587,
+          "logLoss": 0.83314403,
+          "brierDelta": 0.06408757,
+          "logLossDelta": 0.16001338,
+          "exploratory95": {
+            "brierDelta": [
+              0.00923209,
+              0.11477027
+            ],
+            "logLossDelta": [
+              0.03208791,
+              0.28498337
+            ],
+            "paperNetUsdPerEvent": [
+              -0.0375,
+              0.06549419
+            ]
+          },
+          "paper": {
+            "trades": 63,
+            "costUsd": 31.905,
+            "feesUsd": 1.25,
+            "netBeforeSlippageUsd": 2.41,
+            "netUsd": 2.095,
+            "expectedNetUsd": 7.93058707,
+            "returnOnCost": 0.06566369,
+            "drawdownUsd": 3.265,
+            "winRate": 0.53968254,
+            "profitFactor": 1.14831858,
+            "wins": 34,
+            "observed": null,
+            "supported": null,
+            "supportedNetUsd": null
+          }
+        }
+      }
+    }
+  },
+  "notes": [
+    "All counts include pre-launch forecasts. Forward compares only forecasts from Winner launch. Pending and missed slots receive no score.",
+    "Prior means Current, raw means Revised, winner means Winner + value. The midpoint is a forecast benchmark. Negative loss deltas favor the model.",
+    "Paper results use one contract at the side offer, a 7% quadratic fee rounded up to cents and $0.005 slippage. Supported means a later displayed book could cover one at that price. No actual fills verified.",
+    "Exploratory 95% intervals use 4,000 paired three-day calendar block draws. Net per settled event counts skips as zero. Insufficient coverage or fewer than ten observed dates gives null.",
+    "History pools retrospective samples, including those used to select the rule. The journal chain verifies internal consistency only. Independently check the source, latest head and publication time."
+  ]
+}

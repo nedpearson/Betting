@@ -89,7 +89,20 @@ test('Astra reviews only the dated public comparison and cannot change the decis
   });
   await page.goto('/');
   await page.getByText('See model results · Dec 20 audit').click();
-  await expect(page.getByRole('table', { name: 'Brier scores' })).toContainText('0.3292');
+  const scores = page.getByRole('table', { name: 'Brier scores' });
+  await expect(scores).toContainText('0.3041');
+  await expect(scores).toContainText('0.2896');
+  await expect(page.getByText(/won 5 of 14 paper trades/)).toContainText('-$1.66');
+  const replay = page.getByRole('region', {name: '15-minute replay'});
+  await expect(replay).toContainText('8,578 of 10,492');
+  await expect(replay).toContainText('-$277.453');
+  await expect(replay).toContainText('222 apparent gaps');
+  await expect(replay).toContainText('-$10.59');
+  await expect(replay).toContainText('0 gaps survived');
+  for (const [time, net] of [['10', '-$275.547'], ['2', '-$186.471'], ['5', '-$277.453']]) {
+    await replay.getByRole('button', {name: time+' min left', exact:true}).click();
+    await expect(replay).toContainText(net);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   expect(calls).toEqual([]);
   const audit = page.getByRole('region', { name: 'Astra · Model audit' });

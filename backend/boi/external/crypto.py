@@ -1,15 +1,7 @@
-"""Cryptocurrency Intelligence Engine.
+"""Research-only lognormal price estimates using Coinbase as a spot proxy.
 
-Kalshi crypto contracts (e.g., KXBTCD, KXETHD, KXSOL, KXXRP, KXDOGE):
-- Contracts specify an hourly or daily target time.
-- Official settlement benchmark: CF Benchmarks Real-Time Index (BRTI, ETHUSD_RTI, etc.),
-  calculated as the 60-second volume-weighted average immediately prior to expiration.
-- This engine:
-    1. Ingests high-frequency spot ticks from authorized exchange feeds (Coinbase Exchange API).
-    2. Maintains real-time rolling and EWMA realized volatility.
-    3. Models the basis spread between spot exchange prices and CF Benchmarks.
-    4. Computes probability of settlement above/below strike using log-normal diffusion
-       with volatility uncertainty bands.
+The proxy and basis allowance do not reproduce the settlement index or its
+final averaging interval. The volatility bands are scenario estimates.
 """
 
 from __future__ import annotations
@@ -18,7 +10,6 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
 
 import httpx
 
@@ -45,8 +36,18 @@ class CryptoState:
     spot_ask: float
     daily_vol: float  # annualized volatility
     recent_prices: list[float]
-    last_update_utc: datetime
+    last_update_utc: datetime  # Exchange tick time, never the local fetch time.
     source: str = "coinbase_rest"
+
+
+def positive_price(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (float, int, str)):
+        return None
+    try:
+        price = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return price if math.isfinite(price) and price > 0 else None
 
 
 class CryptoIntelligenceEngine:
@@ -62,7 +63,7 @@ class CryptoIntelligenceEngine:
         )
         self.states: dict[str, CryptoState] = {}
         # Historical return series for vol estimation
-        self._price_history: dict[str, list[float]] = {}
+        self._price_history: dict[str, list[tuple[datetime, float]]] = {}
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -71,29 +72,41 @@ class CryptoIntelligenceEngine:
         product_id = CRYPTO_MAP.get(symbol.upper(), f"{symbol.upper()}-USD")
         url = f"https://api.exchange.coinbase.com/products/{product_id}/ticker"
         try:
-            t0 = datetime.now(UTC)
             resp = await self._http.get(url)
             resp.raise_for_status()
             data = resp.json()
 
-            price = float(data["price"])
-            bid = float(data.get("bid", price))
-            ask = float(data.get("ask", price))
+            source = datetime.fromisoformat(data["time"])
+            if source.utcoffset() is None:
+                raise ValueError("Missing Coinbase source timezone")
+            source = source.astimezone(UTC)
+            if not 0 <= (datetime.now(UTC) - source).total_seconds() < self.health.stale_after_sec:
+                raise ValueError("Stale or future Coinbase observation")
+            price, bid, ask = (positive_price(data[key]) for key in ("price", "bid", "ask"))
+            if price is None or bid is None or ask is None or ask < bid:
+                raise ValueError("Invalid Coinbase prices")
 
             history = self._price_history.setdefault(symbol, [])
-            history.append(price)
-            if len(history) > 300:
-                history.pop(0)
+            if history and source < history[-1][0]:
+                raise ValueError("Out-of-order Coinbase observation")
+            if history and source == history[-1][0]:
+                if price != history[-1][1]:
+                    raise ValueError("Conflicting Coinbase observation")
+            else:
+                history.append((source, price))
+                del history[:-300]
 
-            # Compute realized vol from price history or default to baseline
-            daily_vol = 0.55  # default baseline annualized vol for BTC (~55%)
+            # The worker polls roughly every 20s. Standardize returns by
+            # exchange time instead of treating every poll as one minute.
+            daily_vol = 0.55  # initial annualized volatility assumption
             if len(history) >= 10:
-                log_rets = [math.log(history[i] / history[i - 1]) for i in range(1, len(history))]
-                # Annualize 1-minute sampled volatility
-                min_vol = ewma_vol(log_rets, lam=0.95)
-                if not math.isnan(min_vol) and min_vol > 0:
-                    daily_vol = min_vol * math.sqrt(365.25 * 24 * 60)
-                    daily_vol = max(0.20, min(1.80, daily_vol))
+                returns = [
+                    (math.log(q) - math.log(p)) / math.sqrt((t2 - t1).total_seconds())
+                    for (t1, p), (t2, q) in zip(history[:-1], history[1:], strict=True)
+                ]
+                vol = ewma_vol(returns, lam=0.95) * math.sqrt(365.25 * 86400)
+                if math.isfinite(vol) and vol > 0:
+                    daily_vol = clamp(vol, 0.20, 1.80)
 
             state = CryptoState(
                 symbol=symbol,
@@ -101,13 +114,14 @@ class CryptoIntelligenceEngine:
                 spot_bid=bid,
                 spot_ask=ask,
                 daily_vol=daily_vol,
-                recent_prices=list(history[-30:]),
-                last_update_utc=datetime.now(UTC),
+                recent_prices=[p for _, p in history[-30:]],
+                last_update_utc=source,
             )
             self.states[symbol] = state
-            self.health.mark_ok(source_ts=t0)
+            self.health.mark_ok(source_ts=source)
             return state
         except Exception as e:
+            self.states.pop(symbol, None)
             log.warning("Failed to poll crypto spot for %s: %s", symbol, e)
             self.health.mark_error(str(e))
             return None
@@ -116,51 +130,52 @@ class CryptoIntelligenceEngine:
         self,
         symbol: str,
         strike: float,
-        strike_type: str,  # "greater" | "less"
+        strike_type: str,
         expiration_time: datetime,
+        cap_strike: float | None = None,
     ) -> tuple[float, float, float] | None:
-        """Computes (p_point, p_conservative, p_high) for crypto contract."""
+        """YES estimate and sensitivity interval. A closed market requires actual settlement."""
         state = self.states.get(symbol)
-        if not state:
+        if not state or state.symbol != symbol or not isinstance(state.last_update_utc, datetime):
+            return None
+        if state.last_update_utc.utcoffset() is None:
+            return None
+        now = datetime.now(UTC)
+        age = (now - state.last_update_utc).total_seconds()
+        if not 0 <= age < self.health.stale_after_sec:
+            return None
+        if not isinstance(expiration_time, datetime) or expiration_time.utcoffset() is None or expiration_time <= now:
+            return None
+        spot, sigma = positive_price(state.spot_price), positive_price(state.daily_vol)
+        threshold = positive_price(strike)
+        if spot is None or sigma is None or threshold is None:
+            return None
+        if strike_type not in ("greater", "greater_or_equal", "less", "less_or_equal", "between"):
+            return None
+        cap = positive_price(cap_strike)
+        if strike_type == "between" and (cap is None or cap <= threshold):
             return None
 
-        now = datetime.now(UTC)
-        time_to_exp_sec = (expiration_time - now).total_seconds()
-        if time_to_exp_sec <= 0:
-            # Already expired
-            is_above = state.spot_price > strike
-            p = 1.0 if is_above else 0.0
-            return (p, p, p)
+        years = (expiration_time - now).total_seconds() / (365.25 * 86400)
+        total_sigma = math.hypot(sigma, 0.0015 / math.sqrt(max(years, 1.0 / 8760.0)))
 
-        # Time in years
-        t_years = max(time_to_exp_sec / (365.25 * 86400.0), 1e-6)
+        def probability(vol: float) -> float:
+            scale = vol * math.sqrt(years)
 
-        # Spot price and annualized volatility
-        S = state.spot_price
-        sigma = state.daily_vol
+            def above(k: float) -> float:
+                return norm_cdf((math.log(spot) - math.log(k)) / scale - 0.5 * scale)
 
-        # Add basis uncertainty between exchange spot and CF Benchmarks 60-sec average
-        basis_spread_std = 0.0015  # 15 bps basis uncertainty
-        total_sigma = math.sqrt(sigma**2 + (basis_spread_std / math.sqrt(max(t_years, 1.0 / 8760.0))) ** 2)
+            # Equality has zero mass in the continuous proxy distribution.
+            if strike_type == "between":
+                return above(threshold) - above(cap)
+            if strike_type in ("less", "less_or_equal"):
+                return 1.0 - above(threshold)
+            return above(threshold)
 
-        # Log-normal diffusion d2: P(S_T > K) = N(d2) under risk-neutral / driftless assumption
-        d2 = (math.log(S / strike) - 0.5 * (total_sigma**2) * t_years) / (total_sigma * math.sqrt(t_years))
-        p_above = norm_cdf(d2)
-
-        # Uncertainty band from vol estimation error (+/- 15% relative vol)
-        sigma_low = total_sigma * 0.85
-        sigma_high = total_sigma * 1.15
-        d2_vol_low = (math.log(S / strike) - 0.5 * (sigma_low**2) * t_years) / (sigma_low * math.sqrt(t_years))
-        d2_vol_high = (math.log(S / strike) - 0.5 * (sigma_high**2) * t_years) / (sigma_high * math.sqrt(t_years))
-
-        p_band_1 = norm_cdf(d2_vol_low)
-        p_band_2 = norm_cdf(d2_vol_high)
-
-        p_point = clamp(p_above, 0.005, 0.995)
-        p_min = clamp(min(p_above, p_band_1, p_band_2) - 0.03, 0.001, 0.999)
-        p_max = clamp(max(p_above, p_band_1, p_band_2) + 0.03, 0.001, 0.999)
-
-        if strike_type == "greater":
-            return (p_point, p_min, p_max)
-        else:
-            return (1.0 - p_point, 1.0 - p_max, 1.0 - p_min)
+        # Recompute both thresholds under the same volatility scenario.
+        values = [probability(total_sigma * factor) for factor in (1.0, 0.85, 1.15)]
+        return (
+            clamp(values[0], 0.005, 0.995),
+            clamp(min(values) - 0.03, 0.001, 0.999),
+            clamp(max(values) + 0.03, 0.001, 0.999),
+        )
