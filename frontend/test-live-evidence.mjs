@@ -179,3 +179,19 @@ test('NWS preserves literal plus signs in opaque cursor values', async()=>{
   const result=await stationDay(plan,pages([[[10],station+'/observations?cursor=a+b%3D'],[[0]]]))
   assert.equal(result.receipts[1].url,station+'/observations?cursor=a%2Bb%3D')
 })
+
+test('retry only one timed out station GET and never fill a genuine gap', async () => {
+  let attempts = 0
+  const timeout = () => { attempts++; throw new DOMException('slow', 'TimeoutError') }
+  const read = pages([[[10,0]]])
+  const day = await stationDay(plan, url => attempts === 0 ? timeout() : read(url))
+  assert.equal(day.receipts.length,1)
+  assert.equal(day.body.features.length,2)
+  attempts = 0
+  await assert.rejects(stationDay(plan,timeout),/slow/)
+  assert.equal(attempts,2)
+  attempts = 0
+  await assert.rejects(stationDay(plan,()=>{attempts++;throw Error('HTTP 403')}),/HTTP 403/)
+  assert.equal(attempts,1)
+  await assert.rejects(stationDay(plan,pages([[[200,60,10]]])),/Gap in NWS observations at KMDW from .* to /)
+})

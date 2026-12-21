@@ -87,6 +87,17 @@ function measuredQuote(book, at) {
 // NWS can return a cursor even when every subsequent row is from yesterday.
 // Follow only the exact station endpoint and keep each page's original receipt.
 export async function stationDay(plan, read) {
+  // Retry only an interrupted GET once within this capture. No replay of
+  // a published window, semantic failures or incomplete station data.
+  let retried = false
+  async function request(url) {
+    try { return await read(url) }
+    catch (e) {
+      if (retried || e?.name !== 'TimeoutError') throw e
+      retried = true
+      return read(url)
+    }
+  }
   const station = 'https://api.weather.gov/stations/'+plan.city.station
   const endpoint = station+'/observations'
   const {start,end} = plan.day
@@ -94,7 +105,7 @@ export async function stationDay(plan, read) {
   const features = [], receipts = [], cursors = new Set()
   let prior = Infinity
   for (let page=0; page<3; page++) {
-    const {body,receipt} = await read(url)
+    const {body,receipt} = await request(url)
     const received = timestamp(receipt.received)
     check(receipt.url === url && received >= start && received < end &&
       Array.isArray(body?.features) && body.features.length > 0 && body.features.length <= 500,
@@ -105,8 +116,8 @@ export async function stationDay(plan, read) {
       check(p?.station === station && t <= received && t < prior,
         'Unexpected station, duplicate, future or unsorted NWS observation')
       // Allow the hourly METAR cadence and reporting jitter. No infilling.
-      if (Number.isFinite(prior) && prior > start)
-        check(prior-Math.max(start,t) <= 90*60000, 'Gap in NWS observations')
+      if (Number.isFinite(prior) && prior > start && prior-Math.max(start,t) > 90*60000)
+        throw Error('Gap in NWS observations at '+plan.city.station+' from '+iso(Math.max(start,t))+' to '+iso(prior))
       prior = t
       if (t >= start) features.push(feature)
     }
