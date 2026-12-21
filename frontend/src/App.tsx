@@ -91,6 +91,8 @@ export const App: React.FC = () => {
     const tab = new URLSearchParams(window.location.search).get('tab');
     return tab === 'portfolio' || tab === 'watchlist' || tab === 'calibration' ? tab : 'decision';
   });
+  const [quickBrowse, setQuickBrowse] = useState(false);
+  useEffect(() => { if (activeTab !== 'markets') setQuickBrowse(false); }, [activeTab]);
   const [watchlistSelection, setWatchlistSelection] = useState<Market | null>(null);
   const [watchlistReviewNonce, setWatchlistReviewNonce] = useState(0);
   const [voiceFilter, setVoiceFilter] = useState<{ query: string; category: string; nonce: number } | null>(null);
@@ -640,9 +642,9 @@ export const App: React.FC = () => {
 
       {/* Main Workspace Body */}
       <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto space-y-6 pb-28 sm:pb-16 relative z-10">
-        {activeTab === 'decision' && <MarketOverview likelyWinners={likelyWinners} refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={() => setActiveTab("markets")} watchlist={watchlistActions} voiceFilter={voiceFilter} />}
+        {activeTab === 'decision' && <MarketOverview likelyWinners={likelyWinners} refreshRevision={refreshRevision} markets={markets} opportunities={opportunities} refreshing={isRefreshing} onRefresh={refreshAll} onWeather={() => setActiveTab("domains")} onBrowse={(quick = false) => { setQuickBrowse(quick); setActiveTab("markets"); }} watchlist={watchlistActions} voiceFilter={voiceFilter} />}
 
-        {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" />}
+        {activeTab === 'markets' && <ResearchTerminal key="discover" initial="discover" quick={quickBrowse} />}
 
         {activeTab === 'watchlist' && (
           <>

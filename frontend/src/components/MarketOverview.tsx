@@ -3,13 +3,14 @@ import { ArrowRight, CloudSun, Search } from 'lucide-react';
 import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
+import { QuickPicks } from './QuickPicks';
 import { ModelAudit } from './ModelAudit';
 import { modelValue, weatherValue } from '../pickQuality';
 import { liveRank, useTick, useWeatherOddsMany } from '../weatherOddsStore';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
 
 export function MarketOverview({ markets, opportunities = [], likelyWinners = [], refreshRevision = 0, refreshing, onRefresh, onWeather, onBrowse, watchlist, voiceFilter }: {
-  markets: Market[]; opportunities?: Opportunity[]; likelyWinners?: Opportunity[]; refreshRevision?: number; refreshing: boolean; onRefresh: () => void; onWeather?: () => void; onBrowse?: () => void; watchlist: WatchlistActions; voiceFilter?: { query: string; category: string; nonce: number } | null;
+  markets: Market[]; opportunities?: Opportunity[]; likelyWinners?: Opportunity[]; refreshRevision?: number; refreshing: boolean; onRefresh: () => void; onWeather?: () => void; onBrowse?: (quick?: boolean) => void; watchlist: WatchlistActions; voiceFilter?: { query: string; category: string; nonce: number } | null;
 }) {
   // Expire price checks even if the next fetch stalls.
   useTick(5000);
@@ -29,14 +30,13 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
     setQuery(voiceFilter.query); setCategory(categories.includes(voiceFilter.category) ? voiceFilter.category : 'All'); setLimit(9); setLikelyOnly(false); setSelected(null);
   }, [voiceFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const standard = useMemo(() => new Map(opportunities.map(opp => [opp.ticker, opp])), [opportunities]);
-  const research = useMemo(() => {
+  const candidates = useMemo(() => {
     const map = new Map(standard);
     for (const opp of likelyWinners) {
-      if (['BUY_YES','BUY_NO'].includes(opp.action) && opp.ticker.startsWith('KXBTC-') && !map.has(opp.ticker)) map.set(opp.ticker, opp);
+      if (['BUY_YES','BUY_NO'].includes(opp.action) && (!map.has(opp.ticker) || (opp.validation?.status === 'validated' && map.get(opp.ticker)?.validation?.status !== 'validated'))) map.set(opp.ticker, opp);
     }
     return map;
   }, [standard, likelyWinners]);
-  const candidates = likelyOnly ? research : standard;
   // Live odds for every weather market in view; ranking re-sorts as they refresh.
   const oddsFor = useWeatherOddsMany(markets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker));
   const baseRows = useMemo(() => markets.filter(m => (category === 'All' || marketCategory(m) === category)
@@ -52,7 +52,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const ranked = baseRows.map((m, i) => {
     const odds = oddsFor(m.ticker, m);
     const contract = odds?.data?.contracts.find((c: any) => c.ticker === m.ticker);
-    const model = eligibleModelReview(m, research.get(m.ticker));
+    const model = eligibleModelReview(m, candidates.get(m.ticker));
     const value = model ? modelValue(m, model) : weatherValue(contract);
     return { m, i, g: groupOrder.get(groupOf(m))!, r: liveRank(m.ticker, odds?.data), value, loading: odds?.loading };
   });
@@ -60,7 +60,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const winners = ranked.filter(x => x.value?.likelyWinner);
   const liveRows = (likelyOnly
     ? winners.sort((a, b) => b.value!.chance - a.value!.chance || b.value!.net - a.value!.net || a.i - b.i)
-    : ranked.sort((a, b) => a.g - b.g || b.r - a.r || a.i - b.i)).map(x => x.m);
+    : ranked.sort((a, b) => Number(!!b.value) - Number(!!a.value) || a.g - b.g || b.r - a.r || a.i - b.i)).map(x => x.m);
   // Keep the contract under the pointer/focus in place while quotes and ranks refresh.
   // Current data still updates; a temporarily removed market is visibly stale, not replaced.
   const cardScope = JSON.stringify([query, category, likelyOnly]);
@@ -73,6 +73,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
   const checking = ranked.some(x => x.loading && marketStatus(x.m) === 'Open');
   const selectedMarket = selected ? (likelyOnly ? rows : markets).find(m => m.ticker === selected.ticker) : null;
   return <section aria-label="Find bets" className="space-y-5">
+    {onBrowse && !likelyOnly && !selected && category === 'All' && !query.trim() && <QuickPicks candidates={candidates} browse={() => onBrowse(true)}/>}
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">Compare the price. Review the details. Open it in Kalshi.</p></div>
       {onWeather && <button type="button" onClick={onWeather} className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-emerald-200 hover:bg-zinc-800"><CloudSun className="h-4 w-4" />Weather research<ArrowRight className="h-4 w-4" /></button>}
@@ -92,7 +93,7 @@ export function MarketOverview({ markets, opportunities = [], likelyWinners = []
       </p>
     </div>
     <ModelAudit />
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={onBrowse} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={() => onBrowse()} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
     {selectedMarket && <MarketReviewPanel client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
       onPointerEnter={() => { pointerInCards.current = true; holdCards(); }}
