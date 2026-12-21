@@ -31,6 +31,7 @@ async function run(t,mode='',extra={}) {
   t.mock.method(globalThis,'fetch',async (url,opts)=>{
     if(url.startsWith('https://weatheredge.bridgebox.ai/'))return Response.json({
       state:'personal_research',station:mode==='wrong'?'KLAX':'KMDW',models:[],errors:[],retrieved:iso(now),
+      reports:mode==='cli'?[{date:'2026-12-20',type:'cli',issued:iso(now-10*60000),max_f:45}]:[],
       observation:{time:iso(now-(mode==='stale'?25:3)*60000),temperature_f:41.934,
         high_f:mode==='conflict'?65:46.1234,day:'2026-12-20'}})
     if(url.includes('/observations?')) return Response.json({features:Array.from({length:20},(_,i)=>({
@@ -79,6 +80,18 @@ test('owner capture freezes one matching six-bracket climate day across UTC midn
   const results=matchedStudy(body.records,'2026-12-01',now)
   assert.equal(results.holdout.coverage.hybrid.available,6)
   assert.equal(results.holdout.matched,0)
+})
+test('a rounded high conflict with the CLI suppresses both private estimates across all brackets',async t=>{
+  const {code,body,ai}=await run(t,'cli')
+  assert.equal(code,200)
+  assert.equal(body.minuteConflict,true)
+  assert.equal(body.records.length,6)
+  assert.doesNotMatch(ai[0],/46\.1234|41\.934|minuteConflict|minuteTemp/i)
+  for(const row of body.records){
+    assert.equal(row.probs.minutetemp,null)
+    assert.equal(row.probs.hybrid,null)
+    assert.ok(Number.isFinite(row.probs.astra))
+  }
 })
 for(const mode of ['quota','reject','stale','wrong','conflict','gap','aged','wrongBook','revision']){
   test('preserve missing evidence for '+mode,async t=>{

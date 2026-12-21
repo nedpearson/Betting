@@ -149,7 +149,7 @@ async function page(dir,name,path,offline) {
   throw Error('Public history unavailable for '+name)
 }
 
-export async function replay(through,folder,offline=false) {
+export async function replay(through,folder,offline=false,onContract) {
   const end=Date.parse(through+'T00:00:00Z')/1000+day, start=end-4*week
   const now=Date.now()/1000
   ensure(end+3600<=now && utc(end-day)===through, 'Expected a finished UTC date with settlement grace')
@@ -205,6 +205,7 @@ export async function replay(through,folder,offline=false) {
           b.n++;b.wins+=row.trade.win;b.days.add(utc(result.open));b.net+=row.trade.net
         }
         hashes.push(digest([result,m.floor_strike,m.expiration_value,m.rules_primary,m.rules_secondary,quotes]))
+        onContract?.(result,bars)
       }
     }
   }

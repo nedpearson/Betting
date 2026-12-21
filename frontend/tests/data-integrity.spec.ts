@@ -99,6 +99,11 @@ test('Astra reviews only the dated public comparison and cannot change the decis
   await expect(replay).toContainText('222 apparent gaps');
   await expect(replay).toContainText('-$10.59');
   await expect(replay).toContainText('0 gaps survived');
+  const prices = page.getByRole('region', {name: 'Coinbase price study'});
+  await expect(prices).toContainText('0 of 5,255');
+  await expect(prices).toContainText('0.146¢');
+  await prices.getByText('Compare both test weeks').click();
+  await expect(prices.getByText(/Dropping one date/)).toBeVisible();
   for (const [time, net] of [['10', '-$275.547'], ['2', '-$186.471'], ['5', '-$277.453']]) {
     await replay.getByRole('button', {name: time+' min left', exact:true}).click();
     await expect(replay).toContainText(net);
@@ -112,6 +117,8 @@ test('Astra reviews only the dated public comparison and cannot change the decis
   expect(Object.keys(calls[0]).sort()).toEqual(['domain', 'evidence']);
   expect(calls[0].domain).toBe('calibration');
   expect(calls[0].evidence).toHaveLength(6);
+  expect(calls[0].evidence[5]).toContain('0 of 5255');
+  expect(calls[0].evidence[5]).toContain('Fills unverified');
   expect(JSON.stringify(calls)).not.toContain(TICKER);
   await expect(page.getByText('NO QUALIFIED OPPORTUNITY', { exact: true })).toBeVisible();
 });

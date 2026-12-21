@@ -12,7 +12,7 @@ async function fixture(t, pages = [], observation) {
     }
   } });
   const { weatherOdds } = await import('./api/_weather_odds.ts?test=' + ++id).finally(() => hook.deregister());
-  const state = { now: start + 180 * minute, urls: [], privateReads: 0 };
+  const state = { now: start + 180 * minute, urls: [], privateReads: 0, snapshot: {}, brackets: [{}] };
   t.mock.method(Date, 'now', () => state.now);
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     if (url.startsWith(station + '/observations?')) {
@@ -22,17 +22,18 @@ async function fixture(t, pages = [], observation) {
       if (!pages.length) return new Response(null, {status:503});
       return Response.json(pages.shift());
     }
-    if (url.startsWith('https://external-api.kalshi.com/')) return Response.json({ cursor: '', markets: [{
+    if (url.startsWith('https://external-api.kalshi.com/')) return Response.json({ cursor: '', markets: state.brackets.map(patch => ({
       ticker, event_ticker: event, status: 'active', close_time: iso(1439),
       floor_strike: 45, cap_strike: 46, strike_type: 'between',
       yes_bid_dollars: '0.38', yes_ask_dollars: '0.39', no_bid_dollars: '0.61', no_ask_dollars: '0.62',
-    }] });
+      ...patch,
+    })) });
     if (url.startsWith('https://api.weather.gov/gridpoints/')) return Response.json({ properties: {
       updateTime: iso(-60), periods: Array.from({length:24}, (_, i) => ({ startTime:iso(i*60),temperature:46,temperatureUnit:'F' })),
     } });
     if (url.startsWith('https://weatheredge.bridgebox.ai/')) {
       state.privateReads++;
-      return Response.json({state:'personal_research', station:'KMDW', observation, models:[], errors:[], retrieved:iso(180)});
+      return Response.json({state:'personal_research', station:'KMDW', observation, models:[], errors:[], retrieved:iso(180), ...state.snapshot});
     }
     return new Response(null,{status:503});
   });
@@ -99,6 +100,7 @@ test('a fresh private daily high works independently and never reaches a public 
   assert.equal(body.model.readings,'minuteTemp');
   assert.equal(body.nws_coverage.status,'unavailable');
   assert.equal(body.sources.minutetemp,true);
+  assert.ok(!Object.hasOwn(body.contracts[0],'without_minutetemp_yes'));
   for (const args of [[false,true],[true,false]]) {
     const res = await state.run(...args);
     assert.equal(res.code,502);
@@ -107,6 +109,76 @@ test('a fresh private daily high works independently and never reaches a public 
   }
   assert.equal(state.privateReads,1);
 });
+
+const readings = () => [page(row(175),row(115),row(55))];
+const high = {day:'2026-12-20',time:iso(175),temperature_f:46,high_f:48};
+test('private impact compares each exact YES bracket to the same public snapshot, preserving zero', async t => {
+  const state = await fixture(t,readings(),high);
+  state.brackets = [{ticker:event+'-B47.5',floor_strike:47,cap_strike:48},{}];
+  state.snapshot.scores = [{model:'NWS Gridpoint Forecast',days:20,high_mae:2,high_bias:-1}];
+  const {code,body} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.model.models[0].biasSource,'measured');
+  assert.equal(body.contracts[0].model_yes,0);
+  assert.ok(body.contracts[0].without_minutetemp_yes > 0);
+  assert.ok(body.contracts[1].model_yes > body.contracts[1].without_minutetemp_yes);
+  assert.ok(body.contracts.every(c => c.pick === null));
+  for (const args of [[false,true],[true,false]]) {
+    const result = await state.run(...args);
+    assert.equal(result.code,200);
+    assert.equal(result.body.model.models[0].biasSource,'default');
+    assert.deepEqual(body.contracts.map(c=>[c.ticker,c.without_minutetemp_yes]),result.body.contracts.map(c=>[c.ticker,c.model_yes]));
+    assert.doesNotMatch(JSON.stringify(result.body),/without_minutetemp_yes|minute_high_conflict/);
+  }
+  assert.equal(state.urls.length,1);
+  assert.equal(state.privateReads,1);
+});
+
+test('private report disagreement is visible only to the owner and withholds the comparison', async t => {
+  const state = await fixture(t,readings(),high);
+  const report = {type:'cli',date:high.day,issued:iso(110),max_f:48};
+  state.snapshot.reports = [report,{...report,type:'dsm',issued:iso(170),max_f:47}];
+  const {body} = await state.run(true,true);
+  assert.deepEqual(body.model.minute_high_conflict,{rounded:48,source:'DSM',report:47});
+  assert.ok(!Object.hasOwn(body.contracts[0],'without_minutetemp_yes'));
+  assert.doesNotMatch(JSON.stringify((await state.run(false,true)).body),/minute_high_conflict|without_minutetemp_yes|DSM/);
+});
+
+test('a rounded match allows a comparison, ignoring a report that has not been issued yet', async t => {
+  const state = await fixture(t,readings(),{...high,high_f:47.8});
+  const report = {type:'cli',date:high.day,issued:iso(170),max_f:48};
+  state.snapshot.reports = [report,{...report,issued:iso(182),max_f:50}];
+  const {body} = await state.run(true,true);
+  assert.ok(!Object.hasOwn(body.model,'minute_high_conflict'));
+  assert.ok(Number.isFinite(body.contracts[0].without_minutetemp_yes));
+});
+
+test('a stale private snapshot falls back to NWS without a comparison', async t => {
+  const state = await fixture(t,readings(),{...high,time:iso(168)});
+  state.snapshot.retrieved = iso(169);
+  const {body} = await state.run(true,true);
+  assert.equal(body.model.readings,'NWS');
+  assert.ok(!Object.hasOwn(body.contracts[0],'without_minutetemp_yes'));
+});
+
+test('a report from another station cannot support a paired estimate', async t => {
+  const state = await fixture(t,readings(),high);
+  state.snapshot.reports = [{type:'cli',station:'KORD',date:high.day,issued:iso(170),max_f:48}];
+  const {body} = await state.run(true,true);
+  assert.ok(!Object.hasOwn(body.model,'minute_high_conflict'));
+  assert.ok(!Object.hasOwn(body.contracts[0],'without_minutetemp_yes'));
+});
+
+for (const patch of [{status:'closed'}, {close_time:iso(180)}, {yes_bid_dollars:null}, {no_ask_dollars:'0.5'},
+  {yes_ask_dollars:'0.38',no_bid_dollars:'0.62'}, {yes_bid_dollars:'0.43',yes_ask_dollars:'0.44',no_bid_dollars:'0.56',no_ask_dollars:'0.57'}]) {
+  test('no paired change for unsafe or conflicting quote '+JSON.stringify(patch), async t => {
+    const state = await fixture(t,readings(),high);
+    state.brackets = [patch];
+    const {code,body} = await state.run(true,true);
+    assert.equal(code,200);
+    assert.ok(!Object.hasOwn(body.contracts[0],'without_minutetemp_yes'));
+  });
+}
 
 for (const patch of [{high_f:null},{time:iso(130)},{time:iso(190)},{day:'2026-12-19'}]) {
   test('a private reading cannot replace missing daily coverage with '+JSON.stringify(patch), async t => {
