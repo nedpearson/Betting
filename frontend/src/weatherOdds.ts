@@ -165,8 +165,14 @@ export function runningHigh(obs: Obs[], mt: MinuteTempSnapshot | null, date: str
     sources.push('minuteTemp climate-day high');
   }
   if (mo && mo.day === date && typeof mo.temperature_f === 'number' && Number.isFinite(mo.temperature_f) && !(Date.parse(mo.time ?? '') <= reportAt)) {
-    const lo2 = typeof mo.min_f === 'number' && Number.isFinite(mo.min_f) ? mo.min_f : mo.temperature_f - 0.9;
-    const hi2 = typeof mo.max_f === 'number' && Number.isFinite(mo.max_f) ? mo.max_f : mo.temperature_f + 0.9;
+    // These fields describe the precision of this reading. Only trust a paired
+    // interval containing the reading within the whole-°C rounding bounds.
+    const { min_f, max_f, temperature_f } = mo;
+    const valid = typeof min_f === 'number' && typeof max_f === 'number' &&
+      min_f <= temperature_f && temperature_f <= max_f &&
+      temperature_f - min_f <= 0.9 + 1e-6 && max_f - temperature_f <= 0.9 + 1e-6;
+    const lo2 = valid ? min_f : temperature_f - 0.9;
+    const hi2 = valid ? max_f : temperature_f + 0.9;
     lo = Math.max(lo, lo2); hi = Math.max(hi, hi2 + (hi2 - lo2 > 1 ? UNSEEN_PEAK_F : 0));
   }
   if (report !== null) { lo = Math.max(lo, report - 0.5); hi = Math.max(hi, report + 0.49); sources.push('NWS CLI/DSM so far'); }
@@ -253,7 +259,13 @@ export function modelMaxes(series: Record<string, { t: number; f: number }[]>, f
     const max = windowMax(pts, from, to);
     if (max === null) continue;
     const label = MODEL_LABELS[id] ?? id;
-    const s = (scores ?? []).find(x => x.model === label && x.days >= 10 && Number.isFinite(x.high_mae) && Number.isFinite(x.high_bias));
+    // As in the four-city scan, a station needs one valid score per model.
+    // The absolute mean error cannot exceed the mean absolute error.
+    const matches = Array.isArray(scores) ? scores.filter(x => x?.model === label) : [];
+    const row = matches.length === 1 ? matches[0] : null;
+    const s = row && Number.isSafeInteger(row.days) && row.days >= 10 && row.days <= 30 &&
+      Number.isFinite(row.high_mae) && row.high_mae >= 0 && Number.isFinite(row.high_bias) &&
+      Math.abs(row.high_bias) <= row.high_mae + 1e-6 ? row : null;
     const bias = s && coversPeak ? -s.high_bias : coversPeak ? 0.8 : 0.3;
     out.push({ id, label, max: max + bias, mae: s ? Math.max(0.8, s.high_mae) : 2.2, bias, biasSource: s && coversPeak ? 'measured' : 'default' });
   }

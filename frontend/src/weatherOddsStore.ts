@@ -2,7 +2,7 @@
 // same city/day shares one request; the server recomputes the model each time.
 import { useEffect, useState } from 'react';
 import type { Market } from './types';
-import { screenWeather, weatherValue } from './pickQuality';
+import { screenWeather } from './pickQuality';
 import { cityForTicker } from './weatherOdds';
 
 type Entry = { data: any | null; error: string | null; at: number; listeners: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: boolean };
@@ -86,31 +86,6 @@ export function useWeatherOddsMany(tickers: string[]) {
     return () => offs.forEach(off => off());
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (ticker: string, market?: Market) => (cityForTicker(ticker) ? snapshot(ticker, market) : null);
-}
-
-/**
- * The bracket the model rates most likely in an event. Highlighted when the model gives it 50%+
- * and the market isn't contradicting it, or when Kalshi's favourite is the same bracket (both agree).
- * A "conflict" only blocks it when the market rates the bracket lower than the model does.
- */
-export function likelyWinner(contracts: any[]): string | null {
-  let best: any = null, fav: any = null;
-  for (const c of contracts ?? []) {
-    if (typeof c.model_yes === 'number' && (!best || c.model_yes > best.model_yes)) best = c;
-    if (typeof c.market_yes === 'number' && (!fav || c.market_yes > fav.market_yes)) fav = c;
-  }
-  if (!best || best.model_yes < 0.2) return null;
-  if (fav && fav.ticker === best.ticker) return best.ticker;
-  return best.model_yes >= 0.5 && !best.conflict ? best.ticker : null;
-}
-
-/** Live ranking score for a market: value picks first (by edge), then most-likely brackets, then the rest. */
-export function liveRank(ticker: string, data: any): number {
-  const row = data?.contracts?.find((c: any) => c.ticker === ticker);
-  if (!row || row.holdReason || row.conflict) return 0;
-  const value = weatherValue(row);
-  if (value && value.net > 0) return 2 + value.net;
-  return (likelyWinner(data.contracts) === ticker ? 1 : 0) + (row.model_yes ?? 0) * 0.01;
 }
 
 /** "12s ago" style label that the caller re-renders on a timer. */

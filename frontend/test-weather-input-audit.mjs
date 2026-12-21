@@ -155,3 +155,35 @@ test('the live endpoint preserves research estimates but withholds unvalidated p
     }
   } finally { globalThis.fetch = oldFetch; Date.now = oldNow; }
 });
+
+test('impossible and ambiguous private station errors cannot set a model peak', () => {
+  const base = {ticker,now:before,nwsHourly:forecast()};
+  const raw = highDistribution(base);
+  const score = {model:'NWS Gridpoint Forecast',days:20,high_mae:1.4,high_bias:-1};
+  for (const scores of [[{...score,high_bias:-12}],[{...score,high_mae:-1}],[{...score,days:31}],
+      [{...score,days:10.5}],[score,score],{broken:true},[null]]) {
+    const result = highDistribution({...base,minuteTemp:{scores}});
+    assert.deepEqual(result.dist,raw.dist);
+    assert.equal(result.models[0].biasSource,'default');
+  }
+  assert.equal(highDistribution({...base,minuteTemp:{scores:[score]}}).models[0].biasSource,'measured');
+});
+
+test('Miami 80–81°F conflict stays a hold and invalid precision cannot inflate its observed high', () => {
+  const event='KXHIGHMIA-26DEC21', now=Date.parse('2026-12-21T17:03:00Z');
+  const observation={day:'2026-12-21',time:'2026-12-21T17:00:00Z',temperature_f:78.8,high_f:78.8};
+  const nwsHourly=forecast(periods(Date.parse(observation.time),Date.parse('2026-12-22T05:00Z'))
+    .map(p=>({...p,temperature:76})),observation.time);
+  const scores=[{model:'NWS Gridpoint Forecast',days:20,high_mae:1.76,high_bias:-0.8}];
+  const estimate = bounds => highDistribution({ticker:event,now,nwsHourly,minuteTemp:{observation:{...observation,...bounds},scores}});
+  const m=estimate({min_f:77.9,max_f:79.7});
+  assert.ok(Math.abs(m.dist.obsLo-77.9)<1e-6 && Math.abs(m.dist.obsHi-80.6)<1e-6);
+  const [row]=priceContracts([{ticker:event+'-B80.5',strike_type:'between',floor_strike:80,cap_strike:81,
+    yes_bid:'0.03',yes_ask:'0.05',no_bid:'0.95',no_ask:'0.97'}],m.dist);
+  assert.equal(row.model_yes.toFixed(3),'0.452');
+  assert.equal(row.market_yes,0.04);
+  assert.equal(row.conflict,true);
+  assert.equal(row.pick,null);
+  for(const bounds of [{min_f:77,max_f:98},{min_f:84,max_f:88},{min_f:90,max_f:76},{max_f:98}])
+    assert.deepEqual(estimate(bounds).dist,estimate({}).dist);
+});

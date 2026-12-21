@@ -12,10 +12,12 @@ type WeatherSnapshot = {
   retrieved: string;
   quotes_fetched_at: string;
   event: string;
-  city: { key: string };
+  city: { key: string; station?: string };
   climate_day: { start: string; end: string };
   model: {
     over: boolean;
+    readings?: string;
+    minute_high_conflict?: { source: string; rounded: number; report: number };
     forecast?: { models: number; mu: number; sigma: number } | null;
     running_high?: { lo: number; hi: number } | null;
     current?: { time: string; f: number } | null;
@@ -109,7 +111,8 @@ function weatherWarning(data: WeatherSnapshot, error: string | null, now: number
 function contractWarning(data: WeatherSnapshot, row: WeatherRow, now: number, market?: Market): string | null {
   if (!data.event || !row.ticker.startsWith(data.event + '-') || !open(row.status, row.close_time, now))
     return 'The contract is closed or its status is unverified.';
-  if (!validBook(row.yes_bid, row.yes_ask, row.no_ask)) return 'Waiting for a consistent two-sided quote.';
+  if (!validBook(row.yes_bid, row.yes_ask, row.no_ask) ||
+      (row.no_bid != null && (!unit(row.no_bid) || Math.abs(row.no_bid + row.yes_ask! - 1) > 1e-8))) return 'Waiting for a consistent two-sided quote.';
   if (!unit(row.model_yes) || !unit(row.market_yes) || !Number.isFinite(row.gap) ||
       Math.abs(row.market_yes - (row.yes_bid! + row.yes_ask!) / 2) > 1e-8 ||
       Math.abs(row.gap! - (row.model_yes - row.market_yes)) > 1e-8)
@@ -149,36 +152,36 @@ export function weatherValidationReason(data?: { validation?: { status?: string;
 // Brackets share one daily-high distribution. If a credible quote contradicts
 // that distribution, withhold the whole event's picks rather than moving the
 // highlight to a neighbouring bracket. Only apply this to a complete partition.
-function eventConflict(data: WeatherSnapshot, now: number): boolean {
-  if (data.contracts.length < 2) return false;
+function checkPartition(data: WeatherSnapshot, now: number): 'incomplete' | 'clear' | 'conflict' {
+  if (data.contracts.length < 2 || new Set(data.contracts.map(c => c.ticker)).size !== data.contracts.length) return 'incomplete';
   const intervals: { lo: number; hi: number }[] = [];
   let total = 0;
   for (const row of data.contracts) {
-    if (!row.ticker.startsWith(data.event + '-') || !open(row.status, row.close_time, now) || !unit(row.model_yes)) return false;
+    if (!row.ticker.startsWith(data.event + '-') || !open(row.status, row.close_time, now) || !unit(row.model_yes)) return 'incomplete';
     total += row.model_yes;
     const low = row.floor_strike, high = row.cap_strike;
     switch (row.strike_type) {
       case 'less':
       case 'less_or_equal':
-        if (!Number.isInteger(high)) return false;
+        if (!Number.isInteger(high)) return 'incomplete';
         intervals.push({ lo: -Infinity, hi: high! + (row.strike_type === 'less' ? -0.5 : 0.5) });
         break;
       case 'greater':
       case 'greater_or_equal':
-        if (!Number.isInteger(low)) return false;
+        if (!Number.isInteger(low)) return 'incomplete';
         intervals.push({ lo: low! + (row.strike_type === 'greater' ? 0.5 : -0.5), hi: Infinity });
         break;
       case 'between':
-        if (!Number.isInteger(low) || !Number.isInteger(high) || low! > high!) return false;
+        if (!Number.isInteger(low) || !Number.isInteger(high) || low! > high!) return 'incomplete';
         intervals.push({ lo: low! - 0.5, hi: high! + 0.5 });
         break;
-      default: return false;
+      default: return 'incomplete';
     }
   }
   intervals.sort((a, b) => a.lo - b.lo);
   if (intervals[0].lo !== -Infinity || intervals.at(-1)!.hi !== Infinity || Math.abs(total - 1) > 1e-5 ||
-      intervals.some((r, i) => i > 0 && r.lo !== intervals[i - 1].hi)) return false;
-  return data.contracts.some(row => row.conflict && validBook(row.yes_bid, row.yes_ask, row.no_ask));
+      intervals.some((r, i) => i > 0 && r.lo !== intervals[i - 1].hi)) return 'incomplete';
+  return data.contracts.some(row => row.conflict && validBook(row.yes_bid, row.yes_ask, row.no_ask)) ? 'conflict' : 'clear';
 }
 
 // Keep valid research estimates visible, but do not present stale/closed books
@@ -187,14 +190,20 @@ function eventConflict(data: WeatherSnapshot, now: number): boolean {
 export function screenWeather<T extends WeatherSnapshot>(data: T, error: string | null, market?: Market, now = Date.now()) {
   const common = weatherWarning(data, error, now);
   const validation = weatherValidationReason(data);
-  const conflict = eventConflict(data, now)
-    ? 'The model and market disagree elsewhere in this event. All brackets are held for review.' : null;
+  const partition = checkPartition(data, now);
+  const high = data.model.minute_high_conflict;
+  const conflict = partition === 'conflict' ? 'The model and market disagree on this day’s high. All brackets are held for review.'
+    : high ? 'The MinuteTemp high and station report disagree. All brackets are held for review.' : null;
   const contracts = data.contracts.map(row => {
     const unavailable = common || contractWarning(data, row, now, market);
     if (unavailable) return { ...row, pick: null, holdReason: unavailable, researchUsable: false,
       model_yes: null, market_yes: null, gap: null, yes_ask: null, no_ask: null, yes_bid: null, no_bid: null, edge: null };
-    const holdReason = validation || conflict || edgeWarning(row);
+    const warning = row.conflict
+      ? 'The forecast and Kalshi midpoint differ by ' + Math.abs(row.gap! * 100).toFixed(1) + ' percentage points.' +
+        (partition === 'conflict' ? ' All brackets are held for review.' : '')
+      : conflict;
+    const holdReason = warning || validation || edgeWarning(row);
     return holdReason ? { ...row, pick: null, holdReason, researchUsable: true } : { ...row, researchUsable: true };
   });
-  return { ...data, contracts };
+  return { ...data, contracts, partition };
 }

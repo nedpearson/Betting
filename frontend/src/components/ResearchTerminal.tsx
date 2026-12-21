@@ -46,7 +46,7 @@ function Learning({mode}:{mode:Mode}){
  {mode==='Advanced'&&<p className="mt-2 text-sm text-slate-300">Inspect station identifiers, UTC issue and valid times, rounding, provenance, and data coverage. Brier score measures mean squared probability error on resolved binary outcomes; repeated thresholds from one day are correlated.</p>}
  </section>
 }
-export function ResearchTerminal({initial='weather',quick=false}:{initial?:'weather'|'discover',quick?:boolean}){
+export function ResearchTerminal({initial='weather',quick=false,onWeatherPicks}:{initial?:'weather'|'discover',quick?:boolean,onWeatherPicks?:()=>void}){
  const [mode,setMode]=useState<Mode>('Beginner'),[city,setCity]=useState('nyc'),[data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[now,setNow]=useState(Date.now());
  const [events,setEvents]=useState<EventRow[]>([]),[cursor,setCursor]=useState(''),[category,setCategory]=useState('ALL'),[query,setQuery]=useState(''),[selected,setSelected]=useState(''),[contracts,setContracts]=useState<Contract[]>([]),[contractCursor,setContractCursor]=useState(''),[catalogStamp,setCatalogStamp]=useState(''),[loaded,setLoaded]=useState(false);
  const epoch=useRef(0);const controller=useRef<AbortController|null>(null);
@@ -86,6 +86,7 @@ export function ResearchTerminal({initial='weather',quick=false}:{initial?:'weat
   </div>
   {error&&<p role="alert" className="rounded-xl border border-amber-500/30 p-3 text-amber-200">{error}</p>}
   {initial==='weather'?<>
+   {onWeatherPicks && <button type="button" className={action} onClick={onWeatherPicks}>View weather picks and forecasts</button>}
    <div className={card}>
     <div className="flex flex-wrap items-end gap-3"><label className="flex-1 text-xs text-slate-300">City<select className={field+' mt-1'} aria-label="City" value={city} onChange={e=>setCity(e.target.value)}>{CITIES.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label><button className={action} disabled={busy} onClick={loadStation}><RefreshCw className="inline w-4 h-4 mr-2"/>Refresh</button></div>
     <p role="status" className="mt-3 text-xs text-slate-400">{busy?'Loading NWS and exchange snapshot...':data?'Retrieved '+data.retrieved+(snapshotAge===null||snapshotAge>5?' · STALE / refresh required':''):'No station data loaded.'}</p>

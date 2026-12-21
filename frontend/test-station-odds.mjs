@@ -200,3 +200,32 @@ test('day-ahead forecasts need no station data and an ended day cannot produce n
   assert.equal(ended.body.nws_coverage.status,'ended');
   assert.equal(state.urls.length,0);
 });
+
+test('only the latest verified station report may set the high in the private pricing model', async t => {
+  const state = await fixture(t,readings(),high);
+  const report = {type:'cli',station:'KMDW',date:high.day,issued:iso(170),max_f:48};
+  state.snapshot.reports = [
+    {...report,issued:iso(160),max_f:50}, report,
+    {...report,station:'KORD',issued:iso(171),max_f:85},
+    {...report,issued:iso(172),max_f:80.4},
+    {...report,issued:iso(-1),max_f:88},
+    {...report,issued:iso(179),max_f:90},
+  ];
+  state.snapshot.retrieved = iso(178);
+  const {code,body} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.model.running_high.report,48);
+  assert.ok(body.model.running_high.hi < 49);
+  assert.ok(!Object.hasOwn(body.contracts[0],'without_minutetemp_yes'));
+});
+
+test('discarding a stale private snapshot also drops its reports and forecast weights', async t => {
+  const state = await fixture(t,readings(),{...high,time:iso(168)});
+  state.snapshot.retrieved = iso(169);
+  state.snapshot.reports = [{type:'cli',date:high.day,issued:iso(165),max_f:85}];
+  state.snapshot.scores = [{model:'NWS Gridpoint Forecast',days:20,high_mae:2,high_bias:-1}];
+  const {body} = await state.run(true,true);
+  const reference = (await state.run(false)).body;
+  assert.equal(body.model.readings,'NWS');
+  assert.deepEqual(body.model.dist,reference.model.dist);
+});

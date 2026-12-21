@@ -1,5 +1,13 @@
 # Astra forecast board
 
+## Finding weather picks
+
+**Find bets → Weather** lists verified picks separately from research comparisons. **Weather research → View weather picks and forecasts** opens the same list. The owner can still open the four-city scan after filtering by Weather. Opening the list never starts a paid review.
+
+**Weather to watch** shows up to three comparisons, one per city. Today comes first. Within each group, the ranking compares the model with each side’s ask, subtracts the existing fee allowance and 0.5¢ slippage, and orders the remaining differences from largest to smallest. A comparison requires a difference of at least 3¢ after allowances, a spread no wider than 3¢, a complete six-bracket forecast and fresh matching prices. A side against a market favorite of 90% or higher is excluded. The displayed difference is the model YES estimate minus the YES midpoint in percentage points, before costs. Review opens the exact contract with neither side selected.
+
+The live weather model is still under evaluation. No approved weather strategy was added. A sharp disagreement in a complete distribution or conflicting high readings can withhold a whole day. Missing, stale or one-sided quotes cannot enter the watchlist. The estimated high range includes uncertainty in measurement and sampling.
+
 ## Daily highs
 
 In **Find bets → Daily high forecasts · Four cities**, the owner can run **Scan four cities with Astra**. One manual scan can make up to four billable reviews. Opening the page makes none. Canceling stops the remaining work. It cannot reverse a request already sent. Export the snapshots before rescanning.
@@ -45,4 +53,4 @@ npx playwright test tests/weather-sweep.spec.ts tests/quarter-forecast.spec.ts
 node scripts/quarter-forecast.mjs data/quarters | cmp - src/quarterForecast.json
 ```
 
-To roll back this release, restore the previous deployment at commit `90e3f60`. No database migration is required. Keep existing private exports for replay with the corresponding version of the scoring scripts.
+To roll back the weather picks display, restore the deployment at commit `fc52caa`. To remove the earlier four-city scan too, use `90e3f60`. No database migration is required. Keep existing private exports for replay with the corresponding version of the scoring scripts.

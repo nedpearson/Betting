@@ -661,7 +661,11 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'domains' && (
-          <ResearchTerminal key="weather" initial="weather" />
+          <ResearchTerminal key="weather" initial="weather" onWeatherPicks={() => {
+            setVoiceFilter({ query: '', category: 'Weather', nonce: Date.now() });
+            setActiveTab('decision');
+            window.scrollTo({top: 0});
+          }} />
         )}
 
         {activeTab === 'agents' && (
