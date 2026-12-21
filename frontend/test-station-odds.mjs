@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+// Resolve Vercel .js imports in Node 24, with an isolated request cache per test.
+let id = 0;
+async function fixture(t, pages = [], observation) {
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    try { return next(specifier, context); } catch (e) {
+      if (e.code === 'ERR_MODULE_NOT_FOUND' && specifier.endsWith('.js')) return next(specifier.slice(0, -3) + '.ts', context);
+      throw e;
+    }
+  } });
+  const { weatherOdds } = await import('./api/_weather_odds.ts?test=' + ++id).finally(() => hook.deregister());
+  const state = { now: start + 180 * minute, urls: [], privateReads: 0 };
+  t.mock.method(Date, 'now', () => state.now);
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.startsWith(station + '/observations?')) {
+      state.urls.push(url);
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.credentials, 'omit');
+      if (!pages.length) return new Response(null, {status:503});
+      return Response.json(pages.shift());
+    }
+    if (url.startsWith('https://external-api.kalshi.com/')) return Response.json({ cursor: '', markets: [{
+      ticker, event_ticker: event, status: 'active', close_time: iso(1439),
+      floor_strike: 45, cap_strike: 46, strike_type: 'between',
+      yes_bid_dollars: '0.38', yes_ask_dollars: '0.39', no_bid_dollars: '0.61', no_ask_dollars: '0.62',
+    }] });
+    if (url.startsWith('https://api.weather.gov/gridpoints/')) return Response.json({ properties: {
+      updateTime: iso(-60), periods: Array.from({length:24}, (_, i) => ({ startTime:iso(i*60),temperature:46,temperatureUnit:'F' })),
+    } });
+    if (url.startsWith('https://weatheredge.bridgebox.ai/')) {
+      state.privateReads++;
+      return Response.json({state:'personal_research', station:'KMDW', observation, models:[], errors:[], retrieved:iso(180)});
+    }
+    return new Response(null,{status:503});
+  });
+  state.run = async (privateFeed = false, token = false) => {
+    const res = {setHeader(){}, status(code){ this.code=code; return this; }, json(body){ this.body=body; }};
+    await weatherOdds({ method:'GET', query:{ticker}, headers:token ? {'x-vercel-oidc-token':'fixture'} : {} },res,privateFeed);
+    return res;
+  };
+  return state;
+}
+
+const event = 'KXHIGHCHI-26DEC20', ticker = event+'-B45.5';
+const station = 'https://api.weather.gov/stations/KMDW';
+const next = station+'/observations?cursor=test%3D';
+const start = Date.parse('2026-12-20T06:00:00Z'), minute = 60000;
+const iso = m => new Date(start + minute * m).toISOString();
+const row = (m, value = 8, origin = station) => ({ properties: {
+  timestamp:iso(m), station:origin, temperature:{value,unitCode:'wmoUnit:degC',qualityControl:'V'},
+} });
+const page = (...features) => ({features});
+const more = (...features) => ({features,pagination:{next}});
+
+test('live odds use the earlier daily high on page two and discard yesterday', async t => {
+  const state = await fixture(t,[more(row(175),row(115)),page(row(55,15),row(-5,40))]);
+  const {code,body} = await state.run();
+  assert.equal(code,200);
+  assert.deepEqual(state.urls,[station+'/observations?start=2026-12-20T06%3A00%3A00Z&limit=500',next]);
+  assert.deepEqual(body.nws_coverage,{status:'complete',pages:2,observations:3,latest_at:iso(175)});
+  assert.equal(body.model.readings,'NWS');
+  assert.ok(body.model.running_high.lo > 58 && body.model.running_high.hi < 62);
+  assert.equal(body.contracts[0].pick,null);
+  assert.equal(state.privateReads,0);
+});
+
+for (const [name,pages] of [
+  ['raw gap',[page(row(175),row(40))]],
+  ['temperature missing inside gap',[page(row(175),row(115,null),row(55))]],
+  ['incorrect station',[page(row(175),row(115,8,'https://api.weather.gov/stations/KORD'),row(55))]],
+  ['missing early coverage',[page(row(175),row(95))]],
+  ['failed continuation',[more(row(175),row(115))]],
+  ['future time',[page(row(181),row(115),row(55))]],
+]) test('live odds block '+name+' even with a complete forecast', async t => {
+  const state = await fixture(t,pages);
+  const {code,body} = await state.run();
+  assert.equal(code,502);
+  assert.equal(body.sources.nws_observations,false);
+  assert.equal(body.nws_coverage.status,'unavailable');
+  assert.equal(body.model,null);
+  assert.deepEqual(body.contracts,[]);
+});
+
+test('a cached observation expires on the same clock as the market board', async t => {
+  const state = await fixture(t,[page(row(160.1),row(100),row(40))]);
+  assert.equal((await state.run()).code,200);
+  state.now += 6000;
+  assert.equal((await state.run()).code,502);
+  assert.equal(state.urls.length,1);
+});
+
+test('a fresh private daily high works independently and never reaches a public or uncredentialed request', async t => {
+  const state = await fixture(t,[],{day:'2026-12-20',time:iso(175),temperature_f:46,high_f:48});
+  const {code,body} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.model.readings,'minuteTemp');
+  assert.equal(body.nws_coverage.status,'unavailable');
+  assert.equal(body.sources.minutetemp,true);
+  for (const args of [[false,true],[true,false]]) {
+    const res = await state.run(...args);
+    assert.equal(res.code,502);
+    assert.equal(res.body.sources.minutetemp,false);
+    assert.equal(res.body.model,null);
+  }
+  assert.equal(state.privateReads,1);
+});
+
+for (const patch of [{high_f:null},{time:iso(130)},{time:iso(190)},{day:'2026-12-19'}]) {
+  test('a private reading cannot replace missing daily coverage with '+JSON.stringify(patch), async t => {
+    const state = await fixture(t,[],{day:'2026-12-20',time:iso(175),temperature_f:46,high_f:48,...patch});
+    assert.equal((await state.run(true,true)).code,502);
+  });
+}
+
+test('day-ahead forecasts need no station data and an ended day cannot produce new odds', async t => {
+  const state = await fixture(t);
+  state.now = start - minute;
+  const res = await state.run();
+  assert.equal(res.code,200);
+  assert.equal(res.body.nws_coverage.status,'not_started');
+  assert.equal(res.body.model.running_high,null);
+  state.now = start + 1440*minute;
+  const ended = await state.run();
+  assert.equal(ended.code,502);
+  assert.equal(ended.body.nws_coverage.status,'ended');
+  assert.equal(state.urls.length,0);
+});

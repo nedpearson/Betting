@@ -29,7 +29,8 @@ test('15-minute owner highlights open first, explain favorites and clear on roll
   await expect(btc).toContainText('NO 54.5%');
   await expect(btc).toContainText('55¢');
   await expect(btc.getByLabel('Watch highlight')).toBeVisible();
-  await expect(btc.getByRole('link')).toHaveAttribute('href',/kxbtc15m-test0\?op_market_ticker=KXBTC15M-TEST0-15$/);
+  const firstUrl='https://kalshi.com/markets/kxbtc15m/btc-15-min/kxbtc15m-test0?op_market_ticker=KXBTC15M-TEST0-15';
+  await expect(btc.getByRole('link')).toHaveAttribute('href',firstUrl);
   await expect(board).not.toContainText('Validated pick');
   await expect(board.getByText(/Waiting for an open/)).toHaveCount(2);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
@@ -39,11 +40,11 @@ test('15-minute owner highlights open first, explain favorites and clear on roll
   await expect(panel).toContainText('Review with Astra');
   await expect(panel.getByRole('button',{pressed:true})).toHaveCount(0);
   await panel.getByRole('button',{name:/Review YES/}).click();
-  await expect(panel.getByRole('link')).toHaveAttribute('href',/op_order_side=yes/);
+  await expect(panel.getByRole('link')).toHaveAttribute('href',firstUrl+'&op_order_side=yes');
   epoch=1;
   await page.clock.setFixedTime(start+1210000);
   await expect(panel).toHaveCount(0);
-  await expect(btc.getByRole('link')).toHaveAttribute('href',/KXBTC15M-TEST1-15$/);
+  await expect(btc.getByRole('link')).toHaveAttribute('href',firstUrl.replace('test0','test1').replace('TEST0','TEST1'));
   await expect(btc).toContainText('$101');
   fail=true;
   await expect(board).toContainText('Feed unavailable');

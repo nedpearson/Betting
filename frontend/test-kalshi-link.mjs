@@ -8,6 +8,21 @@ test('Kalshi link opens the event with the exact bracket selected',()=>{
   assert.equal(kalshiSeriesUrl('KXHIGHMIA-26DEC16-T74'),'https://kalshi.com/markets/kxhighmia/kxhighmia-26dec16?op_market_ticker=KXHIGHMIA-26DEC16-T74');
   assert.equal(kalshiEventUrl,kalshiSeriesUrl);
 });
+test('featured 15-minute links match Kalshi event paths and preserve the full contract and side',()=>{
+  for (const [series,slug] of [['KXBTC15M','btc-15-min'],['KXETH15M','eth-15-min'],
+    ['KXSOL15M','sol-15-min'],['KXXRP15M','xrp-15-min']]) {
+    const eventTicker=series+'-26DEC202045',ticker=eventTicker+'-45';
+    const expected='https://kalshi.com/markets/'+series.toLowerCase()+'/'+slug+'/'+eventTicker.toLowerCase()+'?op_market_ticker='+ticker;
+    assert.equal(kalshiEventUrl(ticker,{eventTicker}),expected);
+    assert.equal(kalshiEventUrl(ticker,{eventTicker,side:'NO'}),expected+'&op_order_side=no');
+    assert.equal(kalshiEventUrl(ticker,{eventTicker:series+'-26DEC202030'}),null);
+  }
+  for (const series of ['KXBTC','KXGOLD15M']) {
+    const eventTicker=series+'-26DEC202045';
+    assert.equal(new URL(kalshiEventUrl(eventTicker+'-45',{eventTicker})).pathname,
+      '/markets/'+series.toLowerCase()+'/'+eventTicker.toLowerCase());
+  }
+});
 test('Miami screenshot contract keeps its city, date, 73–74 bracket and NO side',()=>{
   const url=new URL(kalshiEventUrl('KXHIGHMIA-26DEC19-B73.5',{eventTicker:'KXHIGHMIA-26DEC19',side:'NO'}));
   assert.equal(url.origin,'https://kalshi.com');

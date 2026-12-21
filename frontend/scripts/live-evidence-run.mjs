@@ -64,7 +64,7 @@ verify(rows)
 if (rows.length && JSON.parse(readFileSync(join(folder,'summary.json'),'utf8')).head !== rows.at(-1).hash)
   throw Error('Summary and record heads disagree')
 const now = Date.now(), startedAt = iso(now)
-const version = digest(['../src/weatherOdds.ts','./forward-depth.mjs','./live-evidence.mjs','./live-evidence-run.mjs']
+const version = digest(['../src/weatherOdds.ts','../src/stationDay.mjs','../api/_weatherLadder.mjs','./forward-depth.mjs','./live-evidence.mjs','./live-evidence-run.mjs']
   .map(path=>readFileSync(new URL(path,import.meta.url),'utf8')))
 const trigger = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' ? 'pilot' : process.env.CRON
 const plan = windows(rows,now,trigger)

@@ -204,6 +204,15 @@ test('market route protects featured GETs even for consenting clients and never 
   await handler(req,res)
   assert.equal(res.code, 403)
   assert.equal(marketReads, 0)
+  const study = {method:'POST',query:{view:'matched',city:'chi'},headers:{
+    host:'betting.bridgebox.ai',origin:'https://betting.bridgebox.ai',
+  }}
+  await handler(study,res)
+  assert.equal(res.code,401)
+  study.headers.cookie = req.headers.cookie
+  await handler(study,res)
+  assert.equal(res.code,403)
+  assert.equal(marketReads,0)
   role = 'owner'
   const data = await handler(req,res)
   assert.equal(res.code, 200)

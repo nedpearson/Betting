@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import { WeatherStudy } from './WeatherStudy';
 const btn='min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-200 disabled:opacity-50';
 const fmt=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(1)+' °F':'Unavailable';
 const val=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?String(v):'Unavailable';
@@ -79,5 +80,6 @@ export function MinuteTempPanel({city}:{city:string}){
  </>}
  <div id="mt-audit" className="border-t border-slate-800 pt-3 space-y-2"><h4 className="font-bold">Independent historical accuracy</h4><button className={btn} disabled={auditBusy} onClick={runAudit}>{auditBusy?'Checking NOAA evidence…':'Run 30-day accuracy audit'}</button>{auditError&&<p role="alert" className="text-amber-300">{auditError}</p>}
  {audit&&<><p className="text-xs text-slate-400">{audit.station} / NOAA {audit.noaa_station} · {val(audit.independent_observation_days)} independent days · {audit.start} to {audit.end}</p><p className="text-sm text-amber-200">Retrospective only; independent probability certification withheld.</p><div className="max-h-80 overflow-auto divide-y divide-slate-800">{audit.models.map((m:any,i:number)=><p className="py-2 text-sm break-words" key={i}>{m.model} · {val(m.matched_days)}/{val(m.provider_days)} matched · MAE {fmt(m.mae_f)} · bias {fmt(m.bias_f)} · conflicts {val(m.conflicting_rows)}</p>)}</div></>}</div>
+ {enabled && stationMap[city] && <WeatherStudy key={city} city={city} station={stationMap[city]} />}
  </section>
 }

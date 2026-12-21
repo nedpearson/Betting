@@ -147,7 +147,7 @@ function errors(rows,k) {
     predictedYes:avg(rows,r=>r.probs[k]),observedYes:avg(rows,r=>r.outcome)}
 }
 
-function metrics(rows,k,forward) {
+export function metrics(rows,k,forward) {
   const bins = grouped(rows,r=>Math.min(9,Math.floor(10*r.probs[k])),rs=>errors(rs,k))
   const trades = k === 'market' ? [] : rows.map(r=>simulate(r,k)).filter(Boolean)
   return {...errors(rows,k),ties:rows.filter(r=>r.probs[k]===0.5).length,

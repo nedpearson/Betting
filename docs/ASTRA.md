@@ -2,6 +2,33 @@
 
 Astra reviews a snapshot when you click **Review with Astra**. Check **Review inputs** first. The review cites the supplied items by number, challenges assumptions and suggests checks. Its flags are unverified. They have zero weight in the live model. The app never sends holdings, private minuteTemp readings, estimates computed from those readings, trading credentials or order requests to the review service. Keep pasted evidence public. The model has no browsing tools. News comes from pasted excerpts, public comments and the available NWS discussions.
 
+## Owner research checks
+
+In **More → Data status**, the Astra access check runs a single synthetic review on request. A successful response confirms that the configured model answered that request. Use **Weather research** for each private station. The data status check for Central Park tests only its REST observation.
+
+**Find bets** opens with BTC, ETH, SOL and XRP 15-minute markets for the owner. The star ranks two-sided order books by narrowest spread up to 3¢, then the smaller of the two displayed sizes. At least one contract on both sides and more than 30 seconds remaining are required. Prices are removed five seconds after the order book request started. Receipt times cannot verify the exchange's quote issuance time. A market favorite is the side bid above 50¢. No model has been promoted by this work.
+
+From `frontend` on Node 24, `node scripts/quarter-paper.mjs capture data/quarter.jsonl` records one four-series attempt for the current interval. Create the private data directory first. Use `settle` in place of `capture` after close and `report` to replay offline. There is no automatic schedule. The comparison covers all eligible favorites and includes simulated costs.
+
+## Private daily-high comparison
+
+For a forward study, choose the first holdout date in UTC and a fixed sampling time for each station before collecting any outcomes. Use the same rule for every eligible day. In **Weather research → Compare weather forecasts**, run once per city and climate day. The app requests one billable Astra review when public inputs qualify. Keep each JSONL export private. Store all six brackets, including incomplete observations. Record entirely failed attempts separately. The coverage denominator includes only exported contracts.
+
+* **MinuteTemp persistence** assumes the measured daily high stands through close. This is a simple benchmark computed here. MinuteTemp’s 12-hour samples do not cover a full climate day.
+* **Astra review** checks public NWS evidence. Only a clear review admits the deterministic NWS calculation. Astra receives no private station data and assigns no probabilities.
+* **Hybrid** replaces the public running high with the private one when both ranges overlap. Disagreement withholds this estimate.
+* **Kalshi** provides the contemporaneous two-sided midpoint. Scores use finalized outcomes with unchanged terms. Missing prices and stale evidence remain missing.
+
+Use a private folder outside the repository. Place only new exports in its `exports` subfolder and keep previous journals separate. This example assumes a preselected January 1, 2027 holdout. Run from `frontend` with Node 24 in a shell that expands `$HOME`.
+
+```sh
+node scripts/matched-results.mjs import "$HOME/betting-study/exports" "$HOME/betting-study/decisions.jsonl"
+node scripts/matched-results.mjs settle "$HOME/betting-study/decisions.jsonl" "$HOME/betting-study/results.jsonl"
+node scripts/matched-study.mjs "$HOME/betting-study/results.jsonl" 2027-01-01
+```
+
+For the next batch, pass the prior results path as the final import argument and choose new output filenames. Existing files cannot be overwritten. Settlement uses public Kalshi results. The report separates development and holdout scores, identifies missing inputs, and compares each study with the midpoint on identical contracts. Paper returns and drawdown use modeled costs. Review selection, partial coverage, shared inputs, local file edits and limited history can all bias results. These tools cannot approve a model or place an order.
+
 ## How the review works
 
 The original prompt treated a missing calibration study, a default temperature adjustment and the use of a BTC proxy as potential gaps in every event. All 60 historical reviews returned a gap. The original filter therefore took zero trades, while the forecast rule reproduced the fixed half-market blend.
