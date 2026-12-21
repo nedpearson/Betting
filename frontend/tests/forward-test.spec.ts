@@ -94,7 +94,7 @@ test('bad summaries and network failures revert to the dated bundle', async ({ p
 test('winner comparison uses matched trades, reports cities and rejects inconsistent financial totals', async ({ page, isMobile }) => {
   const state = await privateOwnerFixture(page);
   const launch = seed.comparison.start;
-  const date = new Date(Date.parse(launch) + 25 * 3_600_000).toISOString();
+  const date = new Date(Date.parse(seed.updated) + 60_000).toISOString();
   const matched = (wins: number, yesTrades: number, curve: number[], maxDrawdown: number) => {
     const trades = yesTrades + wins;
     const profit = curve[1], outlay = wins - profit;
@@ -133,7 +133,7 @@ test('winner comparison uses matched trades, reports cities and rejects inconsis
   const refresh = card.getByRole('button', { name: 'Refresh results' });
   await expect(card.getByRole('status')).toContainText('GitHub summary');
   await expect(table.getByRole('columnheader')).toHaveText(['Metric', 'Current', 'Revised', 'Winner + value']);
-  await expect(metric('Cumulative profit')).toHaveText('—');
+  await expect(metric('Cumulative profit')).toHaveText('-$1.66');
   await refresh.click();
   await expect(metric('Cumulative profit')).toHaveText('$0.23');
   await expect(metric('Win rate')).toHaveText('50.0%');
@@ -153,7 +153,8 @@ test('winner comparison uses matched trades, reports cities and rejects inconsis
     await refresh.click();
     await expect.poll(() => n).toBe(count);
     await expect(card.getByRole('status')).toContainText('GitHub update unavailable. Bundled snapshot');
-    await expect(metric('Cumulative profit')).toHaveText('—');
+    // The user is still on the Weather tab when fallback data loads.
+    await expect(metric('Cumulative profit')).toHaveText('-$1.355');
   }
   expect(state.requests.every(r => r.method === 'GET')).toBe(true);
 });

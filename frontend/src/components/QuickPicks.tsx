@@ -2,17 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Pause, Play, Star, Timer } from 'lucide-react';
 import { featured, maxBookAge, quarterBoard, type QuarterFeed, type QuickMarket } from '../quarterHighlights';
 import { closeLabel, eligibleModelReview, kalshiEventUrl, quoteCents } from '../marketPresentation';
+import { comparable } from '../quarterHistory';
+import { modelValue } from '../pickQuality';
 import { quoteNumber } from '../quoteMath';
-import type { Opportunity } from '../types';
+import type { Market, Opportunity } from '../types';
 import { AstraReview } from './AstraReview';
 import { ContractReview } from './ContractReview';
+import { QuarterComparison, quarterSummary } from './QuarterComparison';
 import { useLiveSession, usePage } from './liveSession';
 
 const asset = (series: string) => series.slice(2, -3);
 const timeLeft = (s: number) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 const percent = (fraction: number) => Number((fraction * 100).toFixed(2)) + '%';
 
-export function QuickPicks({ candidates, browse }: { candidates: Map<string, Opportunity>; browse: () => void }) {
+type FeedProps = { candidates: Map<string, Opportunity>; onQualified: (markets: Market[]) => void };
+export function QuickPicks({ candidates, browse, onQualified }: FeedProps & { browse: () => void }) {
   const [paused, setPaused] = useState(false);
   const { online, version, now } = useLiveSession();
   return <section aria-label="15-minute highlights" className="min-w-0 rounded-2xl border border-cyan-400/25 bg-linear-to-br from-cyan-950/35 to-[#0c1317] p-3 sm:p-5">
@@ -24,17 +28,30 @@ export function QuickPicks({ candidates, browse }: { candidates: Map<string, Opp
         onClick={() => setPaused(!paused)}>{paused ? <Play size={14}/> : <Pause size={14}/>}{paused ? 'Resume' : 'Pause'}</button>
     </div>
     {paused || !online ? <p role="status" className="text-sm text-zinc-400">{paused ? '15-minute updates paused.' : 'Paused until connected and visible.'}</p>
-      : <QuickFeed key={version} now={now} candidates={candidates}/>}
+      : <QuickFeed key={version} now={now} candidates={candidates} onQualified={onQualified}/>}
     <button type="button" className="mt-1 flex min-h-11 items-center gap-1 text-sm font-semibold text-cyan-200 hover:underline" onClick={browse}>
       More 15-minute markets <ChevronRight size={16}/>
     </button>
   </section>;
 }
 
-function QuickFeed({ now, candidates }: { now: number; candidates: Map<string, Opportunity> }) {
+function QuickFeed({ now, candidates, onQualified }: FeedProps & { now: number }) {
   const feed = usePage<QuarterFeed>('/api/markets?view=quarter&series=featured', 2000, maxBookAge, now, 10000);
   const [selection, select] = useState<string | null>(null);
   const { rows, highlight } = quarterBoard(feed.page, Math.max(now, Date.now()));
+  // Reuse the exact live books in the cross-category ranking. Never pass a
+  // watch favorite into the qualified list or poll a second time for ranking.
+  useEffect(() => {
+    const matches: Market[] = [];
+    for (const row of quarterBoard(feed.page, Date.now()).rows) {
+      if (!row || row.seconds <= 30 || row.spread > 3) continue;
+      const m = { ...row.market, category: 'Crypto', fetched_at: row.fetched_at, is_stale: false };
+      if (eligibleModelReview(m, candidates.get(m.ticker))) matches.push(m);
+    }
+    if (!matches.length) return;
+    onQualified(matches);
+    return () => onQualified([]);
+  }, [feed.page, candidates, onQualified]);
   const selected = rows.find(row => row && row.market.ticker === selection);
   // Never carry a side, quantity or review over to another interval or through a failed read.
   useEffect(() => { if (selection && !selected) select(null); }, [selection, selected?.market.ticker]);
@@ -57,7 +74,7 @@ function QuickFeed({ now, candidates }: { now: number; candidates: Map<string, O
         </div>)}
     </div>
     <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-      Favorites show Kalshi midpoints. They imply no proven edge. Asks exclude fees. Checks again 2s after each response. Exchange quote time unknown.
+      Favorites show Kalshi midpoints. They imply no proven edge. Past wins use matched favorites, Nov 23–Dec 20 UTC. Break-even includes estimated fees and 0.5¢ slippage. Asks exclude fees. Checks again 2s after each response. Exchange quote time unknown.
     </p>
     {selected && <QuickReview key={selected.market.ticker} row={selected} onClose={() => select(null)}/>}
   </>;
@@ -68,7 +85,10 @@ function QuickCard({ row, highlighted, candidate, expanded, onReview }: {
 }) {
   const { market: m, seconds, series, spread, favorite, midpoint } = row;
   const name = asset(series);
-  const model = eligibleModelReview({ ...m, is_stale: false, fetched_at: row.fetched_at }, candidate);
+  const live = { ...m, is_stale: false, fetched_at: row.fetched_at };
+  const model = eligibleModelReview(live, candidate);
+  const gap = model && modelValue(live, model)?.conservativeNet;
+  const history = comparable(row);
   const pick = model ? (model.action === 'BUY_YES' ? 'YES' : 'NO') : null;
   const strength = pick ? Number(model.estimated_probability) : favorite === 'NO' ? 1 - midpoint : favorite ? midpoint : null;
   const link = kalshiEventUrl(m.ticker, { eventTicker: m.event_ticker, side: pick });
@@ -94,6 +114,13 @@ function QuickCard({ row, highlighted, candidate, expanded, onReview }: {
       <div className="text-right">NO ask<strong className="block text-base text-white">{quoteCents(m.no_ask)}</strong></div>
     </div>
     <p className="mt-1 text-xs text-zinc-400">{spread}¢ spread</p>
+    {pick && gap != null ? <p className="mt-2 text-xs text-emerald-200">{(100*gap).toFixed(2)}¢ conservative gap after costs</p>
+      : history && <div className="mt-2 space-y-1 border-t border-white/10 pt-2 text-xs text-zinc-300">
+        <p>Break-even <strong>{percent(history.breakEven)}</strong></p>
+        <p>{history.count >= 30 && history.days >= 10
+          ? 'Past wins ' + percent(history.wins / history.count) + ' (' + history.count + ')'
+          : 'Limited history'}</p>
+      </div>}
     <div className="mt-2 flex flex-wrap gap-1.5">
       <button type="button" aria-expanded={expanded} onClick={onReview} className="min-h-11 grow rounded-lg bg-cyan-200 px-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-100">
         {expanded ? 'Close' : 'Review'}</button>
@@ -106,6 +133,7 @@ function QuickCard({ row, highlighted, candidate, expanded, onReview }: {
 
 function QuickReview({ row, onClose }: { row: QuickMarket; onClose: () => void }) {
   const { market: m, fetched_at } = row;
+  const history = quarterSummary(row);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: 'start' }); }, []);
   return <section ref={ref} tabIndex={-1} aria-label="15-minute review" className="mt-4 scroll-mt-24 space-y-2 break-words border-t border-zinc-700 pt-4 text-sm">
@@ -114,11 +142,13 @@ function QuickReview({ row, onClose }: { row: QuickMarket; onClose: () => void }
     <p>{m.ticker} · Closes {closeLabel(m.close_time)} · {timeLeft(row.seconds)} left</p>
     <p className="text-xs text-zinc-300">Fetched {new Date(fetched_at).toLocaleTimeString()} · YES bid size {m.yes_bid_size} · YES ask size {m.yes_ask_size}</p>
     <details><summary className="cursor-pointer py-2 text-cyan-200">Settlement rules</summary><p>{m.rules_primary}</p><p>{m.rules_secondary}</p></details>
+    <QuarterComparison summary={history}/>
     <AstraReview title="15-minute risks" input={{ domain: row.series === 'KXBTC15M' ? 'btc' : 'market',
       yesBid: quoteNumber(m.yes_bid), yesAsk: quoteNumber(m.yes_ask), evidence: [
         [m.ticker, m.title, m.open_time, m.close_time, m.strike_type, m.floor_strike].join(' · '),
         m.rules_primary, m.rules_secondary,
         'Kalshi book requested ' + fetched_at + '. Quote issuance time unknown. No independent benchmark feed supplied.',
+        history.evidence,
       ] }}/>
     <ContractReview market={m}/>
   </section>;

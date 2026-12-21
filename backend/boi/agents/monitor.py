@@ -8,18 +8,42 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime
-from decimal import Decimal
+import time
+from collections import deque
+
+import httpx
 
 from ..config import Settings, get_settings
-from ..db import Database, MarketTick
-from ..events import BOOK_STALE, UI_TICKS, Event, EventBus
+from ..db import Database
+from ..events import UI_TICKS, Event, EventBus
 from ..kalshi.client import KalshiRestClient
-from ..money import q_price
+from ..money import ONE, D, q_price, q_qty
 from ..orderbook import MarketOrderBook
 from .base import BaseAgent
 
 log = logging.getLogger("boi.agents.monitor")
+
+
+def _levels(book: dict, side: str) -> list[list]:
+    # Fixed-point prices are dollars. The old yes/no arrays used integer cents.
+    for key in (side + "_dollars", side + "_dollars_fp", side):
+        if key not in book:
+            continue
+        result = []
+        for level in book[key] or []:
+            if not isinstance(level, (list, tuple)) or len(level) != 2:
+                raise ValueError("Invalid order book level")
+            price, size = level
+            if key == side and type(price) is not int:
+                raise ValueError("Legacy prices must be integer cents")
+            p = D(price) / 100 if key == side else D(price)
+            q = D(size)
+            if not (p.is_finite() and q.is_finite() and 0 < p < ONE and q > 0
+                    and q_price(p) == p and q_qty(q) == q):
+                raise ValueError("Invalid order book level")
+            result.append([p, q])
+        return result
+    return []
 
 
 class LiveMarketMonitorAgent(BaseAgent):
@@ -63,34 +87,51 @@ class LiveMarketMonitorAgent(BaseAgent):
         book = self.books.get(ticker)
         if not book:
             return
+        previous = book.last_updated_mono
+        started = time.monotonic()
         try:
             raw = await self.rest.get_market_orderbook(ticker, depth=30)
-            ob = raw.get("orderbook", {}) or raw.get("orderbook_fp", {})
-            yes_raw = ob.get("yes_dollars", []) or ob.get("yes_dollars_fp", []) or ob.get("yes", [])
-            no_raw = ob.get("no_dollars", []) or ob.get("no_dollars_fp", []) or ob.get("no", [])
-            book.apply_snapshot(
-                yes_bids_raw=yes_raw,
-                no_bids_raw=no_raw,
-                seq=0,
-                source_ts=datetime.now(UTC),
-                transport="rest_poll",
-            )
+            if self.books.get(ticker) is not book or book.last_updated_mono != previous:
+                return  # Superseded or delisted while this request was outstanding.
+            if time.monotonic() - started >= self.settings.max_rest_book_age_sec:
+                raise TimeoutError("Stale order book response")
+            if book.transport == "ws" and not book.get_snapshot(self.settings.max_market_data_age_sec).is_stale:
+                return  # Keep the live stream's sequence intact.
+            ob = raw.get("orderbook_fp") or raw.get("orderbook")
+            yes_raw, no_raw = _levels(ob, "yes"), _levels(ob, "no")
+            if not yes_raw and not no_raw:
+                raise ValueError("No resting bids")
+            if yes_raw and no_raw and max(yes_raw)[0] + max(no_raw)[0] >= ONE:
+                raise ValueError("Crossed order book")
+            book.apply_snapshot(yes_raw, no_raw, transport="rest_poll")
         except Exception as e:
+            if self.books.get(ticker) is book and book.last_updated_mono == previous:
+                delisted = isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410)
+                if delisted:
+                    self.books.pop(ticker)
+                if delisted or book.transport != "ws":
+                    book.reset()
+                    book.gap_detected = True
             log.debug("REST orderbook refresh failed for %s: %s", ticker, e)
 
     async def _poll_loop(self) -> None:
         """Periodic REST refresh across tracked markets when WS is unauthenticated or auxiliary."""
+        pending: deque[str] = deque()
         while self._running:
             self.mark_active()
-            tickers = list(self.books.keys())
-            if tickers:
-                # Sample or batch through tracked markets
-                for ticker in tickers[:40]:  # stay well within token bucket
-                    if not self._running:
-                        break
+            # Finish each pass before revisiting its first ticker. New listings join the next pass.
+            if not pending:
+                pending.extend(self.books)
+            if pending:
+                polled = 0
+                while self._running and pending and polled < 40:
+                    ticker = pending.popleft()
+                    if ticker not in self.books:
+                        continue
                     await self.refresh_single_book(ticker)
+                    polled += 1
                     await asyncio.sleep(0.3)
-                self.record_decision(f"Order Book Monitor: Active | Polled {min(40, len(tickers))} books")
+                self.record_decision(f"Order Book Monitor: Active | Polled {polled} books")
             else:
                 self.record_decision("Order Book Monitor: Active | Monitoring order book synchronizer")
             await asyncio.sleep(15.0)
@@ -103,7 +144,6 @@ class LiveMarketMonitorAgent(BaseAgent):
                 continue
 
             ticks = []
-            now = datetime.now(UTC)
             for ticker, book in list(self.books.items()):
                 snap = book.get_snapshot(max_age_sec=self.settings.max_rest_book_age_sec)
                 if snap.is_stale:

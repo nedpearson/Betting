@@ -1,13 +1,11 @@
 """Agent 8 — Quantitative Forecasting.
 
-Translates external evidence into calibrated probability estimates.
-Guarantees model independence where applicable and maintains uncertainty bounds.
+Translates external evidence into research estimates and records their inputs.
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -15,13 +13,29 @@ from sqlalchemy import select
 
 from ..db import Database, ForecastRecord, MarketRecord
 from ..events import FORECAST_UPDATED, Event, EventBus
-from ..external.crypto import CryptoIntelligenceEngine
+from ..external.crypto import CryptoIntelligenceEngine, positive_price
 from ..external.sports import SportsIntelligenceEngine
 from ..external.weather import WeatherIntelligenceEngine
 from ..orderbook import MarketOrderBook
 from .base import BaseAgent
 
-log = logging.getLogger("boi.agents.forecaster")
+
+def _exchange_close(market: MarketRecord) -> datetime | None:
+    """Restore the exchange offset lost in SQLite only for a matching wall time."""
+    stored = market.close_time
+    if stored is None:
+        return None
+    value = (market.raw or {}).get("close_time")
+    if value is None:
+        return stored if stored.utcoffset() is not None else None
+    try:
+        exchange = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if exchange.utcoffset() is None:
+        return None
+    expected = exchange if stored.utcoffset() is not None else exchange.replace(tzinfo=None)
+    return exchange if stored == expected else None
 
 
 class QuantitativeForecastingAgent(BaseAgent):
@@ -68,14 +82,22 @@ class QuantitativeForecastingAgent(BaseAgent):
                     res = await s.execute(stmt)
                     markets = list(res.scalars().all())
 
+                active = {m.ticker for m in markets}
+                for ticker in self.latest_forecasts.keys() - active:
+                    self.latest_forecasts.pop(ticker)
                 if markets:
                     modeled = 0
                     for m in markets:
-                        rec = await self.forecast_market(m)
+                        try:
+                            rec = await self.forecast_market(m)
+                        except Exception as exc:
+                            self.latest_forecasts.pop(m.ticker, None)
+                            self.record_error(f"Forecast withheld for {m.ticker} ({type(exc).__name__})")
+                            continue
                         if rec:
                             modeled += 1
                     self.record_decision(
-                        f"Forecast update cycle: {modeled}/{len(markets)} markets calibrated with probabilistic uncertainty intervals",
+                        f"Forecast update cycle: {modeled}/{len(markets)} markets with research estimates",
                         {"total_markets": len(markets), "forecasted": modeled},
                     )
                 else:
@@ -83,24 +105,28 @@ class QuantitativeForecastingAgent(BaseAgent):
                         "Quantitative Modeler ready: awaiting active market records from Discovery",
                     )
             except Exception as e:
-                log.debug("Forecast loop exception: %s", e)
+                self.latest_forecasts.clear()
+                self.record_error(f"Forecast cycle unavailable ({type(e).__name__})")
             await asyncio.sleep(6.0)
 
     async def forecast_market(self, market: MarketRecord) -> ForecastRecord | None:
         self.mark_active()
         ticker = market.ticker
+        # No prior estimate survives a failed refresh or a now-closed contract.
+        self.latest_forecasts.pop(ticker, None)
+        if market.status not in ("active", "open") or market.result:
+            return None
         book = self.books.get(ticker)
         p_market = None
         if book:
             snap = book.get_snapshot()
-            if snap.mid_price is not None:
+            if not snap.is_stale and snap.mid_price is not None:
                 p_market = float(snap.mid_price)
 
         rec = None
         # Route to appropriate model based on market series
         if market.series_ticker.startswith("KXHIGH") or market.series_ticker.startswith("KXLOW"):
             # The weather module is research-only until independently certified.
-            self.latest_forecasts.pop(ticker, None)
             return None
         elif market.series_ticker.startswith("KXBTC") or market.series_ticker.startswith("KXETH"):
             rec = await self._forecast_crypto(market, p_market)
@@ -110,10 +136,10 @@ class QuantitativeForecastingAgent(BaseAgent):
             rec = self._forecast_market_implied(market, p_market)
 
         if rec:
-            self.latest_forecasts[ticker] = rec
             async with self.db.session() as s:
                 await s.merge(rec)
                 await s.commit()
+            self.latest_forecasts[ticker] = rec
 
             self.record_decision(
                 f"Forecast for {ticker}: P(YES)={rec.p_yes:.1%} [{rec.p_low:.1%}, {rec.p_high:.1%}] (market={p_market if p_market is not None else 'N/A'})",
@@ -203,31 +229,33 @@ class QuantitativeForecastingAgent(BaseAgent):
     async def _forecast_crypto(self, market: MarketRecord, p_market: float | None) -> ForecastRecord | None:
         sym = "BTC" if "BTC" in market.series_ticker else "ETH"
         raw = market.raw or {}
-        strike = float(raw.get("floor_strike") or raw.get("cap_strike") or 0)
-        if strike <= 0:
+        strike_type = raw.get("strike_type")
+        lower = positive_price(raw.get("floor_strike"))
+        upper = positive_price(raw.get("cap_strike"))
+        strike = upper if strike_type in ("less", "less_or_equal") else lower
+        exp_time = _exchange_close(market)
+        if strike is None or exp_time is None or raw.get("result") or raw.get("settlement_ts"):
             return None
-
-        strike_type = raw.get("strike_type", "greater")
-        exp_time = market.close_time or datetime.now(UTC)
 
         probs = self.crypto.evaluate_contract(
             symbol=sym,
             strike=strike,
             strike_type=strike_type,
             expiration_time=exp_time,
+            cap_strike=upper if strike_type == "between" else None,
         )
         if not probs:
             return None
 
         p_point, p_low, p_high = probs
-        st = self.crypto.states.get(sym)
+        st = self.crypto.states[sym]
 
         return ForecastRecord(
             id=str(uuid.uuid4()),
             ticker=market.ticker,
             ts=datetime.now(UTC),
             model="crypto_diffusion_v1",
-            model_version="1.0.0",
+            model_version="1.1.0",
             independence="independent",
             p_yes=p_point,
             p_low=p_low,
@@ -235,9 +263,14 @@ class QuantitativeForecastingAgent(BaseAgent):
             p_market=p_market,
             inputs={
                 "symbol": sym,
-                "spot_price": st.spot_price if st else None,
-                "daily_vol": st.daily_vol if st else None,
+                "spot_price": st.spot_price,
+                "spot_as_of": st.last_update_utc.isoformat(),
+                "spot_source": st.source,
+                "daily_vol": st.daily_vol,
+                "volatility_units": "annualized",
                 "strike": strike,
+                "floor_strike": lower,
+                "cap_strike": upper,
                 "strike_type": strike_type,
                 "exp_time": exp_time.isoformat(),
             },
