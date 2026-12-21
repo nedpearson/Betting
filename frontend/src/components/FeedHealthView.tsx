@@ -1,24 +1,62 @@
 import React from 'react';
 import type { FeedHealth } from '../types';
 import { Database, RefreshCw } from 'lucide-react';
+import { featured } from '../quarterHighlights';
+import { AstraReview } from './AstraReview';
+
+// Keep this fixed sample separate from telemetry, private observations and account data.
+const accessSample = {
+  domain: 'market' as const,
+  evidence: ['Synthetic 15-minute market. The only input is a price midpoint. No settlement rule or independent forecast is supplied.'],
+};
+
+function ResearchCoverage({ minuteTemp }: { minuteTemp?: string }) {
+  return <section aria-label="Research coverage" className="space-y-3 rounded-2xl border border-zinc-800 bg-[#0c1114] p-4 text-sm leading-relaxed text-zinc-300 sm:p-5">
+    <h3 className="text-lg font-semibold text-white">Research coverage</h3>
+    <dl className="grid gap-3 sm:grid-cols-3">
+      <div>
+        <dt className="font-semibold text-cyan-200">15-minute highlights</dt>
+        <dd>{featured.map(id => id.slice(2, -3)).join(', ')} · Kalshi order books and rules. The star ranks spread and depth. The favorite comes from prices.</dd>
+      </div>
+      <div>
+        <dt className="font-semibold text-white">Research models</dt>
+        <dd>Daily high temperatures and Bitcoin price ranges (KXBTC). These estimates do not qualify 15-minute picks.</dd>
+      </div>
+      <div>
+        <dt className="font-semibold text-white">Other categories</dt>
+        <dd>Sports, economics and other listed contracts show quotes and rules only. Forecasts are unsupported. Missing rules prevent a full review.</dd>
+      </div>
+    </dl>
+    <div className="border-t border-zinc-800 pt-3">
+      <h4 className="font-semibold text-white">Weather stations</h4>
+      <p>MinuteTemp and NWS observations · KNYC, KMDW, KMIA, KLAX. NWS observations only · KDEN, KAUS. Forecasts can also use Open-Meteo.</p>
+      <p className="mt-1 text-xs text-zinc-400">MinuteTemp REST check · KNYC only · <strong className={minuteTemp === 'CONNECTED' ? 'text-emerald-300' : 'text-amber-200'}>{minuteTemp ?? 'Unavailable'}</strong>. Check each live stream in Weather research.</p>
+    </div>
+    <p className="text-xs text-zinc-400">Astra access is unconfirmed until a dated reply appears below. This test reviews a synthetic example only.</p>
+    <AstraReview title="Access check" input={accessSample}/>
+  </section>;
+}
+
 interface Props { feeds: FeedHealth[]; onRefresh: () => void; isRefreshing: boolean }
 const display=(v:unknown,digits=1)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(digits):'Unavailable';
 export const FeedHealthView:React.FC<Props>=({feeds,onRefresh,isRefreshing})=>{
   const [now,setNow]=React.useState(Date.now());
   React.useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[]);
   const rows=feeds.map(f=>{
-    const t=f.last_source_ts?Date.parse(f.last_source_ts):NaN;
+    const t=typeof f.last_source_ts==='string' && /(?:Z|[+-]\d\d:\d\d)$/.test(f.last_source_ts)?Date.parse(f.last_source_ts):NaN;
     const age=Number.isFinite(t)&&t<=now?(now-t)/1000:null;
-    const state=f.state==='CONNECTED'&&(age===null||age>f.stale_after_sec)?(age===null?'DEGRADED':'STALE'):f.state;
+    const invalid=age===null||!Number.isFinite(f.stale_after_sec)||f.stale_after_sec<=0;
+    const state=f.state!=='CONNECTED'?f.state:invalid?'DEGRADED':age>f.stale_after_sec?'STALE':'CONNECTED';
     return {...f,age_sec:age,state};
   });
   const fresh=rows.filter(f=>f.state==='CONNECTED').length;
-  return <section className="space-y-4" aria-label="External feed registry">
+  return <section className="space-y-4 [overflow-wrap:anywhere]" aria-label="External feed registry">
     <div className="bg-[#0c1114] border border-zinc-800 rounded-2xl p-5 flex flex-wrap justify-between gap-4">
       <div><h2 className="text-xl font-bold text-white flex gap-2 items-center"><Database className="w-5 h-5"/> External Feed Registry &amp; Staleness Guard</h2>
       <p className="text-sm text-zinc-400 mt-2">{fresh}/{rows.length} sources with verified fresh timestamps. Connectivity alone is insufficient.</p></div>
       <button onClick={onRefresh} disabled={isRefreshing} className="px-4 py-2 rounded-xl border border-zinc-700 flex items-center gap-2"><RefreshCw className="w-4 h-4"/> Refresh telemetry</button>
     </div>
+    <ResearchCoverage minuteTemp={rows.find(f=>f.name==='weather_minutetemp')?.state}/>
     {rows.length===0?<p role="status" className="text-amber-300">Registry unavailable. Freshness cannot be verified. No live readiness claim.</p>:rows.map(f=>
       <article key={f.name} className="bg-[#0c1114] border border-zinc-800 rounded-xl p-4 space-y-2">
         <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold text-white">{f.description}</h3><span className={f.state==='CONNECTED'?'text-emerald-400':'text-amber-300'}>{f.state}</span></div>

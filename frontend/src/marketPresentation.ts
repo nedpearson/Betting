@@ -60,7 +60,10 @@ export function kalshiSeriesUrl(ticker: string, options: KalshiLinkOptions = {})
   if (side != null && !['YES', 'NO', 'yes', 'no'].includes(side)) return null;
   const query = new URLSearchParams({ op_market_ticker: ticker });
   if (side) query.set('op_order_side', side.toLowerCase());
-  const base = `https://kalshi.com/markets/${parts[0].toLowerCase()}/${event.toLowerCase()}`;
+  // Match the canonical paths linked from Kalshi's 15-minute crypto catalog.
+  const asset = /^KX(BTC|ETH|SOL|XRP)15M$/.exec(parts[0])?.[1];
+  const slug = asset ? `${asset.toLowerCase()}-15-min/` : '';
+  const base = `https://kalshi.com/markets/${parts[0].toLowerCase()}/${slug}${event.toLowerCase()}`;
   return `${base}?${query}`;
 }
 export const kalshiEventUrl = kalshiSeriesUrl;

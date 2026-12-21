@@ -33,3 +33,6 @@ Thumbs.db
 .idea/
 .vercel
 supabase/.temp/
+
+# Private research exports and local journals
+private-*.jsonl

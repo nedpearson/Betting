@@ -23,7 +23,8 @@ export async function captureDepth(ticker) {
       cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(maxAge),
     })
     if (!response.ok) return null
-    const {orderbook_fp:book} = await response.json()
+    const {orderbook_fp:book,ticker:actual} = await response.json()
+    if (actual != null && actual !== ticker) return null
     // This endpoint has no matching-engine timestamp. Bound the age of the
     // HTTP response and record when we actually received the complete book.
     const received = Date.now()
