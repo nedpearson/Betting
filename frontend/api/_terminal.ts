@@ -34,8 +34,8 @@ export function normalizeEvents(d:any){
   }
   return {events,cursor:d.cursor};
 }
-async function get(url:string){
-  const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'BridgeBox public research terminal'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
+async function get(url:string,timeout=7000){
+  const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'BridgeBox public research terminal'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(timeout)});
   if(!r.ok)throw Error('Upstream HTTP '+r.status);
   return r.json();
 }
@@ -52,9 +52,14 @@ async function discussionFor(office:string){
 const cache=new Map<string,{at:number,data:any}>();
 const pending=new Map<string,Promise<any>>();
 async function cached(key:string,ttl:number,fn:()=>Promise<any>){
-  const old=cache.get(key);if(old&&Date.now()-old.at<ttl)return old.data;
+  const old=cache.get(key), now=Date.now();if(old&&now>=old.at&&now-old.at<ttl)return old.data;
   const inflight=pending.get(key);if(inflight)return inflight;
-  const p=fn().then(data=>{if(cache.size>=60)cache.delete(cache.keys().next().value!);cache.set(key,{at:Date.now(),data});return data}).finally(()=>pending.delete(key));
+  const p=fn().then(data=>{
+    if(data==null)return data; // A rollover gap must not hide the new contract for the entire cache TTL.
+    if(cache.size>=60)cache.delete(cache.keys().next().value!);
+    cache.set(key,{at:Date.now(),data});
+    return data;
+  }).finally(()=>pending.delete(key));
   pending.set(key,p);return p;
 }
 export function stationObservation(p:any,now:number){
@@ -71,7 +76,7 @@ export function shortSeries(data:any) {
   if (!Array.isArray(data?.series) || data.cursor) throw Error('Incomplete series list')
   const entries = new Map<string,string>()
   for(const row of data.series) {
-    if (!ticket(row?.ticker)) continue
+    if (!ticket(row?.ticker) || /15MTEST$/.test(row.ticker)) continue
     if (/15M$/.test(row.ticker) || /\b15[ -]?min(?:ute)?s?\b/i.test(row.title) ||
         /^(15m|fifteen_min(?:ute)?s?|15_min(?:ute)?s?)$/i.test(row.frequency)) {
       entries.set(row.ticker, str(row.title) || row.ticker)
@@ -94,12 +99,89 @@ export function currentWindow(data:any, series:string, now:number) {
     if (m.status !== 'active' || m.result || m.settlement_ts) continue
     const start=Date.parse(open), end=Date.parse(contract.close_time)
     if (start<=now && now<end && end-start===900000)
-      eligible.push({...contract,open_time:open})
+      eligible.push({...contract,open_time:open,close_time:contract.close_time})
   }
   if (eligible.length!==1) return null
   const market=eligible[0]
   if (market.floor_strike===null || !market.rules_primary?.trim()) return null
   return market
+}
+
+export const featuredSeries = Object.freeze(['KXBTC15M', 'KXETH15M', 'KXSOL15M', 'KXXRP15M'])
+
+// Kalshi supplies bids on the two outcomes. A YES ask consumes NO bids, and vice versa.
+// Keep prices in integer ten-thousandths until formatting, including sub-cent ticks.
+function topBid(levels: unknown) {
+  if (!Array.isArray(levels) || levels.length !== 1 || !Array.isArray(levels[0]) || levels[0].length !== 2)
+    throw Error('Missing depth')
+  const bid = price(levels[0][0]), quantity = size(levels[0][1])
+  if (!bid || !/^0\.\d{1,4}$/.test(bid) || Number(bid) <= 0 || !quantity || Number(quantity) <= 0 ||
+      !/^\d+(\.\d{1,2})?$/.test(quantity) || !Number.isSafeInteger(Math.round(Number(quantity) * 100)))
+    throw Error('Invalid depth')
+  return { ticks: Math.round(Number(bid) * 10000), quantity }
+}
+
+async function bookQuote(url: string, ticker: string) {
+  const response = await fetch(url+'/orderbook?depth=1', {
+    cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(4300),
+  })
+  if (!response.ok) throw Error('Depth unavailable')
+  const data = await response.json()
+  // HTTP freshness bounds transport delay. No matching-engine time is reported.
+  const age = response.headers.get('age'), elapsed = Date.now() - Date.parse(response.headers.get('date') || '')
+  if (!(elapsed >= -2000 && elapsed < 5000) || (age !== null && age !== '0')) throw Error('Stale depth')
+  if (data?.ticker != null && data.ticker !== ticker) throw Error('Wrong order book')
+  const yes = topBid(data?.orderbook_fp?.yes_dollars), no = topBid(data?.orderbook_fp?.no_dollars)
+  const spread = 10000 - yes.ticks - no.ticks
+  if (spread <= 0) throw Error('Locked or crossed book')
+  const dollars = (ticks: number) => (ticks / 10000).toFixed(4)
+  return {
+    yes_bid: dollars(yes.ticks), yes_ask: dollars(10000 - no.ticks), yes_bid_size: yes.quantity, yes_ask_size: no.quantity,
+    no_bid: dollars(no.ticks), no_ask: dollars(10000 - yes.ticks), spread: dollars(spread), quote_source: 'orderbook_fp' as const,
+  }
+}
+
+// The open-markets list may be cached upstream for 15 seconds. Use it for discovery
+// only. Recheck the specific contract alongside each depth read and never substitute
+// a list price when depth, status, identity or settlement terms cannot be confirmed.
+async function readFeatured(series: string, windowId: number) {
+  const listed = await cached('discover:'+series+':'+windowId, 15000, async () => {
+    const q = new URLSearchParams({series_ticker: series, status: 'open', limit: '100'})
+    return currentWindow(await get(BASE+'/markets?'+q, 4300), series, Date.now())
+  })
+  const now = Date.now()
+  const fetched_at = new Date(now).toISOString()
+  if (!listed || !(Date.parse(listed.open_time) <= now && now < Date.parse(listed.close_time)))
+    return {series, market: null, fetched_at}
+  const url = BASE+'/markets/'+encodeURIComponent(listed.ticker)
+  const [detail, depth] = await Promise.all([get(url, 4300), bookQuote(url, listed.ticker)])
+  const market = currentWindow({markets: [detail?.market], cursor: ''}, series, Date.now())
+  if (!market || market.ticker !== listed.ticker || market.event_ticker !== listed.event_ticker ||
+      Date.parse(market.open_time) !== Date.parse(listed.open_time) || Date.parse(market.close_time) !== Date.parse(listed.close_time) ||
+      market.floor_strike !== listed.floor_strike || market.strike_type !== listed.strike_type ||
+      market.rules_primary !== listed.rules_primary || market.rules_secondary !== listed.rules_secondary)
+    throw Error('Contract changed')
+  return {series, market: {...market, ...depth}, fetched_at}
+}
+
+type FeaturedSnapshot = Awaited<ReturnType<typeof readFeatured>> & {error?: string}
+function checkFeatured(snapshot: FeaturedSnapshot, now: number) {
+  const {market, fetched_at} = snapshot
+  const age = now - Date.parse(fetched_at)
+  if (market && (!(age >= 0 && age < 5000) || now >= Date.parse(market.close_time)))
+    return {...snapshot, market: null, error: 'Snapshot expired'}
+  return snapshot
+}
+
+export async function featuredSnapshot(series: string): Promise<FeaturedSnapshot> {
+  if (!featuredSeries.includes(series)) throw Error('Unknown featured series')
+  const windowId = Math.floor(Date.now() / 900000)
+  try {
+    const snapshot = await cached('depth:'+series+':'+windowId, 1000, () => readFeatured(series, windowId))
+    return checkFeatured(snapshot, Date.now())
+  } catch {
+    return {series, market: null, fetched_at: new Date().toISOString(), error: 'Contract or order book unavailable'}
+  }
 }
 
 export async function terminal(req:any,res:any){
@@ -110,6 +192,15 @@ export async function terminal(req:any,res:any){
   try{
     if(view==='quarter'){
       const series=req.query?.series
+      if(series === 'featured'){
+        const rows = await Promise.all(featuredSeries.map(featuredSnapshot))
+        const now = Date.now()
+        // A slower sibling can outlive both a fast book and the current window.
+        const snapshots = rows.map(row => checkFeatured(row, now))
+        // Envelope time is assembly time. Each book retains its own request start
+        // so that a delayed or missing market cannot expire a fresher sibling.
+        return res.status(snapshots.every(s => s.error) ? 502 : 200).json({fetched_at: new Date(now).toISOString(), snapshots})
+      }
       if(series!==undefined && !ticket(series)) return res.status(400).json({error:'Invalid series'})
       const catalog=await cached('short-series',300000,async()=>({
         entries:shortSeries(await get(BASE+'/series')),fetched_at:new Date().toISOString()

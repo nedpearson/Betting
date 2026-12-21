@@ -46,7 +46,7 @@ function Learning({mode}:{mode:Mode}){
  {mode==='Advanced'&&<p className="mt-2 text-sm text-slate-300">Inspect station identifiers, UTC issue and valid times, rounding, provenance, and data coverage. Brier score measures mean squared probability error on resolved binary outcomes; repeated thresholds from one day are correlated.</p>}
  </section>
 }
-export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discover'}){
+export function ResearchTerminal({initial='weather',quick=false}:{initial?:'weather'|'discover',quick?:boolean}){
  const [mode,setMode]=useState<Mode>('Beginner'),[city,setCity]=useState('nyc'),[data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[now,setNow]=useState(Date.now());
  const [events,setEvents]=useState<EventRow[]>([]),[cursor,setCursor]=useState(''),[category,setCategory]=useState('ALL'),[query,setQuery]=useState(''),[selected,setSelected]=useState(''),[contracts,setContracts]=useState<Contract[]>([]),[contractCursor,setContractCursor]=useState(''),[catalogStamp,setCatalogStamp]=useState(''),[loaded,setLoaded]=useState(false);
  const epoch=useRef(0);const controller=useRef<AbortController|null>(null);
@@ -106,7 +106,7 @@ export function ResearchTerminal({initial='weather'}:{initial?:'weather'|'discov
    <MinuteTempPanel key={city} city={city} />
    <Contracts rows={data?.contracts||[]} mode={mode}/>{data?.more_contracts&&<p className="text-xs text-slate-400">Exchange returned a continuation cursor. This weather snapshot is incomplete; use Discover for event-specific pages.</p>}
   </>:<>
-   <QuarterWatch />
+   <QuarterWatch startOpen={quick} />
    <section className={card}><button className={action} disabled={busy} onClick={()=>loadEvents(false)}>{loaded?'Refresh event catalog':'Load exchange event catalog'}</button><p className="mt-2 text-xs text-slate-400">Categories come from loaded exchange event metadata, not a fixed list. Coverage is page-limited and excludes unqueried event types. {catalogStamp?'Last page retrieved '+catalogStamp:''}</p>
    <div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-xs">Category<select className={field+' mt-1'} aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(x=><option key={x}>{x}</option>)}</select></label><label className="text-xs">Search loaded events<input className={field+' mt-1'} value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
    <p className="mt-3 text-xs text-slate-400">{visible.length} matching / {events.length} loaded events {busy?'· Loading':''}</p>

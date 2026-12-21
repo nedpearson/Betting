@@ -1,3 +1,6 @@
+import { AstraReview } from './AstraReview'
+import { ContractReview } from './ContractReview'
+import { quoteNumber } from '../quoteMath'
 import { useState } from 'react'
 import { useLiveSession, usePage } from './liveSession'
 import type { currentWindow } from '../../api/_terminal'
@@ -7,8 +10,8 @@ type Snapshot = {series:string, market:ReturnType<typeof currentWindow>, fetched
 const endpoint='/api/markets?view=quarter'
 const price=(s:string|null)=>s && Number(s)>0 && Number(s)<1 ? '$'+s : '—'
 
-export function QuarterWatch(){
-  const [enabled,toggle]=useState(false)
+export function QuarterWatch({startOpen=false}:{startOpen?: boolean}){
+  const [enabled,toggle]=useState(startOpen)
   const [series,select]=useState('')
   return <section className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
     <button className="min-h-11 font-bold text-cyan-200" aria-expanded={enabled}
@@ -30,6 +33,8 @@ function Watch({series,select,now}:Selection & {now:number}){
   const clock=Math.max(now,Date.now())
   const seconds=m?Math.ceil((Date.parse(m.close_time)-clock)/1000):0
   const visible=m && seconds>0 && Date.parse(m.open_time)<=clock && m.status==='active'
+    && typeof m.event_ticker==='string' && typeof m.ticker==='string'
+    && typeof m.rules_primary==='string' && m.rules_primary.trim() && Number.isFinite(m.floor_strike)
     && m.event_ticker.startsWith(series+'-') && m.ticker.startsWith(m.event_ticker+'-')
     && Date.parse(m.close_time)-Date.parse(m.open_time)===900000
   return <div className="space-y-3 text-sm">
@@ -50,6 +55,11 @@ function Watch({series,select,now}:Selection & {now:number}){
         <p>NO bid / ask {price(m.no_bid)} / {price(m.no_ask)}</p>
         <p className="text-xs text-slate-400">Snapshot request started {feed.page?.fetched_at}</p>
         <details><summary>Settlement rules</summary><p>{m.rules_primary}</p><p>{m.rules_secondary}</p></details>
+        <AstraReview title="15-minute risks" input={{domain:series==='KXBTC15M'?'btc':'market',
+          evidence:[m.ticker+' · '+m.title+' · '+m.open_time+' to '+m.close_time+' · '+m.strike_type+' '+m.floor_strike,
+            m.rules_primary,m.rules_secondary,'List fetched '+feed.page?.fetched_at+'. Exchange quote age unknown.'],
+          yesBid:quoteNumber(m.yes_bid),yesAsk:quoteNumber(m.yes_ask)}}/>
+        <ContractReview market={m}/>
       </article>)}
   </div>
 }

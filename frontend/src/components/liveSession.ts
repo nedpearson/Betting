@@ -37,18 +37,17 @@ export function fresh(s: string, now: number, limit: number) {
 type Snapshot = { fetched_at: string }
 type Load<T> = { path:string, page?:T, error?:string, ms?:number }
 // No overlapping requests. Abort superseded work and never expose a response under another URL.
-export function usePage<T extends Snapshot>(path:string, interval:number, limit:number, now:number) {
+export function usePage<T extends Snapshot>(path:string, interval:number, limit:number, now:number, timeoutMs = Math.min(10000, limit)) {
   const [state, save] = useState<Load<T>>({path:''})
   useEffect(() => {
     if (!path) { save({path:''}); return }
-    save({path})
     let disposed=false, timer=0, failed=0, last=-Infinity
     let controller:AbortController
     save({path})
     async function refresh() {
       if (disposed || !available()) return
       controller = new AbortController()
-      const timeout=window.setTimeout(()=>controller.abort(), Math.min(10000,limit))
+      const timeout=window.setTimeout(()=>controller.abort(), timeoutMs)
       const started = performance.now()
       let delay=interval
       try {
@@ -78,7 +77,7 @@ export function usePage<T extends Snapshot>(path:string, interval:number, limit:
     }
     void refresh()
     return ()=>{disposed=true;clearTimeout(timer);controller?.abort()}
-  },[path,interval,limit])
+  },[path,interval,limit,timeoutMs])
   if (!path || state.path!==path || !available()) return {path} as Load<T>
   if (state.page && !fresh(state.page.fetched_at,now,limit)) return {path,error:'Snapshot expired · refreshing'} as Load<T>
   return state
