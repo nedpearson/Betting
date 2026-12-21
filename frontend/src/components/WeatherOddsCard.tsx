@@ -8,6 +8,32 @@ const cents = (p: number | null | undefined) => (typeof p === 'number' && Number
 const deg = (f: number | null | undefined) => (typeof f === 'number' && Number.isFinite(f) ? f.toFixed(1) + '°F' : '—');
 const signed = (x: number | null | undefined) => (typeof x === 'number' && Number.isFinite(x) ? (x >= 0 ? '+' : '−') + Number(Math.abs(x * 100).toFixed(2)) + '¢' : '—');
 
+const probability = (p: unknown): p is number => typeof p === 'number' && p >= 0 && p <= 1;
+
+function MinuteImpact({row, model, usable}: {
+  row: {label: string; model_yes: number | null; without_minutetemp_yes?: number; conflict: boolean; researchUsable: boolean};
+  model: {readings: string; minute_high_conflict?: {rounded: number; report: number; source: string}};
+  usable: boolean;
+}) {
+  const conflict = model.minute_high_conflict;
+  if (conflict) return <p className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-200">
+    High readings disagree. MinuteTemp rounds to {conflict.rounded}°F and the latest {conflict.source} report
+    shows {conflict.report}°F. They may cover different times. Comparison withheld.
+  </p>;
+  const before = row.without_minutetemp_yes, after = row.model_yes;
+  if (!usable || model.readings !== 'minuteTemp' || !row.researchUsable || row.conflict || !probability(before) || !probability(after))
+    return <p className="text-xs text-zinc-400">MinuteTemp comparison unavailable. Both highs, forecast coverage and a consistent current quote are required.</p>;
+  return <section aria-label="MinuteTemp impact" className="space-y-2 rounded-xl border border-sky-500/30 p-3 [overflow-wrap:anywhere]">
+    <h4 className="text-sm font-semibold text-sky-200">MinuteTemp impact · YES for {row.label}</h4>
+    <dl className="grid grid-cols-3 gap-2 text-xs text-slate-300">
+      <div><dt>Public only</dt><dd className="text-base font-bold text-white">{pct(before)}</dd></div>
+      <div><dt>With MinuteTemp</dt><dd className="text-base font-bold text-white">{pct(after)}</dd></div>
+      <div><dt>Change</dt><dd className="text-base font-bold text-white">{points(after - before)}</dd></div>
+    </dl>
+    <p className="text-xs text-slate-400">Same public inputs and cutoff. MinuteTemp supplies the observed high and can adjust forecast weights and bias. Accuracy requires settled results.</p>
+  </section>;
+}
+
 export function WeatherOddsCard({ ticker, market }: { ticker: string; market?: Market }) {
   const odds = useWeatherOdds(ticker, market), now = useTick(5000);
   const data = odds?.data ?? null, error = odds?.error ?? '';
@@ -42,7 +68,7 @@ export function WeatherOddsCard({ ticker, market }: { ticker: string; market?: M
         <div className="rounded-xl bg-slate-900 p-3">
           <p className="text-xs text-slate-300">Kalshi {view.side} quote midpoint</p>
           <strong className="text-2xl text-white">{pct(view.market)}</strong>
-          <p className="text-xs text-slate-400">{unvalidated ? 'Model − quote' : 'Gap'} {row.conflict ? '—' : points(view.gap)}</p>
+          <p className="text-xs text-slate-400">{unvalidated ? 'Model − quote' : 'Gap'} {row.conflict || m.minute_high_conflict ? '—' : points(view.gap)}</p>
         </div>
         <div className="rounded-xl bg-slate-900 p-3">
           <p className="text-xs text-slate-300">Asking price</p>
@@ -61,6 +87,7 @@ export function WeatherOddsCard({ ticker, market }: { ticker: string; market?: M
       </p>
     </> : <p className="text-sm text-zinc-400">This contract is not in the current event list.</p>}
 
+    {row && data.sources?.minutetemp && m.readings && <MinuteImpact row={row} model={m} usable={!error && data.nws_coverage?.status === 'complete'}/>}
     {row && <div className="rounded-xl border border-slate-800 p-3 text-sm"><p className="mb-1 text-xs font-bold text-slate-300">Why</p><ul className="list-disc space-y-1 pl-4 text-slate-300">{reasonsFor(ticker, data).map(w => <li key={w}>{w}</li>)}</ul></div>}
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
       <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">High so far today</p><strong>{rh ? (Math.abs(rh.hi - rh.lo) < 0.3 ? deg(rh.point) : `${deg(rh.lo)} – ${deg(rh.hi)}`) : m.over ? '—' : 'Day not started'}</strong>{rh?.report != null && <p className="text-xs text-slate-400">NWS report so far: {rh.report}°F</p>}{m.current && <p className="text-xs text-slate-400">Now {deg(m.current.f)} ({m.current.source}) at {new Date(m.current.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
@@ -80,7 +107,7 @@ export function WeatherOddsCard({ ticker, market }: { ticker: string; market?: M
             <td className={v.pick ? 'pr-2 font-semibold text-emerald-300' : 'pr-2 text-zinc-400'}>{v.pick ?? 'No pick'}</td>
             <td className="pr-2">{v.side} {pct(v.chance)}</td>
             <td className="pr-2">{v.side} {pct(v.market)}</td>
-            <td className="pr-2">{c.conflict ? '—' : points(v.gap)}</td>
+            <td className="pr-2">{c.conflict || m.minute_high_conflict ? '—' : points(v.gap)}</td>
             <td>{signed(weatherValue(c)?.net)}</td>
           </tr>;
         })}</tbody>

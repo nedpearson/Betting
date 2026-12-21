@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Pause, Play, Star, Timer } from 'lucide-react';
 import { featured, maxBookAge, quarterBoard, type QuarterFeed, type QuickMarket } from '../quarterHighlights';
 import { closeLabel, eligibleModelReview, kalshiEventUrl, quoteCents } from '../marketPresentation';
-import { comparable } from '../quarterHistory';
+import { comparable, priceHurdles } from '../quarterHistory';
 import { modelValue } from '../pickQuality';
 import { quoteNumber } from '../quoteMath';
 import type { Market, Opportunity } from '../types';
 import { AstraReview } from './AstraReview';
 import { ContractReview } from './ContractReview';
 import { QuarterComparison, quarterSummary } from './QuarterComparison';
+import { QuarterRisk } from './QuarterRisk';
 import { useLiveSession, usePage } from './liveSession';
 
 const asset = (series: string) => series.slice(2, -3);
@@ -73,6 +74,7 @@ function QuickFeed({ now, candidates, onQualified }: FeedProps & { now: number }
           <p className="mt-3 text-xs leading-relaxed text-zinc-400">Waiting for an open window and fresh two-sided quotes.</p>
         </div>)}
     </div>
+    <QuarterRisk rows={rows}/>
     <p className="mt-3 text-xs leading-relaxed text-zinc-400">
       Favorites show Kalshi midpoints. They imply no proven edge. Past wins use matched favorites, Nov 23–Dec 20 UTC. Break-even includes estimated fees and 0.5¢ slippage. Asks exclude fees. Checks again 2s after each response. Exchange quote time unknown.
     </p>
@@ -89,6 +91,7 @@ function QuickCard({ row, highlighted, candidate, expanded, onReview }: {
   const model = eligibleModelReview(live, candidate);
   const gap = model && modelValue(live, model)?.conservativeNet;
   const history = comparable(row);
+  const cost = favorite ? priceHurdles(row)?.[favorite].breakEven : null;
   const pick = model ? (model.action === 'BUY_YES' ? 'YES' : 'NO') : null;
   const strength = pick ? Number(model.estimated_probability) : favorite === 'NO' ? 1 - midpoint : favorite ? midpoint : null;
   const link = kalshiEventUrl(m.ticker, { eventTicker: m.event_ticker, side: pick });
@@ -115,7 +118,9 @@ function QuickCard({ row, highlighted, candidate, expanded, onReview }: {
     </div>
     <p className="mt-1 text-xs text-zinc-400">{spread}¢ spread</p>
     {pick && gap != null ? <p className="mt-2 text-xs text-emerald-200">{(100*gap).toFixed(2)}¢ conservative gap after costs</p>
-      : history && <div className="mt-2 space-y-1 border-t border-white/10 pt-2 text-xs text-zinc-300">
+      : cost != null && cost >= 1 ? <p className="mt-2 border-t border-white/10 pt-2 text-xs font-semibold text-amber-200">
+        No profit even on a win. Estimated cost meets or exceeds the $1 payout.
+      </p> : history && <div className="mt-2 space-y-1 border-t border-white/10 pt-2 text-xs text-zinc-300">
         <p>Break-even <strong>{percent(history.breakEven)}</strong></p>
         <p>{history.count >= 30 && history.days >= 10
           ? 'Past wins ' + percent(history.wins / history.count) + ' (' + history.count + ')'

@@ -1,6 +1,7 @@
 // Information-only odds for Kalshi daily-high weather markets. Read-only public data
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
-import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, type City } from '../src/weatherOdds.js';
+import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
+import { minuteHighCheck } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
 import { normalizeContract } from './_terminal.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
@@ -132,9 +133,13 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const inProgress = now >= day.start && now < day.end;
     const nws_coverage = stationCoverage(city, day, now, obs.v);
     const sources = { kalshi: k.ok, nws_observations: nws_coverage.status === 'complete', nws_hourly: hourly.ok, open_meteo: om.ok, minutetemp: !!mt.v };
-    const minuteTemp = inProgress && mt.v?.observation && mt.v.observation.day !== day.date ? { ...mt.v, observation: undefined } : mt.v;
-    const estimate = highDistribution({ ticker, now, nwsObservations: sources.nws_observations ? obs.v?.body : null,
-      nwsHourly: hourly.v?.feed, openMeteo: om.v?.feed, minuteTemp });
+    const high = privateFeed && inProgress && mt.v ? minuteHighCheck(mt.v, city.key, now) : null;
+    const disagreement = high && high.report !== null && high.rounded !== high.report
+      ? { source: high.source, report: high.report, rounded: high.rounded } : null;
+    const minuteTemp = inProgress && mt.v?.observation && !high ? { ...mt.v, observation: undefined } : mt.v;
+    const publicInputs = { ticker, now, nwsObservations: sources.nws_observations ? obs.v?.body : null,
+      nwsHourly: hourly.v?.feed, openMeteo: om.v?.feed };
+    const estimate = highDistribution({ ...publicInputs, minuteTemp });
     // A current private reading alone cannot stand in for the full climate-day high.
     // highDistribution only labels a fresh, same-day high as minuteTemp.
     const missingDay = inProgress && !sources.nws_observations && estimate?.readings !== 'minuteTemp';
@@ -148,19 +153,37 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
         (ticker !== event && !byTicker.has(ticker))) {
       return res.status(502).json({error:'Complete weather quotes are unavailable. No pick.'});
     }
+    // Replay the same station, forecast vintage and cutoff without any private
+    // readings, reports or bias scores. Missing observations are never a baseline.
+    const quotedAt = Date.parse(k.v?.fetchedAt ?? '');
+    const baseline = high && !disagreement && sources.nws_observations && model?.readings === 'minuteTemp' &&
+      model.running?.report === high.report && quotedAt <= now && now - quotedAt < 15000
+      ? highDistribution(publicInputs) : null;
+    const pricing = { peakPassed: peakPassed(day, now), dayAhead: now < day.start };
     const result = {
       event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources, nws_coverage,
       validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },
       city: { key: city.key, name: city.name, station: city.station },
       climate_day: { date: day.date, start: new Date(day.start).toISOString(), end: new Date(day.end).toISOString() },
       model: model && {
+        ...(disagreement && { minute_high_conflict: disagreement }),
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current, readings: model.readings,
         running_high: model.running, forecast: model.blend, models: model.models, warnings: model.warnings,
         forecast_inputs: { ...model.forecast_inputs, nws_fetched_at: hourly.v?.fetchedAt ?? null, open_meteo_fetched_at: om.v?.fetchedAt ?? null },
       },
-      contracts: model ? priceContracts(contracts, model.dist, { peakPassed: peakPassed(model.day, now), dayAhead: now < model.day.start }).map(row => {
+      contracts: model ? priceContracts(contracts, model.dist, pricing).map(row => {
         const source = byTicker.get(row.ticker);
+        // Compare this exact YES bracket only. The client rechecks book freshness
+        // and agreement with the selected market before showing a change.
+        const paired = baseline?.running && baseline.blend && source && row.ticker.startsWith(event + '-') &&
+          row.model_yes !== null && !row.conflict &&
+          (source.status === 'active' || source.status === 'open') && source.close_time && Date.parse(source.close_time) > now &&
+          row.yes_bid !== null && row.yes_ask !== null && row.yes_bid > 0 && row.yes_bid < row.yes_ask && row.yes_ask < 1 &&
+          row.no_ask !== null && Math.abs(row.no_ask + row.yes_bid - 1) < 1e-8 &&
+          (row.no_bid === null || Math.abs(row.no_bid + row.yes_ask - 1) < 1e-8)
+          ? priceWeatherContract(source, yesProbability(source, baseline.dist), pricing) : null;
         return { ...row, pick: null, holdReason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.',
+          ...(paired && !paired.conflict && paired.model_yes !== null && { without_minutetemp_yes: paired.model_yes }),
           status: source?.status ?? null, close_time: source?.close_time ?? null };
       }) : [],
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',

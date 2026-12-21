@@ -2,6 +2,7 @@
 // observation, the derived private scores, a credential, or an account field.
 import { CITIES, climateDay, highDistribution, runningHigh, yesProbability, type City } from '../src/weatherOdds.js';
 import { analyze, MODEL, PROMPT_VERSION, reviewGate } from './_astra.mjs';
+import { minuteHighCheck } from '../src/minuteEvidence.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
 import { readStationDay, stationCoverage } from './_weather_odds.js';
 import { digest, iso, ladder } from './_weatherLadder.mjs';
@@ -84,7 +85,9 @@ async function capture(req: any, city: City, key: string) {
   const review = !model ? 'public_inputs_missing' : !analysis?.review ? analysis?.code || 'unavailable'
     : !fresh ? 'expired' : analysis.review.flag;
   const reviewedModel = review === 'clear' && fresh && analysis?.review ? model : null;
-  const minute = currentHigh(plan, mt, at);
+  const checked = minuteHighCheck(mt, city.key, at);
+  const conflict = !!checked && checked.report !== null && checked.report !== checked.rounded;
+  const minute = checked && !conflict ? currentHigh(plan, mt, at) : null;
   // Disjoint running-high ranges are a conflict. No averaging away disagreement.
   const overlap = minute && reviewedModel && minute.obsHi >= reviewedModel.dist.obsLo! && minute.obsLo <= reviewedModel.dist.obsHi!;
   const records = contracts.map((c, i) => {
@@ -102,7 +105,7 @@ async function capture(req: any, city: City, key: string) {
       },
     };
   });
-  return {event:plan.event, station:city.station, asOf:iso(at), review, records};
+  return {event:plan.event, station:city.station, asOf:iso(at), review, records, ...(conflict && {minuteConflict:true})};
 }
 
 export async function matchedCapture(req: any, res: any, env = process.env) {

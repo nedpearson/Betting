@@ -59,8 +59,9 @@ test('market homepage, source evidence, depth modes and paginated discovery',asy
   const privatePanel=home.getByRole('region',{name:'minuteTemp weather intelligence'});
   await expect(privatePanel.getByText('Fixture forecast model',{exact:true})).toBeVisible();
   await privatePanel.getByRole('button',{name:'Run 30-day accuracy audit'}).click();
+  await privatePanel.getByText(/All audit records/).click();
   await expect(privatePanel.getByText(/Fixture audit/)).toBeVisible();
-  await expect(privatePanel.getByText('Retrospective only; independent probability certification withheld.',{exact:true})).toBeVisible();
+  await expect(privatePanel.getByText('Retrospective only. This check cannot certify a betting probability.',{exact:true})).toBeVisible();
   await expect(home.locator('a[href*=weatheredge]')).toHaveCount(0);
   await home.getByRole('combobox',{name:'Research depth',exact:true}).selectOption('Advanced');
   await expect(home.getByText(/Original measurement: 10/)).toBeVisible();
