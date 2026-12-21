@@ -32,6 +32,7 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
 
   const t = liveTemps(odds.data);
   const why = reasonsFor(ticker, odds.data);
+  const highConflict = row.researchUsable && odds.data.model.minute_high_conflict;
   return <div aria-label="Live odds" className={`mt-3 rounded-xl border px-3 py-2.5 ${pick ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-zinc-800 bg-zinc-900/60'}`}>
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
       <strong className={pick ? 'text-base text-emerald-300' : 'text-sm text-zinc-300'}>{pick ? `Pick ${pick}` : row.researchUsable === false ? 'Estimate unavailable · No pick' : unvalidated ? 'Research only · No pick' : 'No pick'}</strong>
@@ -39,9 +40,10 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
     </div>
     <div className="flex flex-wrap justify-between gap-1 text-xs text-zinc-300">
       <span>Kalshi {side} quote midpoint <strong className="tabular-nums text-white">{pct(market)}</strong></span>
-      <span>{unvalidated ? 'Model − quote' : 'Gap'} <strong className={`tabular-nums ${gapClass}`}>{row.conflict ? '—' : points(gap)}</strong></span>
+      <span>{unvalidated ? 'Model − quote' : 'Gap'} <strong className={`tabular-nums ${gapClass}`}>{row.conflict || highConflict ? '—' : points(gap)}</strong></span>
     </div>
     <p className="my-2 text-xs text-zinc-400">
+      {highConflict && <span className="block text-amber-200">MinuteTemp rounds to {highConflict.rounded}°F. The {highConflict.source} station report shows {highConflict.report}°F. The readings may cover different times.</span>}
       {row.holdReason ? <span className="text-amber-200">{row.holdReason}</span>
         : row.conflict ? 'The model and market disagree sharply.'
         : pick && value ? <span className="font-semibold text-emerald-300">Estimated edge on {pick} · {cents(value.net)} after costs</span>
@@ -50,7 +52,7 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
     {value && <p className="mb-2 text-xs text-zinc-200">One contract · {Number((value.cost * 100).toFixed(2))}¢ including a conservative whole-cent fee allowance and 0.5¢ slippage buffer · {value.likelyWinner ? 'More likely to win' : 'Win chance 50% or less'}</p>}
     {(t.now || t.high) && <div aria-label="Live temperature" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-zinc-950/60 px-2.5 py-1.5">
       <span className="text-sm text-zinc-300">🌡 Now <strong className="text-base tabular-nums text-white">{t.now ?? '—'}</strong>{t.nowAge !== null && <span className="text-[11px] text-zinc-500"> · {agoLabel(now - t.nowAge, now)} · {odds.data.model.current.source}</span>}</span>
-      {t.high && <span className="text-xs text-zinc-400">High so far <strong className="tabular-nums text-zinc-100">{t.high}</strong></span>}
+      {t.high && <span className="text-xs text-zinc-400">Estimated high so far <strong className="tabular-nums text-zinc-100">{t.high}</strong></span>}
     </div>}
     {why.length > 0 && <details className="mt-1.5 text-[11px] text-zinc-300" open={!!pick || row.conflict}>
       <summary className="cursor-pointer font-semibold text-zinc-200">Why</summary>

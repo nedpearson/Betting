@@ -1,7 +1,7 @@
 // Information-only odds for Kalshi daily-high weather markets. Read-only public data
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
 import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
-import { minuteHighCheck } from '../src/minuteEvidence.js';
+import { minuteHighEvidence } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
 import { normalizeContract } from './_terminal.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
@@ -81,7 +81,7 @@ export async function readStationDay(city: City, day: Day) {
       cache: 'no-store', credentials: 'omit', redirect: 'error', signal });
     if (!r.ok) throw Error('NWS station unavailable');
     const body = await r.json();
-    return { body, receipt: { url, received: new Date().toISOString() } };
+    return { body, receipt: { url, received: new Date(Date.now()).toISOString() } };
   });
   return { body: pages.body, pages: pages.receipts.length };
 }
@@ -124,8 +124,8 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
         feed: await getJson(`${KALSHI}/markets?` + new URLSearchParams({ event_ticker: event, limit: '100' })),
       }))),
       needObservations ? settle(cached('obs:' + city.key + ':' + day.date, 15000, () => readStationDay(city, day))) : Promise.resolve({ ok: true as const, v: null }),
-      settle(cached('hourly:' + city.key, 600000, async () => ({ feed: await hourlyUrl(city).then(u => getJson(u)), fetchedAt: new Date().toISOString() }))),
-      settle(cached('om:' + city.key, 600000, async () => ({ feed: await getJson(openMeteoUrl(city), 10000), fetchedAt: new Date().toISOString() }))),
+      settle(cached('hourly:' + city.key, 600000, async () => ({ feed: await hourlyUrl(city).then(u => getJson(u)), fetchedAt: new Date(Date.now()).toISOString() }))),
+      settle(cached('om:' + city.key, 600000, async () => ({ feed: await getJson(openMeteoUrl(city), 10000), fetchedAt: new Date(Date.now()).toISOString() }))),
       privateFeed && typeof token === 'string' && token ? settle(cached('mt:' + city.key, 15000, () => minuteTempSnapshot(req, city.key)))
         : Promise.resolve({ok: false, v: null}),
     ]);
@@ -133,10 +133,14 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const inProgress = now >= day.start && now < day.end;
     const nws_coverage = stationCoverage(city, day, now, obs.v);
     const sources = { kalshi: k.ok, nws_observations: nws_coverage.status === 'complete', nws_hourly: hourly.ok, open_meteo: om.ok, minutetemp: !!mt.v };
-    const high = privateFeed && inProgress && mt.v ? minuteHighCheck(mt.v, city.key, now) : null;
+    const evidence = privateFeed && inProgress && mt.v ? minuteHighEvidence(mt.v, city.key, now) : null;
+    const high = evidence?.summary;
     const disagreement = high && high.report !== null && high.rounded !== high.report
       ? { source: high.source, report: high.report, rounded: high.rounded } : null;
-    const minuteTemp = inProgress && mt.v?.observation && !high ? { ...mt.v, observation: undefined } : mt.v;
+    // Use exactly the station report checked above. An older or foreign report
+    // must never override it, even if that other report contains a higher value.
+    const minuteTemp = !inProgress ? mt.v : evidence
+      ? { ...mt.v, reports: evidence.latest ? [evidence.latest] : [] } : null;
     const publicInputs = { ticker, now, nwsObservations: sources.nws_observations ? obs.v?.body : null,
       nwsHourly: hourly.v?.feed, openMeteo: om.v?.feed };
     const estimate = highDistribution({ ...publicInputs, minuteTemp });
@@ -156,7 +160,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // Replay the same station, forecast vintage and cutoff without any private
     // readings, reports or bias scores. Missing observations are never a baseline.
     const quotedAt = Date.parse(k.v?.fetchedAt ?? '');
-    const baseline = high && !disagreement && sources.nws_observations && model?.readings === 'minuteTemp' &&
+    const baseline = high && !evidence.wrongStation && !disagreement && sources.nws_observations && model?.readings === 'minuteTemp' &&
       model.running?.report === high.report && quotedAt <= now && now - quotedAt < 15000
       ? highDistribution(publicInputs) : null;
     const pricing = { peakPassed: peakPassed(day, now), dayAhead: now < day.start };

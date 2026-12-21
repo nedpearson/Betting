@@ -24,7 +24,7 @@ function validSnapshot(snapshot: any, city: string, now: number) {
 
 // Compare the latest available same-day station report to the observed high.
 // Rounding is a sensitivity check, never a settlement or a correction to the source.
-export function minuteHighCheck(snapshot: any, city: string, now: number) {
+export function minuteHighEvidence(snapshot: any, city: string, now: number) {
   if (!validSnapshot(snapshot, city, now)) return null;
   const day = climateDate(city, now), obs = snapshot.observation;
   const observed = instant(obs?.time), fetched = instant(snapshot.retrieved);
@@ -32,13 +32,19 @@ export function minuteHighCheck(snapshot: any, city: string, now: number) {
       !Number.isFinite(obs.high_f) || (obs.temperature_f !== undefined && (!Number.isFinite(obs.temperature_f) || obs.temperature_f > obs.high_f)) ||
       !(observed <= fetched) || now - observed > (city === 'nyc' ? 90 : 20) * 60000 ||
       climateDate(city, observed) !== day) return null;
-  const reports = Array.isArray(snapshot.reports) ? snapshot.reports : [];
-  const latest = reports.filter((r: any) => r?.date === day && ['cli', 'dsm'].includes(r.type) &&
-    (!r.station || r.station === snapshot.station) && Number.isInteger(r.max_f) &&
+  const reports = (Array.isArray(snapshot.reports) ? snapshot.reports : [])
+    .filter((r: any) => r?.date === day && ['cli', 'dsm'].includes(r.type));
+  const wrongStation = reports.some((r: any) => r.station && r.station !== snapshot.station);
+  const latest = reports.filter((r: any) => (!r.station || r.station === snapshot.station) && Number.isInteger(r.max_f) &&
     instant(r.issued) <= fetched && climateDate(city, instant(r.issued)) === day)
     .sort((a: any, b: any) => instant(b.issued) - instant(a.issued) || a.type.localeCompare(b.type))[0];
-  return { high: Number(obs.high_f), rounded: Math.round(obs.high_f),
+  const summary = { high: Number(obs.high_f), rounded: Math.round(obs.high_f),
     report: (latest?.max_f ?? null) as number | null, source: (latest?.type.toUpperCase() ?? null) as string | null };
+  return { summary, latest, wrongStation };
+}
+
+export function minuteHighCheck(snapshot: any, city: string, now: number) {
+  return minuteHighEvidence(snapshot, city, now)?.summary ?? null;
 }
 
 const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
