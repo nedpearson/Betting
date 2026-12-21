@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "4d2de807364d0f1d6a5c327ead6e5e81d8d2791336402235489ff37dad3c0506",
+  "head": "d8f462acbb30a48108bdd8173b1205a7d9fd1e59f852e1cabb3f0c48c0c259c8",
   "missed": [],
   "gaps": [
     {
@@ -186,21 +186,78 @@
       "id": "2026-12-20/pilot/den",
       "stage": "settlement",
       "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-21T20:17:00.000Z/nyc",
+      "stage": "capture",
+      "reason": "Gap in NWS observations at KNYC from 2026-12-21T15:51:00.000Z to 2026-12-21T17:51:00.000Z"
+    },
+    {
+      "id": "2026-12-21T20:17:00.000Z/chi",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-21T20:17:00.000Z/mia",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHMIA-26DEC21-T74",
+        "KXHIGHMIA-26DEC21-B74.5",
+        "KXHIGHMIA-26DEC21-B76.5",
+        "KXHIGHMIA-26DEC21-B78.5",
+        "KXHIGHMIA-26DEC21-B80.5",
+        "KXHIGHMIA-26DEC21-T81"
+      ]
+    },
+    {
+      "id": "2026-12-21T20:17:00.000Z/lax",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHLAX-26DEC21-T64",
+        "KXHIGHLAX-26DEC21-B68.5",
+        "KXHIGHLAX-26DEC21-B70.5",
+        "KXHIGHLAX-26DEC21-T71"
+      ]
+    },
+    {
+      "id": "2026-12-21T20:17:00.000Z/den",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHDEN-26DEC21-T60",
+        "KXHIGHDEN-26DEC21-B60.5",
+        "KXHIGHDEN-26DEC21-B62.5",
+        "KXHIGHDEN-26DEC21-B66.5",
+        "KXHIGHDEN-26DEC21-T67"
+      ]
+    },
+    {
+      "id": "2026-12-21T20:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
     }
   ],
   "pending": [
-    "2026-12-20/pilot/den",
     "2026-12-21T03:17:00.000Z/nyc",
     "2026-12-21T03:17:00.000Z/chi",
     "2026-12-21T03:17:00.000Z/mia",
     "2026-12-21T03:17:00.000Z/lax",
     "2026-12-21T03:17:00.000Z/den",
-    "2026-12-21T16:17:00.000Z/lax"
+    "2026-12-21T16:17:00.000Z/lax",
+    "2026-12-21T20:17:00.000Z/mia",
+    "2026-12-21T20:17:00.000Z/lax",
+    "2026-12-21T20:17:00.000Z/den"
   ],
   "groups": {
     "604649ecad179a30dff8af8d10de708e32f5a1e255d1ad1023c8da4d9eb90b18/pilot/lax": {
       "settled": 1,
       "allForecastBrier": 0.14907494433621907,
+      "paired": 0,
+      "modelBrier": null,
+      "midpointBrier": null
+    },
+    "604649ecad179a30dff8af8d10de708e32f5a1e255d1ad1023c8da4d9eb90b18/pilot/den": {
+      "settled": 1,
+      "allForecastBrier": 0.1290876268011069,
       "paired": 0,
       "modelBrier": null,
       "midpointBrier": null
@@ -246,6 +303,48 @@
           "y": 0,
           "modelError": 0.00694470991479279,
           "midpointError": null
+        }
+      ]
+    },
+    {
+      "id": "2026-12-20/pilot/den",
+      "high": 63,
+      "scores": [
+        {
+          "ticker": "KXHIGHDEN-26DEC20-T56",
+          "y": 0,
+          "modelError": 0.03974614150382885,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC20-B56.5",
+          "y": 0,
+          "modelError": 0.07919806831543724,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC20-B58.5",
+          "y": 0,
+          "modelError": 0.1530217925869328,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC20-B60.5",
+          "y": 0,
+          "modelError": 0.21469173839087496,
+          "midpointError": 0.025000000000000022
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC20-B62.5",
+          "y": 1,
+          "modelError": -0.7812636160409021,
+          "midpointError": -0.765
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC20-T63",
+          "y": 0,
+          "modelError": 0.2946058752438282,
+          "midpointError": 0.735
         }
       ]
     }
