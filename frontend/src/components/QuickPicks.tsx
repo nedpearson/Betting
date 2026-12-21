@@ -9,6 +9,7 @@ import type { Market, Opportunity } from '../types';
 import { AstraReview } from './AstraReview';
 import { ContractReview } from './ContractReview';
 import { QuarterComparison, quarterSummary } from './QuarterComparison';
+import { QuarterForecast, quarterForecastEvidence } from './QuarterForecast';
 import { QuarterRisk } from './QuarterRisk';
 import { useLiveSession, usePage } from './liveSession';
 
@@ -148,11 +149,13 @@ function QuickReview({ row, onClose }: { row: QuickMarket; onClose: () => void }
     <p className="text-xs text-zinc-300">Fetched {new Date(fetched_at).toLocaleTimeString()} · YES bid size {m.yes_bid_size} · YES ask size {m.yes_ask_size}</p>
     <details><summary className="cursor-pointer py-2 text-cyan-200">Settlement rules</summary><p>{m.rules_primary}</p><p>{m.rules_secondary}</p></details>
     <QuarterComparison summary={history}/>
+    <QuarterForecast row={row}/>
     <AstraReview title="15-minute risks" input={{ domain: row.series === 'KXBTC15M' ? 'btc' : 'market',
       yesBid: quoteNumber(m.yes_bid), yesAsk: quoteNumber(m.yes_ask), evidence: [
         [m.ticker, m.title, m.open_time, m.close_time, m.strike_type, m.floor_strike].join(' · '),
         m.rules_primary, m.rules_secondary,
         'Kalshi book requested ' + fetched_at + '. Quote issuance time unknown. No independent benchmark feed supplied.',
+        quarterForecastEvidence(row),
         history.evidence,
       ] }}/>
     <ContractReview market={m}/>

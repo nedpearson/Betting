@@ -3,10 +3,12 @@ import { ContractReview } from './ContractReview'
 import { quoteNumber } from '../quoteMath'
 import { useState } from 'react'
 import { useLiveSession, usePage } from './liveSession'
-import type { currentWindow } from '../../api/_terminal'
+import {readQuarter, type QuarterSnapshot} from '../quarterHighlights'
+import {quarterForecast} from '../quarterForecast'
+import {QuarterForecast, quarterForecastEvidence} from './QuarterForecast'
 
 type Catalog = {entries:[string,string][], fetched_at:string}
-type Snapshot = {series:string, market:ReturnType<typeof currentWindow>, fetched_at:string}
+type Snapshot = QuarterSnapshot
 const endpoint='/api/markets?view=quarter'
 const price=(s:string|null)=>s && Number(s)>0 && Number(s)<1 ? '$'+s : '—'
 
@@ -37,6 +39,10 @@ function Watch({series,select,now}:Selection & {now:number}){
     && typeof m.rules_primary==='string' && m.rules_primary.trim() && Number.isFinite(m.floor_strike)
     && m.event_ticker.startsWith(series+'-') && m.ticker.startsWith(m.event_ticker+'-')
     && Date.parse(m.close_time)-Date.parse(m.open_time)===900000
+  const checked=visible && feed.page ? readQuarter(feed.page,clock) : null
+  const estimate=quarterForecast(checked)
+  const reference=checked ? 'YES midpoint '+Number((100*checked.midpoint).toFixed(3))+'%. '+
+    (estimate ? quarterForecastEvidence(checked) : 'No supported historical forecast for this series and time.') : ''
   return <div className="space-y-3 text-sm">
     <p className="text-slate-400">Read only · Polling every 2 seconds. Exchange quote age and settlement benchmark unverified.</p>
     <select aria-label="15 minute series" className="w-full min-h-11 rounded-lg bg-slate-900 px-2" value={active?series:''} onChange={e=>select(e.target.value)}>
@@ -55,9 +61,11 @@ function Watch({series,select,now}:Selection & {now:number}){
         <p>NO bid / ask {price(m.no_bid)} / {price(m.no_ask)}</p>
         <p className="text-xs text-slate-400">Snapshot request started {feed.page?.fetched_at}</p>
         <details><summary>Settlement rules</summary><p>{m.rules_primary}</p><p>{m.rules_secondary}</p></details>
+        {checked && (estimate ? <QuarterForecast row={checked}/> :
+          <p className="text-xs text-zinc-300">{reference} This price alone cannot establish an advantage.</p>)}
         <AstraReview title="15-minute risks" input={{domain:series==='KXBTC15M'?'btc':'market',
           evidence:[m.ticker+' · '+m.title+' · '+m.open_time+' to '+m.close_time+' · '+m.strike_type+' '+m.floor_strike,
-            m.rules_primary,m.rules_secondary,'Book requested '+feed.page?.fetched_at+'. Exchange quote age unknown.'],
+            m.rules_primary,m.rules_secondary,'Book requested '+feed.page?.fetched_at+'. Exchange quote age unknown.',reference],
           yesBid:quoteNumber(m.yes_bid),yesAsk:quoteNumber(m.yes_ask)}}/>
         <ContractReview market={m}/>
       </article>)}

@@ -4,6 +4,7 @@ import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
 import { QuickPicks } from './QuickPicks';
+import { WeatherSweep } from './WeatherSweep';
 import { prioritizePicks } from '../pickPriority';
 import { featured } from '../quarterHighlights';
 import { ModelAudit } from './ModelAudit';
@@ -86,6 +87,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   return <section aria-label="Find bets" className="space-y-5">
     {onBrowse && (showQuick || needsBooks) && <div hidden={!showQuick}>
       <QuickPicks candidates={candidates} onQualified={setQuick} browse={() => onBrowse(true)}/>
+      {showQuick && onWeather && <WeatherSweep/>}
     </div>}
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">15-minute picks get priority within 1¢ of the best remaining conservative gap, starting at 3¢ after costs.</p></div>

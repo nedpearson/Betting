@@ -84,3 +84,60 @@ test('reject leakage, malformed identity, stale evidence, invalid prices and rep
   assert.throws(()=>read([d,label,label]),/duplicate/)
   assert.throws(()=>read([pair(2)[0],d]),/unordered/)
 })
+
+const outlookVersion = 'weather-outlook-v1'
+function outlook(day, values={}, outcome=1) {
+  return pair(day, {version:outlookVersion, outlookReview:'clear',outlookStatus:'ready',
+    probs:{minutetemp:0.7,astra:0.2,hybrid:0.39,outlook:0.8},...values}, outcome)
+}
+
+test('legacy report stays unchanged and outlook scores use their own paired contracts',()=>{
+  const legacy = read(pair(1))
+  assert.deepEqual(read(pair(1,{version:'weather-comparison-v1'})),legacy)
+  assert.equal('version' in legacy,false)
+  assert.equal('outlook' in legacy.holdout.common,false)
+  const missing = outlook(2,{outlookStatus:'missing_forecast',
+    probs:{minutetemp:0.7,astra:0.2,hybrid:0.39,outlook:null}})
+  const noNws = outlook(3,{review:'public_inputs_missing',
+    probs:{minutetemp:0.7,astra:null,hybrid:null,outlook:0.1}},0)
+  const report = read([...outlook(1),...missing,...noNws,
+    ...outlook(4,{yesBid:null,yesAsk:null,quoteAt:null}),outlook(5)[0]])
+  assert.equal(report.version,outlookVersion)
+  assert.equal(report.promotionAllowed,false)
+  assert.equal(report.development.common.outlook,null)
+  assert.match(report.notes[1],/five-way/)
+  const {common,paired,matched,coverage} = report.holdout
+  assert.equal(matched,1)
+  assert.equal(common.outlook.brier,0.04)
+  assert.equal(common.outlook.paper.netUsd,0.575)
+  assert.equal(common.market.n,1)
+  assert.equal(coverage.outlook.coverage,0.8)
+  assert.equal(paired.outlook.market.n,2)
+  assert.equal(paired.outlook.model.n,2)
+  assert.equal(paired.outlook.model.brier,0.025)
+  assert.equal(paired.outlook.market.brier,0.2621)
+  assert.equal(paired.outlook.model.paper.netUsd,0.93)
+  assert.equal(paired.minutetemp.market.n,3)
+  assert.equal(paired.hybrid.market.brier,0.3721)
+  assert.equal(JSON.stringify(report).includes('KXHIGHNY'),false)
+})
+
+test('outlook evidence and labels must match the version, ticker and capture clock',()=>{
+  const [d,label] = outlook(1)
+  const at = Date.parse(d.asOf)
+  for (const patch of [{version:undefined},{version:'weather-comparison-v1'},{version:'weather-outlook-v2'},
+    {outlookReview:'gap'},{outlookReview:null},{outlookStatus:'conflict'},{outlookStatus:'unknown'},
+    {probs:{...d.probs,outlook:null}},{probs:{...d.probs,outlook:1.1}},{probs:pair(1)[0].probs},
+    {station:'KLAX'},{minuteAt:null},{minuteAt:iso(at-90*60000)},{reviewedAt:null},
+    {reviewedAt:iso(at-90000)},{reviewedAt:iso(at+1)}]) assert.throws(()=>read([{...d,...patch}]))
+  for (const status of ['missing_high','conflict','unreviewed','missing_forecast','expired']) {
+    const missing = {...d,outlookStatus:status,probs:{...d.probs,outlook:null}}
+    assert.equal(read([missing,label]).holdout.coverage.outlook.missing,1)
+    assert.throws(()=>read([{...missing,outlookReview:''}]))
+  }
+  assert.throws(()=>read([...pair(1),...outlook(2)]),/Mixed/)
+  assert.throws(()=>read([...outlook(1),...pair(2,{version:'weather-comparison-v1'})]),/Mixed/)
+  assert.throws(()=>read([d,{...label,version:'weather-comparison-v1'}]),/unmatched/)
+  assert.throws(()=>read([d,{...label,ticker:label.ticker.replace('42.5','44.5')}]),/unmatched/)
+  assert.equal(read([d,{...label,version:outlookVersion}]).holdout.common.outlook.n,1)
+})

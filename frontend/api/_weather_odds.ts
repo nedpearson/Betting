@@ -63,7 +63,7 @@ async function hourlyUrl(city: City): Promise<string> {
   });
 }
 
-function openMeteoUrl(city: City) {
+export function openMeteoUrl(city: City) {
   return 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
     latitude: String(city.lat), longitude: String(city.lon), hourly: 'temperature_2m', models: OPEN_METEO_MODELS.join(','),
     temperature_unit: 'fahrenheit', timezone: 'GMT', past_days: '1', forecast_days: '3',
