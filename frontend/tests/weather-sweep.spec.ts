@@ -153,8 +153,9 @@ test('no headline for stale inputs, ties, conflicting evidence or inconsistent t
 async function autoSession(page: Page, failure?: 'quota' | 'provider') {
   const calls: string[] = []
   await privateOwnerFixture(page)
-  await page.clock.install({time:new Date(Date.parse(asOf) - 60000)})
-  await page.clock.pauseAt(new Date(asOf))
+  // Let the lazy owner view mount and render using a running clock. Advance
+  // the inter-scan timer without freezing React's startup or input handlers.
+  await page.clock.install({time:new Date(asOf)})
   await page.route('**/api/markets?view=matched*', async route => {
     const city = new URL(route.request().url()).searchParams.get('city')!
     calls.push(city)
@@ -179,9 +180,9 @@ test('owner starts at most three automatic sweeps with a 90-second wait between 
   const {calls} = await autoSession(page)
   for (const round of [1,2]) {
     await expect(page.getByText('Auto-review · '+round+' of 3 complete · Waiting 90 seconds')).toBeVisible()
-    await page.clock.fastForward(89999)
+    await page.clock.fastForward(85000)
     expect(calls).toHaveLength(4 * round)
-    await page.clock.fastForward(1)
+    await page.clock.fastForward(5001)
   }
   await expect(page.getByText('Auto-review complete · 3 scans')).toBeVisible()
   await page.clock.fastForward(180000)
