@@ -33,7 +33,8 @@ function Comparison({line, review}: {line: WeatherLine; review: Review}) {
   </div>;
 }
 
-export function WeatherPicks({items, review, owner}: {items: WeatherItem[]; review: Review; owner?: boolean}) {
+export function WeatherPicks({items, review, stations}: {items: WeatherItem[]; review: Review; stations: {event:string; status:string}[]}) {
+  const owner = stations.length > 0;
   if (!items.length && !owner) return null;
   const gaps = items.flatMap(i => i.gap ? [i.gap] : []);
   const { picks, watch } = weatherLeaders(items);
@@ -55,8 +56,9 @@ export function WeatherPicks({items, review, owner}: {items: WeatherItem[]; revi
       <strong className="text-white">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks'}</strong>
       <p className="mt-1 text-slate-300">The live weather model still needs validation against settled contracts.</p>
     </div>}
+    {owner && <p className="text-xs leading-relaxed text-slate-300">MinuteTemp today · {stations.map(s => weatherCityLabel(s.event)+' '+s.status).join(' · ')}</p>}
     <WeatherGaps rows={gaps} review={review}/>
-    {owner && !gaps.length && <p className="text-sm text-sky-200">MinuteTemp · No qualifying gap yet. Checking today’s highs in New York, Chicago, Miami and Los Angeles while this view is open.</p>}
+    {owner && !gaps.length && <p className="text-sm text-sky-200">No qualifying MinuteTemp gap yet. Prices refresh every 15 seconds while this view is open.</p>}
     {watch.length > 0 && <>
       <div>
         <h4 className="font-semibold text-sky-200">Other forecasts · Research only</h4>

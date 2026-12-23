@@ -396,8 +396,10 @@ export function weatherConflict(p: number | null, market: number | null, opts: {
   // day's peak has passed, or the day hasn't started (a forecast a day out can be a few
   // degrees off), or by 40+ points at any time, it most likely reflects a reading
   // the model has not seen; never flag that as an edge.
-  const gapAbs = p !== null && market !== null ? Math.abs(p - market) : 0;
-  return gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed || !!opts.dayAhead));
+  if (p === null || market === null) return false;
+  // Include exact decimal boundaries despite binary floating-point subtraction.
+  const gapAbs = Math.abs(p - market) + 1e-10;
+  return gapAbs >= 0.4 || (gapAbs >= 0.25 && (market >= 0.9-1e-10 || market <= 0.1+1e-10 || opts.peakPassed === true || opts.dayAhead === true));
 }
 
 /** Identical edge filters for the legacy model and alternative research inputs. */

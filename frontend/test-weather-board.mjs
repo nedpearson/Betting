@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { priceWeatherContract, localDay, CITIES } from './src/weatherOdds.ts';
+import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
 import { weatherItem, weatherLeaders, topGaps, weatherGap } from './src/weatherBoard.ts';
 
@@ -94,7 +94,7 @@ test('MinuteTemp direction is specific to today, a verified ladder, and a fresh 
   assert.equal(no.check().gap.ask,.55);
   assert.equal(no.check().gap.net,.105);
   for(const change of [
-    d=>delete d.minute_board, d=>d.minute_board.high_f=75, d=>d.minute_board.markets.pop(),
+    d=>d.model.public_high_conflict=true, d=>delete d.minute_board, d=>d.minute_board.high_f=75, d=>d.minute_board.markets.pop(),
     d=>d.model.readings='NWS', d=>d.model.current.source='NWS',
     d=>d.model.current.time='2026-12-21T17:06:01Z', d=>d.model.current.time='2026-12-21T16:46:00Z',
     d=>d.minute_board.markets[1].event_ticker='WRONG', d=>d.validation.status='other',
@@ -114,4 +114,12 @@ test('top five distinct tickers include related brackets, deterministic ties and
   assert.equal(weatherGap(.32,.45,.46,.57),null);
   assert.equal(weatherGap(.32,.45,.49,.55),null);
   assert.equal(weatherGap(.32,.45,.46,.55).lean,'NO');
+});
+
+test('decimal boundaries trigger the favorite and conflict guards',()=>{
+  assert.equal(weatherGap(.75,.8996,.9004,.1004),null);
+  assert.equal(weatherGap(null,.41,.42,.59),null);
+  assert.equal(weatherConflict(.7,.3,{}),true);
+  assert.equal(weatherConflict(.7,.3001,{}),false);
+  assert.equal(weatherConflict(.7,.45,{peakPassed:true}),true);
 });

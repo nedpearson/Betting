@@ -2,7 +2,7 @@
 // observation, the derived private scores, a credential, or an account field.
 import { CITIES, localDay, highDistribution, runningHigh, yesProbability, type City } from '../src/weatherOdds.js';
 import { analyze, MODEL, PROMPT_VERSION, reviewGate } from './_astra.mjs';
-import { minuteHighCheck } from '../src/minuteEvidence.js';
+import { minuteHighEvidence } from '../src/minuteEvidence.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
 import { guidance, publicOutlookEvidence, outlookResult } from './_outlook.js';
 import { metarCheck } from './_metarCheck.js';
@@ -89,7 +89,8 @@ async function capture(req: any, city: City, key: string, sweep:boolean) {
   const review = !model ? 'public_inputs_missing' : !analysis?.review ? analysis?.code || 'unavailable'
     : !fresh ? 'expired' : analysis.review.flag;
   const reviewedModel = review === 'clear' && fresh && analysis?.review ? model : null;
-  const checked = minuteHighCheck(mt, city.key, at);
+  const evidence = minuteHighEvidence(mt, city.key, at);
+  const checked = evidence && !evidence.wrongStation ? evidence.summary : null;
   const conflict = !!checked && checked.report !== null && checked.report !== checked.rounded;
   const minute = checked && !conflict ? currentHigh(plan, mt, at) : null;
   // Disjoint running-high ranges are a conflict. No averaging away disagreement.

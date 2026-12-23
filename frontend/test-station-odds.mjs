@@ -231,7 +231,8 @@ test('discarding a stale private snapshot also drops its reports and forecast we
 });
 
 test('top gaps require a complete owner-only ladder with verified terms for this climate day', async t => {
-  const state = await fixture(t,readings(),high);
+  const pages = [...readings(), ...readings(), page(row(175),row(115),row(55,15))];
+  const state = await fixture(t,pages,high);
   state.brackets = [44,45,47,49,51,52].map((v,i) => {
     const phrase = i===0 ? 'less than 45' : i===5 ? 'greater than 52' : 'between '+v+'-'+(v+1);
     return {
@@ -250,6 +251,13 @@ test('top gaps require a complete owner-only ladder with verified terms for this
   assert.ok(!(await state.run(false,true)).body.minute_board);
   assert.ok(!(await state.run(true,false)).body.minute_board);
   state.now+=16000;
-  state.brackets[1].rules_primary=state.brackets[1].rules_primary.replace('CLIMDW','CLIORD');
+  const rules = state.brackets[1].rules_primary;
+  state.brackets[1].rules_primary=rules.replace('CLIMDW','CLIORD');
   assert.ok(!(await state.run(true,true)).body.minute_board);
+  state.now+=16000;
+  state.brackets[1].rules_primary=rules;
+  const conflict=(await state.run(true,true)).body;
+  assert.equal(conflict.model.public_high_conflict,true);
+  assert.ok(!conflict.minute_board);
+  assert.ok(conflict.contracts.every(c=>!Object.hasOwn(c,'without_minutetemp_yes')));
 });

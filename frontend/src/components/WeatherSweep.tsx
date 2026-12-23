@@ -143,7 +143,7 @@ export function WeatherSweep({visible = true}: {visible?: boolean}) {
             stopped = true
           // A provider failure may be embedded in an otherwise successful snapshot.
           const review = data?.outlook?.review ?? data?.review
-          if (!response.ok || (automatic && (code || !['clear','gap','sensitive','conflict'].includes(review))))
+          if (!response.ok || (automatic && (code || !['clear','gap','sensitive','conflict','public_inputs_missing','expired'].includes(review))))
             save(city, {message:studyReason(code ?? review, response.status)})
           else if (!validStudy(data, city, CITIES[city].station) || !bracketLabels(data) || data.records.some((r: {version?: string}) => r.version !== 'weather-outlook-v1'))
             save(city, {message:'Snapshot could not be verified'})

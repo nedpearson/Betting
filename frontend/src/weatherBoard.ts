@@ -13,9 +13,9 @@ export type WeatherLine = Comparison & (
 );
 // Display-only direction. Never turn this into an order side or a validated pick.
 export function weatherGap(p: number, bid: number, ask: number, noAsk: number) {
-  if (!(p >= 0 && p <= 1 && bid > 0 && bid < ask && ask < 1 && ask-bid <= .03000001 &&
+  if (![p,bid,ask,noAsk].every(Number.isFinite) || !(p >= 0 && p <= 1 && bid > 0 && bid < ask && ask < 1 && ask-bid <= .03000001 &&
         Math.abs(noAsk+bid-1) < 1e-8)) return null;
-  const midpoint = (bid+ask)/2;
+  const midpoint = Number(((bid+ask)/2).toFixed(10));
   const yes = midpoint > .1 ? pickValue(p,ask) : null;
   const no = midpoint < .9 ? pickValue(1-p,noAsk) : null;
   const lean = (yes?.net ?? -1) >= (no?.net ?? -1) ? 'YES' as const : 'NO' as const;
@@ -33,7 +33,11 @@ export type GapRow = NonNullable<ReturnType<typeof weatherGap>> & {
 export function topGaps(rows: GapRow[]) {
   const seen = new Set<string>();
   return [...rows].sort((a,b) => b.net - a.net || a.ticker.localeCompare(b.ticker))
-    .filter(row => !seen.has(row.ticker) && seen.add(row.ticker)).slice(0,5);
+    .filter(row => {
+      if (seen.has(row.ticker)) return false;
+      seen.add(row.ticker);
+      return true;
+    }).slice(0,5);
 }
 
 export type WeatherStatus = 'waiting' | 'missing' | 'conflict' | 'checked';
@@ -50,7 +54,7 @@ export function weatherItem(market: Market, data?: Screen | null, loading = fals
       row.gap == null || row.yes_ask == null || row.no_ask == null || row.yes_bid == null) return missing;
   const day = climateDay(market.ticker, city);
   if (!day || city.key !== data.city.key || (market.event_ticker && market.event_ticker !== data.event)) return missing;
-  if (row.conflict || data.partition === 'conflict' || data.model.minute_high_conflict) {
+  if (row.conflict || data.partition === 'conflict' || data.model.minute_high_conflict || data.model.public_high_conflict) {
     const date = new Date(day.date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
     return {status:'conflict', rank:1, held:city.name.split(' (')[0]+' '+date};
   }

@@ -41,10 +41,18 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const stationEvents = ownerBoard ? minuteCities.map(key => localDay(CITIES[key], Date.now()).event) : [];
   const oddsFor = useWeatherOddsMany([...stationEvents, ...trackedMarkets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker)]);
   const trackedIds = new Set(trackedMarkets.map(m => m.ticker));
-  const extra = stationEvents.flatMap(event => {
-    const odds = oddsFor(event);
-    const rows = odds?.data?.minute_board?.markets;
-    if (odds?.error || !Array.isArray(rows) || rows.length !== 6) return [];
+  const stationChecks = stationEvents.map(event => {
+    const odds = oddsFor(event), data = odds?.data;
+    const status = odds?.loading ? 'checking' : !data || odds?.error ? 'unavailable'
+      : data.partition === 'conflict' || data.model.minute_high_conflict || data.model.public_high_conflict ? 'conflict'
+      : data.model.readings !== 'minuteTemp' ? 'no current high'
+      : data.partition !== 'clear' || data.minute_board?.markets?.length !== 6 ? 'unverified'
+      : !(Date.now() - Date.parse(data.quotes_fetched_at) < 90000) ? 'stale'
+      : '6 brackets';
+    return {event, status, rows:data?.minute_board?.markets};
+  });
+  const extra = stationChecks.flatMap(({event,status,rows}) => {
+    if (status !== '6 brackets' || !Array.isArray(rows)) return [];
     return rows.filter(m => m?.event_ticker === event && typeof m.ticker === 'string' &&
       m.ticker.startsWith(event+'-') && !trackedIds.has(m.ticker));
   });
@@ -124,7 +132,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       </p>
     </div>
     {likelyOnly && !winners.length && weatherItems.length > 0 && <button type="button" className="min-h-11 text-sm font-semibold text-sky-200" onClick={() => setLikelyOnly(false)}>Show weather comparisons</button>}
-    {!likelyOnly && <WeatherPicks items={weatherItems} review={review} owner={ownerBoard && (category === 'All' || category === 'Weather') && !query.trim()}/>}
+    {!likelyOnly && <WeatherPicks items={weatherItems} review={review} stations={(category === 'All' || category === 'Weather') && !query.trim() ? stationChecks : []}/>}
     {ownerBoard && onWeather && <div hidden={likelyOnly || (category !== 'All' && category !== 'Weather')}><WeatherSweep visible={!likelyOnly && (category === 'All' || category === 'Weather')}/></div>}
     <ModelAudit owner={ownerBoard} />
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={() => onBrowse()} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
