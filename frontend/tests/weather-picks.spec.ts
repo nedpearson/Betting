@@ -16,7 +16,7 @@ const brackets = [
   ['T81', '82° or above', 'greater', 81, null],
 ] as const
 
-async function board(page: Page, conflict = false) {
+async function board(page: Page, conflict = false, skipTracked = false) {
   await privateOwnerFixture(page)
   await page.clock.setFixedTime(new Date(asOf))
   await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort())
@@ -32,7 +32,7 @@ async function board(page: Page, conflict = false) {
       ticker: event + '-' + suffix, label, strike_type, floor_strike, cap_strike, status: 'active', close_time: close,
       yes_bid: bid / 100, yes_ask: ask / 100, no_bid: (100 - ask) / 100, no_ask: (100 - bid) / 100,
       model_yes, market_yes, gap: model_yes - market_yes, conflict: conflict && i === 4,
-      pick: null, holdReason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.',
+      without_minutetemp_yes: i===3 ? .5 : undefined, pick: null, holdReason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.',
     }
   })
   const markets = contracts.map(c => ({
@@ -53,7 +53,7 @@ async function board(page: Page, conflict = false) {
       return route.fulfill({ status: 403, json: {} })
     }
     if (view === 'weather_odds' && params.get('ticker') === event) return route.fulfill({ json: {
-      event, retrieved: asOf, quotes_fetched_at: asOf, contracts, validation: { status: 'research_only', reason: contracts[0].holdReason },
+      minute_board:{high_f:75.5,markets},event, retrieved: asOf, quotes_fetched_at: asOf, contracts, validation: { status: 'research_only', reason: contracts[0].holdReason },
       city: { key: 'mia', name: 'Miami', station: 'KMIA' },
       climate_day: { date: '2026-12-21', start: '2026-12-21T05:00:00.000Z', end: '2026-12-22T05:00:00.000Z' },
       sources: { kalshi: true, minutetemp: true, nws_observations: true, nws_hourly: true, open_meteo: true },
@@ -70,7 +70,7 @@ async function board(page: Page, conflict = false) {
     } })
     if (view) return route.fulfill({ status: 503, json: {} })
     // Both one-sided tails arrive ahead of the more informative brackets.
-    return route.fulfill({ json: { markets: [markets[5], markets[0], ...markets.slice(1, 5)] } })
+    return route.fulfill({ json: { markets: skipTracked ? [] : [markets[5], markets[0], ...markets.slice(1, 5)] } })
   })
   await page.goto('/')
   const picks = page.getByRole('region', { name: 'Weather picks', exact: true })
@@ -83,7 +83,17 @@ test('a clean weather bracket leads research, stays available in Weather and ope
   const { picks, posts } = await board(page)
   await expect(picks).toContainText(/Research only/i)
   await expect(picks).toContainText('Miami')
-  const review = picks.getByRole('button', { name: /Review/i })
+  const gaps = picks.getByRole('region',{name:'Top MinuteTemp gaps'})
+  const ranks = gaps.getByRole('listitem')
+  await expect(ranks).toHaveCount(2)
+  await expect(ranks.first()).toContainText('Lean YES')
+  await expect(ranks.first()).toContainText('+11.5¢ net')
+  await expect(ranks.first()).toContainText('MinuteTemp high so far 75.5°F')
+  await expect(ranks.first()).toContainText('+10.0 pts')
+  await expect(ranks.last()).toContainText('Lean NO')
+  await expect(ranks.last()).toContainText('78% model chance for NO vs 70¢ ask')
+  await expect(gaps).toContainText('outcomes are linked')
+  const review = ranks.first().getByRole('button', { name: /Review/i })
   await expect(review).toBeVisible()
   await page.getByRole('button', { name: 'Weather', exact: true }).click()
   await expect(page.getByText('Daily high forecasts · Four cities', { exact: true })).toBeVisible()
@@ -110,5 +120,15 @@ test('a 41.2-point Miami conflict explains the hold and suppresses every watch c
   await expect(picks.getByRole('button', { name: /Review|Watch/i })).toHaveCount(0)
   await expect(page.locator('[aria-label$="quote, model pick"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Likely winners only/ })).toContainText('0')
+  expect(posts).toEqual([])
+})
+
+test('a missing tracked station still has all six contracts and expiring research gaps', async ({page})=>{
+  const {picks,posts} = await board(page,false,true)
+  const gaps = picks.getByRole('region',{name:'Top MinuteTemp gaps'})
+  await expect(gaps.getByRole('listitem')).toHaveCount(2)
+  await expect(picks).toContainText('6 open daily high contracts')
+  await page.clock.setFixedTime(new Date(Date.parse(asOf)+91000))
+  await expect(gaps).toBeHidden()
   expect(posts).toEqual([])
 })

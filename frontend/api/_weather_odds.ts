@@ -1,6 +1,7 @@
 // Information-only odds for Kalshi daily-high weather markets. Read-only public data
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
-import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
+import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, localDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
+import { ladder } from './_weatherLadder.mjs';
 import { minuteHighEvidence } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
 import { normalizeContract } from './_terminal.js';
@@ -163,8 +164,28 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const baseline = high && !evidence.wrongStation && !disagreement && sources.nws_observations && model?.readings === 'minuteTemp' &&
       model.running?.report === high.report && quotedAt <= now && now - quotedAt < 15000
       ? highDistribution(publicInputs) : null;
+    // Only promote a same-day MinuteTemp comparison after verifying all six
+    // Kalshi settlement rules. Expose enough to cover holes in the tracked list.
+    let minuteBoard;
+    if (high && !evidence?.wrongStation && !disagreement && model?.readings === 'minuteTemp' &&
+        model.current?.source === 'minuteTemp' && model.running?.report === high.report &&
+        quotedAt <= now && now - quotedAt < 15000 && now < day.end - 60000 &&
+        raw.every((m: any) => m.status === 'active' && !m.result && !m.settlement_ts &&
+          !m.expiration_value && Date.parse(m.open_time) <= now)) {
+      try {
+        ladder(localDay(city, now), k.v?.feed);
+        minuteBoard = {
+          high_f: high.high,
+          markets: contracts.map(({ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread}) => ({
+            ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread,
+            category:'Weather', is_stale:false, fetched_at:k.v!.fetchedAt,
+          })),
+        };
+      } catch { /* Unrecognized terms stay off the shortlist. */ }
+    }
     const pricing = { peakPassed: peakPassed(day, now), dayAhead: now < day.start };
     const result = {
+      ...(minuteBoard && {minute_board: minuteBoard}),
       event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources, nws_coverage,
       validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },
       city: { key: city.key, name: city.name, station: city.station },

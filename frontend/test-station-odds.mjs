@@ -229,3 +229,27 @@ test('discarding a stale private snapshot also drops its reports and forecast we
   assert.equal(body.model.readings,'NWS');
   assert.deepEqual(body.model.dist,reference.model.dist);
 });
+
+test('top gaps require a complete owner-only ladder with verified terms for this climate day', async t => {
+  const state = await fixture(t,readings(),high);
+  state.brackets = [44,45,47,49,51,52].map((v,i) => {
+    const phrase = i===0 ? 'less than 45' : i===5 ? 'greater than 52' : 'between '+v+'-'+(v+1);
+    return {
+      ticker:event+'-'+(i===0?'T45':i===5?'T52':'B'+(v+.5)), market_type:'binary',
+      open_time:iso(-60),strike_type:i===0?'less':i===5?'greater':'between',
+      floor_strike:i===0?null:v,cap_strike:i===5?null:v+1,
+      rules_primary:'If the maximum temperature recorded at Chicago (CLIMDW) for Dec 20, 2026, is '+phrase+
+        '° fahrenheit according to The Weather Company, then the market resolves to Yes.',
+    };
+  });
+  const data=(await state.run(true,true)).body;
+  assert.equal(data.minute_board.high_f,48);
+  assert.equal(data.minute_board.markets.length,6);
+  assert.equal(data.minute_board.markets[1].ticker,ticker);
+  assert.equal(data.minute_board.markets[1].fetched_at,data.quotes_fetched_at);
+  assert.ok(!(await state.run(false,true)).body.minute_board);
+  assert.ok(!(await state.run(true,false)).body.minute_board);
+  state.now+=16000;
+  state.brackets[1].rules_primary=state.brackets[1].rules_primary.replace('CLIMDW','CLIORD');
+  assert.ok(!(await state.run(true,true)).body.minute_board);
+});

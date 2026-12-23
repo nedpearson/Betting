@@ -5,10 +5,11 @@ import type { Market, Opportunity } from './types';
 import { quoteNumber } from './quoteMath.ts';
 
 type WeatherRow = ReturnType<typeof import('./weatherOdds').priceWeatherContract> & {
-  status: string; close_time: string | null;
+  status: string; close_time: string | null; without_minutetemp_yes?: number;
 };
 type WeatherSnapshot = {
   validation?: { status?: string; reason?: string };
+  minute_board?: { high_f: number; markets: Market[] };
   retrieved: string;
   quotes_fetched_at: string;
   event: string;
@@ -20,7 +21,7 @@ type WeatherSnapshot = {
     minute_high_conflict?: { source: string; rounded: number; report: number };
     forecast?: { models: number; mu: number; sigma: number } | null;
     running_high?: { lo: number; hi: number } | null;
-    current?: { time: string; f: number } | null;
+    current?: { time: string; f: number; source?: string } | null;
   };
   contracts: WeatherRow[];
 };
