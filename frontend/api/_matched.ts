@@ -1,8 +1,8 @@
-// Manual owner research only. The public review never receives the private
+// Owner-initiated research only. The public review never receives the private
 // observation, the derived private scores, a credential, or an account field.
-import { CITIES, climateDay, highDistribution, runningHigh, yesProbability, type City } from '../src/weatherOdds.js';
+import { CITIES, localDay, highDistribution, runningHigh, yesProbability, type City } from '../src/weatherOdds.js';
 import { analyze, MODEL, PROMPT_VERSION, reviewGate } from './_astra.mjs';
-import { minuteHighCheck } from '../src/minuteEvidence.js';
+import { minuteHighEvidence } from '../src/minuteEvidence.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
 import { guidance, publicOutlookEvidence, outlookResult } from './_outlook.js';
 import { metarCheck } from './_metarCheck.js';
@@ -11,14 +11,6 @@ import { digest, iso, ladder } from './_weatherLadder.mjs';
 import { captureDepth } from '../scripts/forward-depth.mjs';
 
 const dateStamp = (s: unknown) => typeof s === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(s) ? Date.parse(s) : NaN;
-const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-function localDay(city: City, now: number) {
-  // Climate day is fixed local standard time, including after UTC midnight.
-  const d = new Date(now + city.lstOffset * 3600000);
-  const event = city.series + '-' + iso(+d).slice(2, 4) + month[d.getUTCMonth()].toUpperCase() + iso(+d).slice(8, 10);
-  return { city, event, day: climateDay(event, city)!,
-    dateLabel: month[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() };
-}
 type Plan = ReturnType<typeof localDay>;
 const liquid = (book: any, at: number) => {
   const t = dateStamp(book?.observedAt);
@@ -97,7 +89,8 @@ async function capture(req: any, city: City, key: string, sweep:boolean) {
   const review = !model ? 'public_inputs_missing' : !analysis?.review ? analysis?.code || 'unavailable'
     : !fresh ? 'expired' : analysis.review.flag;
   const reviewedModel = review === 'clear' && fresh && analysis?.review ? model : null;
-  const checked = minuteHighCheck(mt, city.key, at);
+  const evidence = minuteHighEvidence(mt, city.key, at);
+  const checked = evidence && !evidence.wrongStation ? evidence.summary : null;
   const conflict = !!checked && checked.report !== null && checked.report !== checked.rounded;
   const minute = checked && !conflict ? currentHigh(plan, mt, at) : null;
   // Disjoint running-high ranges are a conflict. No averaging away disagreement.

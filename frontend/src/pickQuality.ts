@@ -5,10 +5,11 @@ import type { Market, Opportunity } from './types';
 import { quoteNumber } from './quoteMath.ts';
 
 type WeatherRow = ReturnType<typeof import('./weatherOdds').priceWeatherContract> & {
-  status: string; close_time: string | null;
+  status: string; close_time: string | null; without_minutetemp_yes?: number;
 };
 type WeatherSnapshot = {
   validation?: { status?: string; reason?: string };
+  minute_board?: { high_f: number; markets: Market[] };
   retrieved: string;
   quotes_fetched_at: string;
   event: string;
@@ -17,10 +18,11 @@ type WeatherSnapshot = {
   model: {
     over: boolean;
     readings?: string;
+    public_high_conflict?: boolean;
     minute_high_conflict?: { source: string; rounded: number; report: number };
     forecast?: { models: number; mu: number; sigma: number } | null;
     running_high?: { lo: number; hi: number } | null;
-    current?: { time: string; f: number } | null;
+    current?: { time: string; f: number; source?: string } | null;
   };
   contracts: WeatherRow[];
 };
@@ -193,6 +195,7 @@ export function screenWeather<T extends WeatherSnapshot>(data: T, error: string 
   const partition = checkPartition(data, now);
   const high = data.model.minute_high_conflict;
   const conflict = partition === 'conflict' ? 'The model and market disagree on this day’s high. All brackets are held for review.'
+    : data.model.public_high_conflict ? 'An NWS observation exceeds the MinuteTemp high range. All brackets are held for review.'
     : high ? 'The MinuteTemp high and station report disagree. All brackets are held for review.' : null;
   const contracts = data.contracts.map(row => {
     const unavailable = common || contractWarning(data, row, now, market);

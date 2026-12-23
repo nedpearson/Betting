@@ -4,13 +4,19 @@
 
 **Find bets → Weather** lists verified picks separately from research comparisons. **Weather research → View weather picks and forecasts** opens the same list. The owner can still open the four-city scan after filtering by Weather. Opening the list never starts a paid review.
 
-**Weather to watch** shows up to three comparisons, one per city. Today comes first. Within each group, the ranking compares the model with each side’s ask, subtracts the existing fee allowance and 0.5¢ slippage, and orders the remaining differences from largest to smallest. A comparison requires a difference of at least 3¢ after allowances, a spread no wider than 3¢, a complete six-bracket forecast and fresh matching prices. A side against a market favorite of 90% or higher is excluded. The displayed difference is the model YES estimate minus the YES midpoint in percentage points, before costs. Review opens the exact contract with neither side selected.
+**Top 5 MinuteTemp gaps** refreshes while the owner’s Find bets view is visible. Each of the four supported stations has its own 15-second check, even when the general market list omits it. A station needs a fresh, matching MinuteTemp high and all six same-day Kalshi daily-high contracts with recognized settlement terms. A conflicting quote on the general market list still blocks the affected contract. **Other forecasts** keeps the public and day-ahead comparisons separate.
+
+Each research lean compares both sides at their respective asks. NO uses one minus the bracket probability. Subtract the ask, the existing one-contract fee allowance and 0.5¢ for slippage from the side’s modeled payout. Require at least 3¢ left, a spread at most 3¢ and no position against a 90% market favorite. Rank by this net gap and break ties by ticker. Rows sharing a city and day depend on the same high. The board shows fewer than five if fewer qualify. A high so far can still change. When available, the public comparison shows how the estimate changes with MinuteTemp, including eligible error corrections. Review opens the exact contract without selecting a side.
 
 The live weather model is still under evaluation. No approved weather strategy was added. A sharp disagreement in a complete distribution or conflicting high readings can withhold a whole day. Missing, stale or one-sided quotes cannot enter the watchlist. The estimated high range includes uncertainty in measurement and sampling.
 
 ## Daily highs
 
 In **Find bets → Daily high forecasts · Four cities**, the owner can run **Scan four cities with Astra**. One manual scan can make up to four billable reviews. Opening the page makes none. Canceling stops the remaining work. It cannot reverse a request already sent. Export the snapshots before rescanning.
+
+**Start auto-review** runs one scan now and two more with 90 seconds between the end of one and the next start. Each activation allows up to 12 paid requests with two cities in progress at a time. Stop, close the panel, leave the view or hide the tab to end the session. A failed request or provider error stops new reviews. Each round replaces the prior round. There is no background job or persisted activation.
+
+**Top 5 Astra-reviewed gaps** uses the same costs and ranking on the private snapshots from that round. A clear public review and a corroborated, complete forecast are required. The displayed comparison shows the chance on the chosen side under the assumption that the measured high holds. The ranked estimate also includes the remaining forecast. Neutral review links on the live board keep the latest prices separate from these fixed snapshots.
 
 The scan checks the six high-temperature brackets in each of New York, Chicago, Miami and Los Angeles. It validates the climate day, terms and active contracts, then retrieves the books again after review. Each city gets its own timestamp. A headline expires after 90 seconds or sooner if its observation expires or the contract closes.
 
@@ -53,4 +59,4 @@ npx playwright test tests/weather-sweep.spec.ts tests/quarter-forecast.spec.ts
 node scripts/quarter-forecast.mjs data/quarters | cmp - src/quarterForecast.json
 ```
 
-To roll back the weather picks display, restore the deployment at commit `fc52caa`. To remove the earlier four-city scan too, use `90e3f60`. No database migration is required. Keep existing private exports for replay with the corresponding version of the scoring scripts.
+To roll back the weather picks display, restore the deployment at commit `10c6db2` for the previous three-city watchlist, or `fc52caa` to remove the watchlist. To remove the earlier four-city scan too, use `90e3f60`. No database migration is required. Keep existing private exports for replay with the corresponding version of the scoring scripts.

@@ -1,6 +1,7 @@
 // Information-only odds for Kalshi daily-high weather markets. Read-only public data
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
-import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
+import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, localDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
+import { ladder } from './_weatherLadder.mjs';
 import { minuteHighEvidence } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
 import { normalizeContract } from './_terminal.js';
@@ -163,14 +164,39 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const baseline = high && !evidence.wrongStation && !disagreement && sources.nws_observations && model?.readings === 'minuteTemp' &&
       model.running?.report === high.report && quotedAt <= now && now - quotedAt < 15000
       ? highDistribution(publicInputs) : null;
+    // Only promote a same-day MinuteTemp comparison after verifying all six
+    // Kalshi settlement rules. Expose enough to cover holes in the tracked list.
+    // Sampling can miss a short peak. A reliably higher measured temperature,
+    // even on a partially covered day, contradicts the private running high.
+    const publicHighConflict = model?.readings === 'minuteTemp' && model.running &&
+      parseNwsObservations(obs.v?.body, day.start, day.end, now).some(o => o.lo > model.running!.hi + 1e-8);
+    let minuteBoard;
+    if (!publicHighConflict && high && !evidence?.wrongStation && !disagreement && model?.readings === 'minuteTemp' &&
+        model.current?.source === 'minuteTemp' && model.running?.report === high.report &&
+        quotedAt <= now && now - quotedAt < 15000 && now < day.end - 60000 &&
+        raw.every((m: any) => m.status === 'active' && !m.result && !m.settlement_ts &&
+          !m.expiration_value && Date.parse(m.open_time) <= now)) {
+      try {
+        ladder(localDay(city, now), k.v?.feed);
+        minuteBoard = {
+          high_f: high.high,
+          markets: contracts.map(({ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread}) => ({
+            ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread,
+            category:'Weather', is_stale:false, fetched_at:k.v!.fetchedAt,
+          })),
+        };
+      } catch { /* Unrecognized terms stay off the shortlist. */ }
+    }
     const pricing = { peakPassed: peakPassed(day, now), dayAhead: now < day.start };
     const result = {
+      ...(minuteBoard && {minute_board: minuteBoard}),
       event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources, nws_coverage,
       validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },
       city: { key: city.key, name: city.name, station: city.station },
       climate_day: { date: day.date, start: new Date(day.start).toISOString(), end: new Date(day.end).toISOString() },
       model: model && {
         ...(disagreement && { minute_high_conflict: disagreement }),
+        ...(publicHighConflict && { public_high_conflict: true }),
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current, readings: model.readings,
         running_high: model.running, forecast: model.blend, models: model.models, warnings: model.warnings,
         forecast_inputs: { ...model.forecast_inputs, nws_fetched_at: hourly.v?.fetchedAt ?? null, open_meteo_fetched_at: om.v?.fetchedAt ?? null },
@@ -179,7 +205,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
         const source = byTicker.get(row.ticker);
         // Compare this exact YES bracket only. The client rechecks book freshness
         // and agreement with the selected market before showing a change.
-        const paired = baseline?.running && baseline.blend && source && row.ticker.startsWith(event + '-') &&
+        const paired = !publicHighConflict && baseline?.running && baseline.blend && source && row.ticker.startsWith(event + '-') &&
           row.model_yes !== null && !row.conflict &&
           (source.status === 'active' || source.status === 'open') && source.close_time && Date.parse(source.close_time) > now &&
           row.yes_bid !== null && row.yes_ask !== null && row.yes_bid > 0 && row.yes_bid < row.yes_ask && row.yes_ask < 1 &&

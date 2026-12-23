@@ -35,6 +35,16 @@ export function climateDay(ticker: string, city: City): { date: string; start: n
   return { date: `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`, start, end: start + 86400000 };
 }
 
+export const minuteCities = ['nyc', 'chi', 'mia', 'lax'] as const;
+const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+export function localDay(city: City, now: number) {
+  // Climate day is fixed local standard time, including after UTC midnight.
+  const d = new Date(now + city.lstOffset * 3600000);
+  const event = city.series + '-' + d.toISOString().slice(2, 4) + month[d.getUTCMonth()].toUpperCase() + d.toISOString().slice(8, 10);
+  return { city, event, day: climateDay(event, city)!,
+    dateLabel: month[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear() };
+}
+
 // ---------- math ----------
 export function normCdf(z: number): number {
   // Abramowitz-Stegun 7.1.26 via erf; error < 1.5e-7
@@ -381,6 +391,17 @@ export function peakPassed(day: { start: number; end: number }, now: number) {
   return now >= day.start + 17 * 3600000;
 }
 
+export function weatherConflict(p: number | null, market: number | null, opts: { peakPassed?: boolean; dayAhead?: boolean }) {
+  // When the market contradicts the model by 25+ points and it is nearly settled, the
+  // day's peak has passed, or the day hasn't started (a forecast a day out can be a few
+  // degrees off), or by 40+ points at any time, it most likely reflects a reading
+  // the model has not seen; never flag that as an edge.
+  if (p === null || market === null) return false;
+  // Include exact decimal boundaries despite binary floating-point subtraction.
+  const gapAbs = Math.abs(p - market) + 1e-10;
+  return gapAbs >= 0.4 || (gapAbs >= 0.25 && (market >= 0.9-1e-10 || market <= 0.1+1e-10 || opts.peakPassed === true || opts.dayAhead === true));
+}
+
 /** Identical edge filters for the legacy model and alternative research inputs. */
 export function priceWeatherContract(c: ContractRow, p: number | null, opts: { peakPassed?: boolean; dayAhead?: boolean } = {}) {
   if (p !== null && (!Number.isFinite(p) || p < 0 || p > 1)) p = null;
@@ -388,12 +409,7 @@ export function priceWeatherContract(c: ContractRow, p: number | null, opts: { p
   const yb = num(c.yes_bid), ya = num(c.yes_ask);
   const market = yb !== null && ya !== null && ya >= yb ? (yb + ya) / 2 : ya ?? null;
   let pick: 'YES' | 'NO' | null = null;
-  // When the market contradicts the model by 25+ points and it is nearly settled, the
-  // day's peak has passed, or the day hasn't started (a forecast a day out can be a few
-  // degrees off), or by 40+ points at any time, it most likely reflects a reading
-  // the model has not seen; never flag that as an edge.
-  const gapAbs = p !== null && market !== null ? Math.abs(p - market) : 0;
-  const conflict = gapAbs >= 0.4 || (gapAbs >= 0.25 && (market! >= 0.9 || market! <= 0.1 || !!opts.peakPassed || !!opts.dayAhead));
+  const conflict = weatherConflict(p, market, opts);
   if (e && !conflict) {
     const y = e.yes?.edgeAfterFee ?? -1, n = e.no?.edgeAfterFee ?? -1;
     if (Math.max(y, n) >= 0.03) pick = y >= n ? 'YES' : 'NO';

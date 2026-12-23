@@ -1,14 +1,15 @@
-import {useEffect, useRef, useState} from 'react'
-import {CITIES, climateDay} from '../weatherOdds'
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {CITIES, climateDay, minuteCities as cities, peakPassed, weatherConflict} from '../weatherOdds'
+import {weatherGap, type GapRow} from '../weatherBoard'
+import {WeatherGaps} from './WeatherGaps'
 import {pct} from '../oddsReasoning'
 import {bracketLabels, Coverage, download, studyReason, validStudy, type Study} from './WeatherStudy'
 
-const cities = ['nyc', 'chi', 'mia', 'lax']
 type Result = {study: Study} | {message: string}
 const timestamp = (s?: string | null) => typeof s === 'string' && /Z$/.test(s) ? Date.parse(s) : NaN
 
 // A snapshot remains exportable after its forecast is too old to headline.
-function forecast(study: Study, city: string, now: number): {text: string; outlook?: number[]} {
+function forecast(study: Study, city: string, now: number): {text: string; outlook?: number[]; gaps?: GapRow[]; held?: boolean} {
   const {records, asOf, review, outlook} = study
   const useOutlook = !!outlook && outlook.status !== 'missing_forecast'
   if (study.minuteConflict || outlook?.status === 'conflict') return {text:'High readings disagree'}
@@ -45,33 +46,90 @@ function forecast(study: Study, city: string, now: number): {text: string; outlo
   const best = Math.max(...probabilities)
   const text = probabilities.filter(p => Math.abs(best-p) < 1e-9).length !== 1 ? 'Tied forecast'
     : labels[probabilities.indexOf(best)]+' · '+pct(best)+(useOutlook ? ' multi-model' : ' hybrid')
-  return {text, outlook:useOutlook ? probabilities : undefined}
+  const result = {text, outlook:useOutlook ? probabilities : undefined}
+  // Each complete, reviewed station is one distribution. Never rescue a
+  // sibling contract when a credible quote contradicts that distribution.
+  if (Math.abs(records.reduce((sum,r) => sum + r.probs.minutetemp!, 0)-1) > 1e-6 ||
+      records.some((r,i) => r.yesBid !== null && r.yesAsk !== null &&
+        weatherConflict(probabilities[i],(r.yesBid+r.yesAsk)/2,{peakPassed:peakPassed(day,at)})))
+    return {...result, held:true}
+  const gaps = records.flatMap((r,i): GapRow[] => {
+    if (r.yesBid === null || r.yesAsk === null || !r.quoteAt || !r.minuteAt ||
+        now - timestamp(r.quoteAt) >= 90000 || now - timestamp(r.reviewedAt) >= 90000) return []
+    const gap = weatherGap(probabilities[i],r.yesBid,r.yesAsk,Number((1-r.yesBid).toFixed(4)))
+    return gap ? [{...gap,ticker:r.ticker,label:labels[i],observed:r.minuteAt,quoted:r.quoteAt,
+      evidence:{holdsYes:r.probs.minutetemp!,method:useOutlook ? 'Multi-model' : 'NWS hybrid'}}] : []
+  })
+  return {...result,gaps}
 }
 
-export function WeatherSweep() {
-  const active = useRef<AbortController | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [results, setResults] = useState<Record<string, Result>>({})
-  useEffect(() => () => active.current?.abort(), [])
+type Session = {controller: AbortController; automatic: boolean; timer?: number}
+function stop(session: Session | null) {
+  if (!session) return
+  window.clearTimeout(session.timer)
+  session.controller.abort()
+}
 
-  function cancel() {
-    active.current?.abort()
+export function WeatherSweep({visible = true}: {visible?: boolean}) {
+  const panel = useRef<HTMLDetailsElement>(null)
+  const active = useRef<Session | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [round, setRound] = useState(0)
+  const [notice, setNotice] = useState('')
+  const [results, setResults] = useState<Record<string, Result>>({})
+
+  const cancel = useCallback(() => {
+    if (active.current?.timer === undefined) setResults({})
+    if (active.current?.automatic) setNotice('Auto-review stopped.')
+    stop(active.current)
     active.current = null
+    setRound(0)
     setBusy(false)
-    setResults({})
+  }, [])
+  const stopAuto = useCallback(() => {
+    if (active.current?.automatic) cancel()
+  }, [cancel])
+  useLayoutEffect(() => { if (!visible) stopAuto() }, [visible, stopAuto])
+  useLayoutEffect(() => {
+    const check = () => { if (document.visibilityState !== 'visible') stopAuto() }
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('pagehide', stopAuto)
+    return () => {
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('pagehide', stopAuto)
+      stop(active.current)
+      active.current = null
+    }
+  }, [stopAuto])
+
+  function start(automatic: boolean) {
+    if (active.current || !visible) return
+    const session = {controller: new AbortController(), automatic}
+    active.current = session
+    setNotice('')
+    void scan(session, 1)
   }
 
-  async function scan() {
-    if (active.current) return
-    const controller = new AbortController()
-    active.current = controller
+  async function scan(session: Session, index: number) {
+    const {controller, automatic} = session
+    const ready = () => {
+      if (controller.signal.aborted || active.current !== session) return false
+      if (!automatic || (document.visibilityState === 'visible' && panel.current?.open && !panel.current.closest('[hidden]'))) return true
+      cancel()
+      return false
+    }
+    if (!ready()) return
+    session.timer = undefined
+    if (automatic) setRound(index)
     setBusy(true)
     setResults({})
     let next = 0, stopped = false
-    const save = (city: string, result: Result) =>
+    const save = (city: string, result: Result) => {
+      if (automatic && 'message' in result) stopped = true
       setResults(old => controller.signal.aborted ? old : {...old, [city]: result})
+    }
     async function worker() {
-      while (!controller.signal.aborted && !stopped && next < cities.length) {
+      while (!stopped && next < cities.length && ready()) {
         const city = cities[next++]
         try {
           const response = await fetch('/api/markets?'+new URLSearchParams({view:'matched',city,mode:'outlook'}), {
@@ -83,7 +141,10 @@ export function WeatherSweep() {
             ['insufficient_quota','rate_limited','unconfigured','permission_denied','model_not_found'].includes(value))
           if ([401,403,429].includes(response.status) || code)
             stopped = true
-          if (!response.ok) save(city, {message:studyReason(code, response.status)})
+          // A provider failure may be embedded in an otherwise successful snapshot.
+          const review = data?.outlook?.review ?? data?.review
+          if (!response.ok || (automatic && (code || !['clear','gap','sensitive','conflict','public_inputs_missing','expired'].includes(review))))
+            save(city, {message:studyReason(code ?? review, response.status)})
           else if (!validStudy(data, city, CITIES[city].station) || !bracketLabels(data) || data.records.some((r: {version?: string}) => r.version !== 'weather-outlook-v1'))
             save(city, {message:'Snapshot could not be verified'})
           else save(city, {study:data})
@@ -93,10 +154,16 @@ export function WeatherSweep() {
       }
     }
     await Promise.all([worker(), worker()])
-    if (controller.signal.aborted) return
-    for (const city of cities.slice(next)) save(city, {message:'Skipped after review limit or access error'})
-    active.current = null
+    if (!ready()) return
+    for (const city of cities.slice(next)) save(city, {message:automatic ? 'Skipped after review error' : 'Skipped after review limit or access error'})
     setBusy(false)
+    if (automatic && !stopped && index < 3) {
+      session.timer = window.setTimeout(() => void scan(session, index + 1), 90000)
+      return
+    }
+    active.current = null
+    setRound(0)
+    if (automatic) setNotice(stopped ? 'Auto-review stopped after an error.' : 'Auto-review complete · 3 scans')
   }
 
   const studies = Object.values(results).flatMap(r => 'study' in r ? [r.study] : [])
@@ -107,25 +174,42 @@ export function WeatherSweep() {
     return () => window.clearInterval(timer)
   }, [studies.length])
   const now = Date.now()
-  return <details className="rounded-2xl border border-slate-800 bg-slate-900/40 px-4 text-sm text-slate-300 [overflow-wrap:anywhere]">
+  const forecasts = new Map(cities.map(city => {
+    const result = results[city]
+    return [city, result && 'study' in result ? forecast(result.study, city, now) : null]
+  }))
+  const gaps = cities.flatMap(city => forecasts.get(city)?.gaps ?? [])
+  return <details ref={panel} onToggle={event => { if (!event.currentTarget.open) stopAuto() }}
+    className="rounded-2xl border border-slate-800 bg-slate-900/40 px-4 text-sm text-slate-300 [overflow-wrap:anywhere]">
     <summary className="min-h-11 cursor-pointer py-3 font-bold text-cyan-200">Daily high forecasts · Four cities</summary>
     <div className="space-y-3 pb-4">
       <p>Most likely daily high by city. MinuteTemp’s high is combined with an Astra-reviewed Open-Meteo forecast or, when unavailable, the NWS hybrid. Fixed snapshots for research only.</p>
       <p className="text-xs text-slate-400">Up to four paid Astra API requests per scan. Astra receives only public inputs. Canceling cannot undo requests already sent. Export before rescanning.</p>
-      {busy
-        ? <button type="button" onClick={cancel} className="min-h-11 rounded-xl border border-slate-600 px-3">Cancel scan</button>
-        : <button type="button" onClick={scan} className="min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 font-semibold text-cyan-200">Scan four cities with Astra</button>}
+      <p className="text-xs text-slate-300">Auto-review runs 3 scans with a 90-second wait after each completed scan, up to 12 paid Astra requests. Only the latest scan is kept. Closing this panel or hiding the view stops auto-review.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {busy || round > 0
+          ? <button type="button" onClick={cancel} className="min-h-11 rounded-xl border border-slate-600 px-3">{round ? 'Stop auto-review' : 'Cancel scan'}</button>
+          : <>
+            <button type="button" onClick={() => start(false)} className="min-h-11 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 font-semibold text-cyan-200">Scan four cities with Astra</button>
+            <button type="button" onClick={() => start(true)} className="min-h-11 rounded-xl border border-slate-600 px-3 font-semibold text-white">Start auto-review</button>
+          </>}
+        {round > 0 && <span role="status" className="text-xs text-cyan-200">Auto-review · {round} of 3 {busy ? 'in progress' : 'complete · Waiting 90 seconds'}</span>}
+        {notice && <span role="status" className="text-xs text-slate-300">{notice}</span>}
+      </div>
       {(busy || Object.keys(results).length > 0) && <>
         <p role="status" className="text-xs">{busy ? 'Scanning' : 'Finished'} · {studies.length} of 4 snapshots</p>
+        <WeatherGaps rows={gaps}/>
+        {!busy && !gaps.length && <p className="text-sky-200">No qualifying Astra-reviewed gap. Check the station results and prices below.</p>}
         {!busy && studies.length > 0 && <button type="button" className="min-h-11 rounded-xl border border-slate-700 px-3" onClick={()=>download(studies)}>Export all stations · Private JSONL</button>}
         {cities.map(city => {
           const result = results[city], name = CITIES[city].name
           if (!result || 'message' in result) return <p key={city} className="text-sm text-slate-400">{name} · {result && 'message' in result ? result.message : 'Pending'}</p>
           const {study} = result
-          const prediction = forecast(study, city, now)
+          const prediction = forecasts.get(city)!
           return <details key={city} className="rounded-xl border border-slate-800 px-3">
             <summary className="min-h-11 cursor-pointer py-3">
               <strong className="text-white">{name}</strong> · {prediction.text}
+              {prediction.held && <span className="ml-2 text-amber-200">Gaps held for conflicting data</span>}
               <time className="ml-2 text-xs text-slate-400" dateTime={study.asOf}>{new Date(study.asOf).toLocaleTimeString()}</time>
             </summary>
             <div className="space-y-3 pb-3"><Coverage study={study} outlook={prediction.outlook}/></div>

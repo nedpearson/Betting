@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { priceWeatherContract } from './src/weatherOdds.ts';
+import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
-import { weatherItem, weatherLeaders } from './src/weatherBoard.ts';
+import { weatherItem, weatherLeaders, topGaps, weatherGap } from './src/weatherBoard.ts';
 
 const now = Date.parse('2026-12-21T17:06Z');
 const stamp = new Date(now).toISOString();
@@ -25,9 +25,9 @@ function fixture({bid=.45, ask=.46, probability=.6}={}) {
   }));
   const contracts = markets.map((m,i)=>({...priceWeatherContract(m,source[i][6]),status:'active',close_time:close}));
   const input = {
-    validation:{status:'research_only'},event, retrieved:stamp, quotes_fetched_at:stamp,
+    minute_board:{markets,high_f:76.5},validation:{status:'research_only'},event, retrieved:stamp, quotes_fetched_at:stamp,
     city:{key:'mia',station:'KMIA'}, climate_day:{start:'2026-12-21T05:00Z',end:'2026-12-22T05:00Z'},
-    model:{over:false, readings:'minuteTemp', current:{time:stamp,f:76},running_high:{lo:76,hi:77},
+    model:{over:false, readings:'minuteTemp', current:{time:stamp,f:76,source:'minuteTemp'},running_high:{lo:76,hi:77},
       forecast:{models:11,mu:78,sigma:2}},contracts,
   };
   function check(m=markets[3],error=null,at=now) {
@@ -80,7 +80,46 @@ test('only qualified picks get a side and a held station cannot appear on either
 });
 
 test('shortlist prefers today, ranks by gap after costs, and limits research to three cities',()=>{
-  const make = (city,difference,today=true)=>({line:{...fixture().check().line,city,difference,today}});
+  const make = (city,difference,today=true)=>({line:{...fixture().check().line,city,difference,today,minuteTemp:false}});
   const items=[make('mia',.1),make('chi',.19,false),make('mia',.21,false),make('chi',.18),make('lax',.12),make('nyc',.09)];
   assert.deepEqual(weatherLeaders(items).watch.map(l=>l.city),['chi','lax','mia']);
+});
+
+test('MinuteTemp direction is specific to today, a verified ladder, and a fresh private high',()=>{
+  const yes=fixture(), no=fixture({probability:.32});
+  no.input.contracts[3].without_minutetemp_yes=0;
+  assert.equal(yes.check().gap.lean,'YES');
+  assert.equal(no.check().gap.lean,'NO');
+  assert.equal(no.check().gap.evidence.publicYes,0);
+  assert.equal(no.check().gap.ask,.55);
+  assert.equal(no.check().gap.net,.105);
+  for(const change of [
+    d=>d.model.public_high_conflict=true, d=>delete d.minute_board, d=>d.minute_board.high_f=75, d=>d.minute_board.markets.pop(),
+    d=>d.model.readings='NWS', d=>d.model.current.source='NWS',
+    d=>d.model.current.time='2026-12-21T17:06:01Z', d=>d.model.current.time='2026-12-21T16:46:00Z',
+    d=>d.minute_board.markets[1].event_ticker='WRONG', d=>d.validation.status='other',
+  ]) {
+    const t=fixture();change(t.input);assert.equal(t.check().gap,undefined,String(change));
+  }
+  assert.equal(localDay(CITIES.lax,Date.parse('2026-12-22T07:59:00Z')).event,'KXHIGHLAX-26DEC21');
+  assert.equal(localDay(CITIES.lax,Date.parse('2026-12-22T08:00:00Z')).event,'KXHIGHLAX-26DEC22');
+});
+
+test('top five distinct tickers include related brackets, deterministic ties and no filler',()=>{
+  const gap=fixture().check().gap;
+  const rows=[.04,.08,.05,.08,.10,.12,.08].map((net,i)=>({...gap,net,ticker:'KXHIGHMIA-26DEC21-'+i}));
+  const input=[...rows.reverse(),rows[1]];
+  assert.deepEqual(topGaps(input).map(r=>r.ticker.at(-1)),['5','4','1','3','6']);
+  assert.deepEqual(topGaps([gap,gap]),[gap]);
+  assert.equal(weatherGap(.32,.45,.46,.57),null);
+  assert.equal(weatherGap(.32,.45,.49,.55),null);
+  assert.equal(weatherGap(.32,.45,.46,.55).lean,'NO');
+});
+
+test('decimal boundaries trigger the favorite and conflict guards',()=>{
+  assert.equal(weatherGap(.75,.8996,.9004,.1004),null);
+  assert.equal(weatherGap(null,.41,.42,.59),null);
+  assert.equal(weatherConflict(.7,.3,{}),true);
+  assert.equal(weatherConflict(.7,.3001,{}),false);
+  assert.equal(weatherConflict(.7,.45,{peakPassed:true}),true);
 });

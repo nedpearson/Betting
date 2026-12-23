@@ -9,6 +9,7 @@ import { prioritizePicks } from '../pickPriority';
 import { featured } from '../quarterHighlights';
 import { ModelAudit } from './ModelAudit';
 import { modelValue, weatherValue } from '../pickQuality';
+import { CITIES, localDay, minuteCities } from '../weatherOdds';
 import { weatherItem } from '../weatherBoard';
 import { WeatherPicks } from './WeatherPicks';
 import { useTick, useWeatherOddsMany } from '../weatherOddsStore';
@@ -30,11 +31,32 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const [heldCards, setHeldCards] = useState<{ scope: string; markets: Market[] } | null>(null);
   const [quick, setQuick] = useState<Market[]>([]);
   const ownerBoard = !!onBrowse;
-  const markets = useMemo(() => {
+  const trackedMarkets = useMemo(() => {
     if (!quick.length || !ownerBoard) return tracked;
     const ids = new Set(quick.map(m => m.ticker));
     return [...quick, ...tracked.filter(m => !ids.has(m.ticker))];
   }, [tracked, quick, ownerBoard]);
+  // Subscribe by station even if the main market page skipped a city. Share
+  // the normal refresh cache. Never overwrite a tracked quote to hide drift.
+  const stationEvents = ownerBoard ? minuteCities.map(key => localDay(CITIES[key], Date.now()).event) : [];
+  const oddsFor = useWeatherOddsMany([...stationEvents, ...trackedMarkets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker)]);
+  const trackedIds = new Set(trackedMarkets.map(m => m.ticker));
+  const stationChecks = stationEvents.map(event => {
+    const odds = oddsFor(event), data = odds?.data;
+    const status = odds?.loading ? 'checking' : !data || odds?.error ? 'unavailable'
+      : data.partition === 'conflict' || data.model.minute_high_conflict || data.model.public_high_conflict ? 'conflict'
+      : data.model.readings !== 'minuteTemp' ? 'no current high'
+      : data.partition !== 'clear' || data.minute_board?.markets?.length !== 6 ? 'unverified'
+      : !(Date.now() - Date.parse(data.quotes_fetched_at) < 90000) ? 'stale'
+      : '6 brackets';
+    return {event, status, rows:data?.minute_board?.markets};
+  });
+  const extra = stationChecks.flatMap(({event,status,rows}) => {
+    if (status !== '6 brackets' || !Array.isArray(rows)) return [];
+    return rows.filter(m => m?.event_ticker === event && typeof m.ticker === 'string' &&
+      m.ticker.startsWith(event+'-') && !trackedIds.has(m.ticker));
+  });
+  const markets = extra.length ? [...trackedMarkets, ...extra] : trackedMarkets;
   const categories = useMemo(() => ['All', ...Array.from(new Set(markets.map(marketCategory))).sort((a, b) => (a === 'Weather' ? -1 : b === 'Weather' ? 1 : a.localeCompare(b)))], [markets]);
   // Apply a voice search/category the moment it arrives (nonce re-applies repeats).
   useEffect(() => {
@@ -49,8 +71,6 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
     }
     return map;
   }, [standard, likelyWinners]);
-  // Live odds for every weather market in view; ranking re-sorts as they refresh.
-  const oddsFor = useWeatherOddsMany(markets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker));
   const baseRows = useMemo(() => markets.filter(m => (category === 'All' || marketCategory(m) === category)
     && `${m.title} ${m.ticker} ${m.yes_sub_title || ''} ${weatherCityLabel(m.ticker) || ''}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => Number(marketStatus(b) === 'Open') - Number(marketStatus(a) === 'Open')
@@ -112,8 +132,8 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       </p>
     </div>
     {likelyOnly && !winners.length && weatherItems.length > 0 && <button type="button" className="min-h-11 text-sm font-semibold text-sky-200" onClick={() => setLikelyOnly(false)}>Show weather comparisons</button>}
-    {!likelyOnly && <WeatherPicks items={weatherItems} review={review}/>}
-    {ownerBoard && onWeather && <div hidden={likelyOnly || (category !== 'All' && category !== 'Weather')}><WeatherSweep/></div>}
+    {!likelyOnly && <WeatherPicks items={weatherItems} review={review} stations={(category === 'All' || category === 'Weather') && !query.trim() ? stationChecks : []}/>}
+    {ownerBoard && onWeather && <div hidden={likelyOnly || (category !== 'All' && category !== 'Weather')}><WeatherSweep visible={!likelyOnly && (category === 'All' || category === 'Weather')}/></div>}
     <ModelAudit owner={ownerBoard} />
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={() => onBrowse()} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
     {selectedMarket && <MarketReviewPanel client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}

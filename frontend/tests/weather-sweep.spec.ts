@@ -149,3 +149,111 @@ test('no headline for stale inputs, ties, conflicting evidence or inconsistent t
   for(const message of ['Evidence could not be verified','Tied forecast','High readings disagree','Inconsistent probabilities'])
     await expect(page.locator('summary').filter({hasText:message})).toBeVisible()
 })
+
+async function autoSession(page: Page, failure?: 'quota' | 'provider') {
+  const calls: string[] = []
+  await privateOwnerFixture(page)
+  // Let the lazy owner view mount and render using a running clock. Advance
+  // the inter-scan timer without freezing React's startup or input handlers.
+  await page.clock.install({time:new Date(asOf)})
+  await page.route('**/api/markets?view=matched*', async route => {
+    const city = new URL(route.request().url()).searchParams.get('city')!
+    calls.push(city)
+    if (failure === 'quota') return route.fulfill({status:429,json:{code:'insufficient_quota'}})
+    const data = fixture(city)
+    if (failure === 'provider') data.outlook.review = 'provider_unavailable'
+    const at = await page.evaluate(() => new Date().toISOString())
+    data.asOf = at
+    data.records.forEach(row => Object.assign(row,{asOf:at,minuteAt:at,reviewedAt:at,quoteAt:at}))
+    await route.fulfill({json:data})
+  })
+  await page.goto('/')
+  const panel = page.getByText('Daily high forecasts · Four cities', {exact:true})
+  await panel.click()
+  await expect(page.getByText(/up to 12 paid Astra requests/)).toBeVisible()
+  expect(calls).toHaveLength(0)
+  await page.getByRole('button',{name:'Start auto-review'}).click()
+  return {calls, panel}
+}
+
+test('owner starts at most three automatic sweeps with a 90-second wait between scans', async ({page}) => {
+  const {calls} = await autoSession(page)
+  for (const round of [1,2]) {
+    await expect(page.getByText('Auto-review · '+round+' of 3 complete · Waiting 90 seconds')).toBeVisible()
+    await page.clock.fastForward(85000)
+    expect(calls).toHaveLength(4 * round)
+    await page.clock.fastForward(5001)
+  }
+  await expect(page.getByText('Auto-review complete · 3 scans')).toBeVisible()
+  await page.clock.fastForward(180000)
+  expect(calls).toHaveLength(12)
+  for (const offset of [0,4,8]) expect(calls.slice(offset,offset+4).sort()).toEqual(['chi','lax','mia','nyc'])
+})
+
+test('stopping, collapsing or hiding the weather panel cancels pending auto-reviews', async ({page}) => {
+  const {calls, panel} = await autoSession(page)
+  const start = page.getByRole('button',{name:'Start auto-review'})
+  const waiting = page.getByText(/Waiting 90 seconds/)
+  for (const reason of ['stop','collapse','tab','filter']) {
+    if (reason !== 'stop') await start.click()
+    await expect(waiting).toBeVisible()
+    const sent = calls.length
+    if (reason === 'stop') await page.getByRole('button',{name:'Stop auto-review'}).click()
+    if (reason === 'collapse') {
+      await panel.click()
+      await expect(waiting).toBeHidden()
+      await panel.click()
+    }
+    if (reason === 'tab') await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'})
+      document.dispatchEvent(new Event('visibilitychange'))
+      Reflect.deleteProperty(document,'visibilityState')
+    })
+    if (reason === 'filter') {
+      const filter = page.getByRole('button',{name:/Likely winners only/})
+      await filter.click()
+      await expect(panel).toBeHidden()
+      await filter.click()
+    }
+    await expect(start).toBeVisible()
+    await page.clock.fastForward(90001)
+    expect(calls).toHaveLength(sent)
+  }
+})
+
+for (const failure of ['quota','provider'] as const) {
+  test('an automatic sweep stops on a '+failure+' error without retrying', async ({page}) => {
+    const {calls} = await autoSession(page,failure)
+    await expect(page.getByText('Auto-review stopped after an error.')).toBeVisible()
+    await page.clock.fastForward(180000)
+    expect(calls.sort()).toEqual(['chi','nyc'])
+  })
+}
+
+test('clear Astra stations rank up to five net gaps with YES and NO reasons and expire together',async ({page})=>{
+  const run=await prepare(page)
+  await page.route('**/api/markets?view=matched*', async route=>{
+    const city = new URL(route.request().url()).searchParams.get('city')!
+    const data = fixture(city,city!=='chi')
+    // Keep the 60% bracket inside the sharp-conflict limit. Chicago uses the NWS hybrid.
+    if(city!=='lax') Object.assign(data.records[2],{yesBid:.39,yesAsk:.40})
+    if(city==='chi') Object.assign(data.records[1],{yesBid:.31,yesAsk:.32})
+    await route.fulfill({json:data})
+  })
+  await run.click()
+  await expect(page.getByText('Finished · 4 of 4 snapshots')).toBeVisible()
+  const board = page.getByRole('region',{name:'Astra-reviewed gaps'})
+  const rows = board.getByRole('listitem')
+  await expect(rows).toHaveCount(5)
+  await expect(rows.first()).toContainText('Chicago')
+  await expect(rows.first()).toContainText('Lean NO')
+  await expect(rows.first()).toContainText('+26.5¢ net')
+  await expect(rows.first()).toContainText('NWS hybrid')
+  await expect(rows.nth(1)).toContainText('Lean YES')
+  await expect(rows.nth(1)).toContainText('+17.5¢ net')
+  await expect(board).not.toContainText('Los Angeles')
+  await expect(board).toContainText('If the MinuteTemp high holds')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+  await page.clock.setFixedTime(new Date(Date.parse(asOf)+91000))
+  await expect(board).toBeHidden()
+})

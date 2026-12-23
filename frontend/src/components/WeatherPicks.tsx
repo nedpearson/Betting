@@ -1,3 +1,4 @@
+import { WeatherGaps } from './WeatherGaps';
 import { CloudSun } from 'lucide-react';
 import { pct, points } from '../oddsReasoning';
 import { weatherCityLabel } from '../marketPresentation';
@@ -32,8 +33,10 @@ function Comparison({line, review}: {line: WeatherLine; review: Review}) {
   </div>;
 }
 
-export function WeatherPicks({items, review}: {items: WeatherItem[]; review: Review}) {
-  if (!items.length) return null;
+export function WeatherPicks({items, review, stations}: {items: WeatherItem[]; review: Review; stations: {event:string; status:string}[]}) {
+  const owner = stations.length > 0;
+  if (!items.length && !owner) return null;
+  const gaps = items.flatMap(i => i.gap ? [i.gap] : []);
   const { picks, watch } = weatherLeaders(items);
   const count = (status: WeatherItem['status']) => items.filter(i => i.status === status).length;
   const waiting = count('waiting'), conflict = count('conflict'), missing = count('missing');
@@ -50,12 +53,15 @@ export function WeatherPicks({items, review}: {items: WeatherItem[]; review: Rev
       <div className="grid gap-2">{picks.slice(0,3).map(line =>
         <Comparison key={line.market.ticker} line={line} review={review}/>)}</div>
     </> : <div className="text-sm">
-      <strong className="text-white">{waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks'}</strong>
+      <strong className="text-white">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks'}</strong>
       <p className="mt-1 text-slate-300">The live weather model still needs validation against settled contracts.</p>
     </div>}
+    {owner && <p className="text-xs leading-relaxed text-slate-300">MinuteTemp today · {stations.map(s => weatherCityLabel(s.event)+' '+s.status).join(' · ')}</p>}
+    <WeatherGaps rows={gaps} review={review}/>
+    {owner && !gaps.length && <p className="text-sm text-sky-200">No qualifying MinuteTemp gap yet. Prices refresh every 15 seconds while this view is open.</p>}
     {watch.length > 0 && <>
       <div>
-        <h4 className="font-semibold text-sky-200">Weather to watch · Research only</h4>
+        <h4 className="font-semibold text-sky-200">Other forecasts · Research only</h4>
         <p className="mt-1 text-xs leading-relaxed text-slate-300">One per city, today first. Compare the model’s YES estimate with the Kalshi midpoint before costs.</p>
       </div>
       <div className="grid gap-2">{watch.map(line =>
@@ -63,9 +69,9 @@ export function WeatherPicks({items, review}: {items: WeatherItem[]; review: Rev
     </>}
     {held.length > 0 && <p className="text-xs leading-relaxed text-amber-200">On hold for conflicting data · {held.join(' · ')}</p>}
     <p className="text-xs leading-relaxed text-slate-400">{stats.join(' · ')}</p>
-    {!picks.length && waiting !== items.length && <details className="text-xs text-slate-300">
-      <summary className="cursor-pointer py-2 font-medium text-sky-200">{watch.length ? 'How the watchlist works' : 'Why the watchlist is empty'}</summary>
-      <p className="mt-1 leading-relaxed">We rank the largest differences after estimated costs on either side of the contract. Each comparison requires all six brackets and matching prices. To appear here, the spread must be at most 3¢ and the model must differ from the price by at least 3¢ after a fee allowance and 0.5¢ slippage. We skip bets against a 90% favorite. Conflicting highs or a sharp disagreement can hold an entire city’s day for review.</p>
+    {!picks.length && (!items.length || waiting !== items.length) && <details className="text-xs text-slate-300">
+      <summary className="cursor-pointer py-2 font-medium text-sky-200">{gaps.length || watch.length ? 'How the gaps are ranked' : 'Why the list is empty'}</summary>
+      <p className="mt-1 leading-relaxed">We compare YES and NO separately, subtracting the ask, a one-contract fee allowance and 0.5¢ for slippage from the estimated chance of a $1 payout. Only current MinuteTemp station readings with verified settlement terms enter the top five. Each comparison requires all six brackets and matching prices. To appear here, the spread must be at most 3¢ and the model must differ from the price by at least 3¢ after a fee allowance and 0.5¢ slippage. We skip bets against a 90% favorite. Conflicting highs or a sharp disagreement can hold an entire city’s day for review.</p>
     </details>}
   </section>;
 }
