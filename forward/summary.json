@@ -2,30 +2,30 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-24T01:55:05.968Z",
+  "updated": "2026-12-24T02:55:05.718Z",
   "btc": {
-    "recorded": 132,
+    "recorded": 133,
     "pending": 1,
-    "settled": 131,
+    "settled": 132,
     "missed": 14,
     "scores": {
       "prior": {
-        "accuracy": 0.770992,
-        "brier": 0.15024,
-        "logLoss": 0.46717,
+        "accuracy": 0.772727,
+        "brier": 0.149338,
+        "logLoss": 0.465103,
         "paper": {
-          "trades": 84,
+          "trades": 85,
           "wins": 7,
-          "net": -0.39,
-          "netWithHalfCentSlippage": -0.81,
-          "supported": 59,
-          "observed": 83
+          "net": -0.44,
+          "netWithHalfCentSlippage": -0.865,
+          "supported": 60,
+          "observed": 84
         }
       },
       "raw": {
-        "accuracy": 0.770992,
-        "brier": 0.142488,
-        "logLoss": 0.44258,
+        "accuracy": 0.772727,
+        "brier": 0.141522,
+        "logLoss": 0.440212,
         "paper": {
           "trades": 24,
           "wins": 1,
@@ -36,9 +36,9 @@
         }
       },
       "blend": {
-        "accuracy": 0.824427,
-        "brier": 0.131485,
-        "logLoss": 0.408992,
+        "accuracy": 0.825758,
+        "brier": 0.130516,
+        "logLoss": 0.406368,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -49,9 +49,9 @@
         }
       },
       "priorBlend": {
-        "accuracy": 0.801527,
-        "brier": 0.132552,
-        "logLoss": 0.412347,
+        "accuracy": 0.80303,
+        "brier": 0.131595,
+        "logLoss": 0.409845,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -62,9 +62,9 @@
         }
       },
       "market": {
-        "accuracy": 0.80916,
-        "brier": 0.129974,
-        "logLoss": 0.403967,
+        "accuracy": 0.810606,
+        "brier": 0.128996,
+        "logLoss": 0.401137,
         "paper": null
       }
     }
@@ -151,27 +151,27 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 154,
-      "settled": 149,
+      "recorded": 155,
+      "settled": 150,
       "pending": 5,
       "missed": 14,
       "scores": {
         "prior": {
-          "accuracy": 0.724832,
-          "brier": 0.175073,
-          "logLoss": 0.522934,
+          "accuracy": 0.726667,
+          "brier": 0.174114,
+          "logLoss": 0.520744,
           "paper": {
-            "trades": 89,
+            "trades": 90,
             "wins": 11,
-            "net": 0.31,
-            "netWithHalfCentSlippage": -0.135,
-            "supported": 63,
-            "observed": 89,
-            "yesTrades": 84,
+            "net": 0.26,
+            "netWithHalfCentSlippage": -0.19,
+            "supported": 64,
+            "observed": 90,
+            "yesTrades": 85,
             "noTrades": 5,
-            "outlay": 11.135,
-            "roi": -0.012124,
-            "winRate": 0.123596,
+            "outlay": 11.19,
+            "roi": -0.016979,
+            "winRate": 0.122222,
             "maxDrawdown": 2.12,
             "curve": [
               -0.71,
@@ -179,14 +179,15 @@
               -1.84,
               -0.455,
               -0.4,
-              -0.135
+              -0.19,
+              -0.19
             ]
           }
         },
         "raw": {
-          "accuracy": 0.704698,
-          "brier": 0.18129,
-          "logLoss": 0.546631,
+          "accuracy": 0.706667,
+          "brier": 0.18018,
+          "logLoss": 0.543853,
           "paper": {
             "trades": 26,
             "wins": 2,
@@ -206,14 +207,15 @@
               -1.745,
               -1.23,
               -2.365,
+              -2.5,
               -2.5
             ]
           }
         },
         "winner": {
-          "accuracy": 0.704698,
-          "brier": 0.171617,
-          "logLoss": 0.513837,
+          "accuracy": 0.706667,
+          "brier": 0.17068,
+          "logLoss": 0.511707,
           "paper": {
             "trades": 31,
             "wins": 9,
@@ -233,6 +235,7 @@
               -1.66,
               -3.24,
               -5.22,
+              -5.935,
               -5.935
             ]
           }
@@ -240,27 +243,27 @@
       }
     },
     "btc": {
-      "recorded": 130,
-      "settled": 129,
+      "recorded": 131,
+      "settled": 130,
       "pending": 1,
       "missed": 14,
       "scores": {
         "prior": {
-          "accuracy": 0.767442,
-          "brier": 0.151107,
-          "logLoss": 0.469033,
+          "accuracy": 0.769231,
+          "brier": 0.150184,
+          "logLoss": 0.46692,
           "paper": {
-            "trades": 83,
+            "trades": 84,
             "wins": 7,
-            "net": -0.33,
-            "netWithHalfCentSlippage": -0.745,
-            "supported": 59,
-            "observed": 83,
-            "yesTrades": 83,
+            "net": -0.38,
+            "netWithHalfCentSlippage": -0.8,
+            "supported": 60,
+            "observed": 84,
+            "yesTrades": 84,
             "noTrades": 0,
-            "outlay": 7.745,
-            "roi": -0.096191,
-            "winRate": 0.084337,
+            "outlay": 7.8,
+            "roi": -0.102564,
+            "winRate": 0.083333,
             "maxDrawdown": 2.03,
             "curve": [
               -0.71,
@@ -268,14 +271,15 @@
               -1.75,
               -0.8,
               -0.745,
-              -0.745
+              -0.8,
+              -0.8
             ]
           }
         },
         "raw": {
-          "accuracy": 0.767442,
-          "brier": 0.142829,
-          "logLoss": 0.443213,
+          "accuracy": 0.769231,
+          "brier": 0.141844,
+          "logLoss": 0.440804,
           "paper": {
             "trades": 23,
             "wins": 1,
@@ -295,14 +299,15 @@
               -1.705,
               -1.19,
               -1.81,
+              -1.945,
               -1.945
             ]
           }
         },
         "winner": {
-          "accuracy": 0.767442,
-          "brier": 0.151107,
-          "logLoss": 0.469033,
+          "accuracy": 0.769231,
+          "brier": 0.150184,
+          "logLoss": 0.46692,
           "paper": {
             "trades": 20,
             "wins": 7,
@@ -322,6 +327,7 @@
               -0.305,
               -1.53,
               -2.42,
+              -2.43,
               -2.43
             ]
           }
@@ -357,6 +363,7 @@
               -0.09,
               0.345,
               0.345,
+              0.61,
               0.61
             ]
           }
@@ -383,6 +390,7 @@
               0.475,
               -0.04,
               -0.04,
+              -0.555,
               -0.555,
               -0.555
             ]
@@ -411,6 +419,7 @@
               -1.355,
               -1.71,
               -2.8,
+              -3.505,
               -3.505
             ]
           }
@@ -447,6 +456,7 @@
                 0,
                 0,
                 0,
+                0,
                 0
               ]
             }
@@ -469,6 +479,7 @@
               "winRate": null,
               "maxDrawdown": 0,
               "curve": [
+                0,
                 0,
                 0,
                 0,
@@ -499,6 +510,7 @@
                 0,
                 -0.345,
                 -0.77,
+                -1.125,
                 -1.125,
                 -1.125,
                 -1.125
@@ -536,6 +548,7 @@
                 0.455,
                 0.89,
                 0.89,
+                1.335,
                 1.335
               ]
             }
@@ -560,6 +573,7 @@
               "curve": [
                 0,
                 0.475,
+                -0.04,
                 -0.04,
                 -0.04,
                 -0.04,
@@ -590,6 +604,7 @@
                 -0.04,
                 -0.04,
                 -0.615,
+                -1.14,
                 -1.14
               ]
             }
@@ -625,6 +640,7 @@
                 0,
                 0,
                 0,
+                0.335,
                 0.335
               ]
             }
@@ -651,6 +667,7 @@
                 0,
                 0,
                 0,
+                -0.515,
                 -0.515,
                 -0.515
               ]
@@ -679,6 +696,7 @@
                 0,
                 0,
                 -0.515,
+                -0.18,
                 -0.18
               ]
             }
@@ -714,6 +732,7 @@
                 -0.545,
                 -0.545,
                 -0.545,
+                -1.06,
                 -1.06
               ]
             }
@@ -736,6 +755,7 @@
               "winRate": null,
               "maxDrawdown": 0,
               "curve": [
+                0,
                 0,
                 0,
                 0,
@@ -768,6 +788,7 @@
                 -0.545,
                 -0.545,
                 -0.545,
+                -1.06,
                 -1.06
               ]
             }
