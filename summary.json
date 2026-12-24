@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "c2215fb670240b204e3cdb24ee24510e7ad8355ab83ddec19503e0964f0b37a0",
+  "head": "5c00e2567f77a712a912fc82cbe1f4d3b7d0dd5e883ed2257e7d1e95bbc3edea",
   "missed": [],
   "gaps": [
     {
@@ -524,6 +524,54 @@
       "id": "2026-12-23T20:17:00.000Z/aus",
       "stage": "capture",
       "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-24T03:17:00.000Z/nyc",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHNY-26DEC24-B68.5",
+        "KXHIGHNY-26DEC24-T69"
+      ]
+    },
+    {
+      "id": "2026-12-24T03:17:00.000Z/chi",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHCHI-26DEC24-B30.5",
+        "KXHIGHCHI-26DEC24-B32.5",
+        "KXHIGHCHI-26DEC24-B34.5",
+        "KXHIGHCHI-26DEC24-B36.5",
+        "KXHIGHCHI-26DEC24-T37"
+      ]
+    },
+    {
+      "id": "2026-12-24T03:17:00.000Z/mia",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHMIA-26DEC24-T81",
+        "KXHIGHMIA-26DEC24-B81.5",
+        "KXHIGHMIA-26DEC24-B85.5"
+      ]
+    },
+    {
+      "id": "2026-12-24T03:17:00.000Z/lax",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHLAX-26DEC24-B70.5",
+        "KXHIGHLAX-26DEC24-T71"
+      ]
+    },
+    {
+      "id": "2026-12-24T03:17:00.000Z/den",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHDEN-26DEC24-T47"
+      ]
+    },
+    {
+      "id": "2026-12-24T03:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "external-api.kalshi.com HTTP 429"
     }
   ],
   "pending": [
@@ -535,7 +583,12 @@
     "2026-12-23T03:17:00.000Z/aus",
     "2026-12-23T16:17:00.000Z/chi",
     "2026-12-23T20:17:00.000Z/chi",
-    "2026-12-23T20:17:00.000Z/lax"
+    "2026-12-23T20:17:00.000Z/lax",
+    "2026-12-24T03:17:00.000Z/nyc",
+    "2026-12-24T03:17:00.000Z/chi",
+    "2026-12-24T03:17:00.000Z/mia",
+    "2026-12-24T03:17:00.000Z/lax",
+    "2026-12-24T03:17:00.000Z/den"
   ],
   "groups": {
     "604649ecad179a30dff8af8d10de708e32f5a1e255d1ad1023c8da4d9eb90b18/pilot/lax": {
