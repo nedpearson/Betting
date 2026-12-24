@@ -2,17 +2,17 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-24T15:55:05.868Z",
+  "updated": "2026-12-24T16:55:05.852Z",
   "btc": {
-    "recorded": 142,
+    "recorded": 143,
     "pending": 1,
-    "settled": 141,
+    "settled": 142,
     "missed": 18,
     "scores": {
       "prior": {
-        "accuracy": 0.77305,
-        "brier": 0.149405,
-        "logLoss": 0.464927,
+        "accuracy": 0.774648,
+        "brier": 0.14933,
+        "logLoss": 0.464936,
         "paper": {
           "trades": 91,
           "wins": 8,
@@ -23,9 +23,9 @@
         }
       },
       "raw": {
-        "accuracy": 0.77305,
-        "brier": 0.141878,
-        "logLoss": 0.440177,
+        "accuracy": 0.774648,
+        "brier": 0.141358,
+        "logLoss": 0.439207,
         "paper": {
           "trades": 26,
           "wins": 2,
@@ -36,9 +36,9 @@
         }
       },
       "blend": {
-        "accuracy": 0.815603,
-        "brier": 0.132511,
-        "logLoss": 0.410869,
+        "accuracy": 0.816901,
+        "brier": 0.132442,
+        "logLoss": 0.411013,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -49,9 +49,9 @@
         }
       },
       "priorBlend": {
-        "accuracy": 0.801418,
-        "brier": 0.133448,
-        "logLoss": 0.414179,
+        "accuracy": 0.802817,
+        "brier": 0.133565,
+        "logLoss": 0.414714,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -62,9 +62,9 @@
         }
       },
       "market": {
-        "accuracy": 0.801418,
-        "brier": 0.131753,
-        "logLoss": 0.408725,
+        "accuracy": 0.802817,
+        "brier": 0.131924,
+        "logLoss": 0.409386,
         "paper": null
       }
     }
@@ -151,15 +151,15 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 168,
-      "settled": 163,
+      "recorded": 169,
+      "settled": 164,
       "pending": 5,
       "missed": 18,
       "scores": {
         "prior": {
-          "accuracy": 0.723926,
-          "brier": 0.176284,
-          "logLoss": 0.525516,
+          "accuracy": 0.72561,
+          "brier": 0.176056,
+          "logLoss": 0.525154,
           "paper": {
             "trades": 98,
             "wins": 14,
@@ -185,9 +185,9 @@
           }
         },
         "raw": {
-          "accuracy": 0.711656,
-          "brier": 0.180729,
-          "logLoss": 0.543506,
+          "accuracy": 0.713415,
+          "brier": 0.180042,
+          "logLoss": 0.542036,
           "paper": {
             "trades": 29,
             "wins": 3,
@@ -213,9 +213,9 @@
           }
         },
         "winner": {
-          "accuracy": 0.705521,
-          "brier": 0.172046,
-          "logLoss": 0.514422,
+          "accuracy": 0.707317,
+          "brier": 0.171843,
+          "logLoss": 0.514128,
           "paper": {
             "trades": 33,
             "wins": 10,
@@ -243,15 +243,15 @@
       }
     },
     "btc": {
-      "recorded": 140,
-      "settled": 139,
+      "recorded": 141,
+      "settled": 140,
       "pending": 1,
       "missed": 18,
       "scores": {
         "prior": {
-          "accuracy": 0.769784,
-          "brier": 0.150197,
-          "logLoss": 0.466624,
+          "accuracy": 0.771429,
+          "brier": 0.150115,
+          "logLoss": 0.46662,
           "paper": {
             "trades": 90,
             "wins": 8,
@@ -277,9 +277,9 @@
           }
         },
         "raw": {
-          "accuracy": 0.769784,
-          "brier": 0.142185,
-          "logLoss": 0.44073,
+          "accuracy": 0.771429,
+          "brier": 0.141656,
+          "logLoss": 0.439742,
           "paper": {
             "trades": 25,
             "wins": 2,
@@ -305,9 +305,9 @@
           }
         },
         "winner": {
-          "accuracy": 0.769784,
-          "brier": 0.150197,
-          "logLoss": 0.466624,
+          "accuracy": 0.771429,
+          "brier": 0.150115,
+          "logLoss": 0.46662,
           "paper": {
             "trades": 21,
             "wins": 8,
