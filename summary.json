@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "5a0f07fe2758a6c092a1a3fc5e8cf967e33ba2b265ae7bc787de33cdfdf0d3c3",
+  "head": "e41be4ae5faf008ecdd43674d42e935f66a2c3214ff1df12c63038b22c7d0d61",
   "missed": [],
   "gaps": [
     {
@@ -783,6 +783,39 @@
       "id": "2026-12-25T20:17:00.000Z/aus",
       "stage": "capture",
       "reason": "Gap in NWS observations at KAUS from 2026-12-25T09:53:00.000Z to 2026-12-25T11:45:00.000Z"
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/nyc",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHNY-26DEC26-T44",
+        "KXHIGHNY-26DEC26-T51"
+      ]
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/chi",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/mia",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/lax",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/den",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
     }
   ],
   "pending": [
@@ -791,7 +824,8 @@
     "2026-12-25T03:17:00.000Z/mia",
     "2026-12-25T03:17:00.000Z/lax",
     "2026-12-25T03:17:00.000Z/den",
-    "2026-12-25T03:17:00.000Z/aus"
+    "2026-12-25T03:17:00.000Z/aus",
+    "2026-12-26T03:17:00.000Z/nyc"
   ],
   "groups": {
     "604649ecad179a30dff8af8d10de708e32f5a1e255d1ad1023c8da4d9eb90b18/pilot/lax": {
