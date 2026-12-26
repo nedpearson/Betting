@@ -48,17 +48,14 @@ export function WeatherPicks({items, review, stations}: {items: WeatherItem[]; r
       <h3 className="flex items-center gap-2 text-lg font-semibold text-white"><CloudSun className="h-5 w-5 text-sky-300"/>Weather picks</h3>
       <p className="text-xs text-slate-400">{items.length} open daily high {items.length === 1 ? 'contract' : 'contracts'}</p>
     </div>
+    <WeatherGaps rows={gaps} review={review}/>
     {picks.length ? <>
       <strong className="block text-sm text-emerald-300">Verified picks · {picks.length}</strong>
       <div className="grid gap-2">{picks.slice(0,3).map(line =>
         <Comparison key={line.market.ticker} line={line} review={review}/>)}</div>
-    </> : <div className="text-sm">
-      <strong className="text-white">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks'}</strong>
-      <p className="mt-1 text-slate-300">The live weather model still needs validation against settled contracts.</p>
-    </div>}
+    </> : <p className="text-xs text-slate-400">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks. Research leans still need validation against settled contracts.'}</p>}
     {owner && <p className="text-xs leading-relaxed text-slate-300">MinuteTemp today · {stations.map(s => weatherCityLabel(s.event)+' '+s.status).join(' · ')}</p>}
-    <WeatherGaps rows={gaps} review={review}/>
-    {owner && !gaps.length && <p className="text-sm text-sky-200">No qualifying MinuteTemp gap yet. Prices refresh every 15 seconds while this view is open.</p>}
+    {owner && !gaps.length && <p className="text-sm text-sky-200">No qualifying MinuteTemp gap yet. Check Bet details for both prices and the reason for a pass. Prices refresh every 15 seconds while this view is open.</p>}
     {watch.length > 0 && <>
       <div>
         <h4 className="font-semibold text-sky-200">Other forecasts · Research only</h4>

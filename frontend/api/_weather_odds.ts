@@ -170,25 +170,39 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // even on a partially covered day, contradicts the private running high.
     const publicHighConflict = model?.readings === 'minuteTemp' && model.running &&
       parseNwsObservations(obs.v?.body, day.start, day.end, now).some(o => o.lo > model.running!.hi + 1e-8);
-    let minuteBoard;
-    if (!publicHighConflict && high && !evidence?.wrongStation && !disagreement && model?.readings === 'minuteTemp' &&
-        model.current?.source === 'minuteTemp' && model.running?.report === high.report &&
-        quotedAt <= now && now - quotedAt < 15000 && now < day.end - 60000 &&
-        raw.every((m: any) => m.status === 'active' && !m.result && !m.settlement_ts &&
+    // Check settlement terms independently of private coverage. A day-ahead
+    // or public-only forecast must pass the same station/date/strike checks.
+    let termsVerified = false;
+    let termsHold = 'Waiting for six open contracts with matching settlement terms.';
+    if (now < day.end - 60000 && raw.every((m: any) => m.status === 'active' && !m.result && !m.settlement_ts &&
           !m.expiration_value && Date.parse(m.open_time) <= now)) {
       try {
-        ladder(localDay(city, now), k.v?.feed);
-        minuteBoard = {
-          high_f: high.high,
-          markets: contracts.map(({ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread}) => ({
-            ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread,
-            category:'Weather', is_stale:false, fetched_at:k.v!.fetchedAt,
-          })),
-        };
-      } catch { /* Unrecognized terms stay off the shortlist. */ }
+        ladder(localDay(city, day.start), k.v?.feed);
+        termsVerified = true;
+      } catch (error) {
+        if (error instanceof Error && ['Incomplete market list', 'Unexpected strike', 'Contract identity or close mismatch',
+          'Unsupported settlement rule', 'Overlapping or missing bracket'].includes(error.message)) termsHold = error.message + '.';
+      }
     }
+    const minuteHold = !termsVerified ? termsHold
+      : !inProgress ? 'The station day has not started.'
+      : !high || model?.readings !== 'minuteTemp' || model.current?.source !== 'minuteTemp' ? 'Waiting for a fresh MinuteTemp high and temperature.'
+      : evidence?.wrongStation ? 'A report belongs to another station.'
+      : publicHighConflict || disagreement || model.running?.report !== high.report ? 'High readings disagree between station sources.'
+      : !(quotedAt <= now && now - quotedAt < 15000) ? 'Waiting for a price snapshot taken within 15 seconds of the weather check.'
+      : null;
+    const minuteBoard = !minuteHold && high ? {
+      high_f: high.high,
+      markets: contracts.map(({ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread}) => ({
+        ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread,
+        category:'Weather', is_stale:false, fetched_at:k.v!.fetchedAt,
+      })),
+    } : null;
     const pricing = { peakPassed: peakPassed(day, now), dayAhead: now < day.start };
     const result = {
+      terms_verified: termsVerified,
+      ...(!termsVerified && {terms_hold: termsHold}),
+      ...(privateFeed && model?.readings === 'minuteTemp' && minuteHold && {minute_hold: minuteHold}),
       ...(minuteBoard && {minute_board: minuteBoard}),
       event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources, nws_coverage,
       validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },

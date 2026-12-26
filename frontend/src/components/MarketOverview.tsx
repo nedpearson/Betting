@@ -4,13 +4,13 @@ import type { Market, Opportunity, WatchlistActions } from '../types';
 import { MarketReviewPanel } from './MarketReviewPanel';
 import { MarketCard } from './MarketCard';
 import { QuickPicks } from './QuickPicks';
-import { WeatherSweep } from './WeatherSweep';
+import { WeatherSweep, type AstraWeatherReview } from './WeatherSweep';
 import { prioritizePicks } from '../pickPriority';
 import { featured } from '../quarterHighlights';
 import { ModelAudit } from './ModelAudit';
 import { modelValue, weatherValue } from '../pickQuality';
 import { CITIES, localDay, minuteCities } from '../weatherOdds';
-import { weatherItem } from '../weatherBoard';
+import { weatherItem, topGaps } from '../weatherBoard';
 import { WeatherPicks } from './WeatherPicks';
 import { useTick, useWeatherOddsMany } from '../weatherOddsStore';
 import { eligibleModelReview, marketCategory, marketStatus, weatherCityLabel } from '../marketPresentation';
@@ -25,6 +25,16 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const [likelyOnly, setLikelyOnly] = useState(false);
   const [limit, setLimit] = useState(9);
   const [selected, setSelected] = useState<Market | null>(null);
+  const [reviews, setReviews] = useState<Record<string,AstraWeatherReview>>({});
+  const sweep = useRef<HTMLDivElement>(null);
+  const openScans = () => {
+    const panel = sweep.current?.querySelector('details');
+    if (panel) {
+      panel.open = true;
+      panel.scrollIntoView({block:'center'});
+      panel.querySelector('summary')?.focus({preventScroll:true});
+    }
+  };
   const [reviewNonce, setReviewNonce] = useState(0);
   const pointerInCards = useRef(false);
   const focusInCards = useRef(false);
@@ -93,6 +103,13 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const winners = ranked.filter(x => x.value?.likelyWinner);
   const showQuick = !likelyOnly && !selected && category === 'All' && !query.trim();
   const weatherItems = ranked.flatMap(x => x.weather ? [x.weather] : []);
+  // A city search should not limit the cross-station ranking in Bet details.
+  const leaderPool = query.trim() ? markets.flatMap(m => {
+    if (!stationEvents.includes(m.ticker.split('-').slice(0,2).join('-'))) return [];
+    const item = weatherItem(m, oddsFor(m.ticker,m)?.data);
+    return item?.gap ? [item.gap] : [];
+  }) : weatherItems.flatMap(i=>i.gap ? [i.gap] : []);
+  const leaders = topGaps(leaderPool);
   const review = (m: Market) => { setSelected(m); setReviewNonce(n => n + 1); };
   const needsBooks = [...candidates.keys()].some(t => featured.some(s => t.startsWith(s + '-')));
   const liveRows = prioritizePicks(likelyOnly
@@ -127,22 +144,23 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
         Likely winners only · {winners.length}
       </button>
       <p className="max-w-2xl flex-1 basis-64 text-xs leading-relaxed text-zinc-400">
-        <strong role="status" className={anyQualified ? 'text-emerald-300' : 'text-zinc-200'}>{anyQualified ? 'VALIDATED OPPORTUNITY' : 'NO QUALIFIED OPPORTUNITY'}</strong>
-        {anyQualified ? ' · The filter also requires a win probability over 50%.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
+        <strong role="status" className={anyQualified ? 'text-emerald-300' : 'text-zinc-200'}>{anyQualified ? 'VALIDATED OPPORTUNITY' : leaders.length && !likelyOnly ? 'LIVE WEATHER RESEARCH' : 'NO QUALIFIED OPPORTUNITY'}</strong>
+        {anyQualified ? ' · The filter also requires a win probability over 50%.' : leaders.length && !likelyOnly ? ' · Weather leans are ranked by estimated edge after costs. Only validated picks enter the likely winners filter.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
       </p>
     </div>
     {likelyOnly && !winners.length && weatherItems.length > 0 && <button type="button" className="min-h-11 text-sm font-semibold text-sky-200" onClick={() => setLikelyOnly(false)}>Show weather comparisons</button>}
     {!likelyOnly && <WeatherPicks items={weatherItems} review={review} stations={(category === 'All' || category === 'Weather') && !query.trim() ? stationChecks : []}/>}
-    {ownerBoard && onWeather && <div hidden={likelyOnly || (category !== 'All' && category !== 'Weather')}><WeatherSweep visible={!likelyOnly && (category === 'All' || category === 'Weather')}/></div>}
+    {ownerBoard && onWeather && <div ref={sweep} hidden={likelyOnly || (category !== 'All' && category !== 'Weather')}><WeatherSweep onReviews={setReviews} visible={!likelyOnly && (category === 'All' || category === 'Weather')}/></div>}
     <ModelAudit owner={ownerBoard} />
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500"><p>{rows.length} tracked contracts · Quotes are prices, not AI forecasts.</p>{onBrowse && <button type="button" onClick={() => onBrowse()} className="min-h-9 text-zinc-300 hover:text-white">Browse all markets →</button>}</div>
-    {selectedMarket && <MarketReviewPanel client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
+    {selectedMarket && <MarketReviewPanel highlights={ownerBoard && !likelyOnly && (category === 'All' || category === 'Weather')
+      ? {leaders,review,astra:reviews[selectedMarket.ticker],openScans:onWeather ? openScans : undefined} : undefined} client={!onWeather} key={selectedMarket.ticker} refreshRevision={refreshRevision} focusNonce={reviewNonce} market={selectedMarket} opportunity={candidates.get(selectedMarket.ticker)} onClose={() => setSelected(null)} />}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
       onPointerEnter={() => { pointerInCards.current = true; holdCards(); }}
       onPointerLeave={() => { pointerInCards.current = false; releaseCards(); }}
       onFocusCapture={() => { focusInCards.current = true; holdCards(); }}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) { focusInCards.current = false; releaseCards(); } }}>
-      {rows.slice(0, limit).map(m => <MarketCard key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => review(m)} />)}
+      {rows.slice(0, limit).map(m => <MarketCard weatherRank={leaders.findIndex(g=>g.ticker===m.ticker)+1} key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => review(m)} />)}
     </div>
     {!rows.length && <div role="status" className="rounded-2xl border border-zinc-800 bg-[#10171a] p-8 text-center"><p className="text-zinc-300">{refreshing || (likelyOnly && checking) ? 'Loading markets…' : likelyOnly && baseRows.length ? 'No fresh picks meet both the win chance and price checks.' : markets.length ? 'No markets match this search.' : 'Markets are unavailable right now.'}</p>{!refreshing && <button type="button" onClick={() => markets.length ? (setCategory('All'), setQuery(''), setLikelyOnly(false)) : onRefresh()} className="mt-3 min-h-11 rounded-xl border border-zinc-700 px-4 text-sm">{markets.length ? 'Clear filters' : 'Try again'}</button>}</div>}
     {rows.length > limit && <div className="text-center"><button type="button" className="min-h-11 rounded-xl border border-zinc-700 px-5 text-sm text-zinc-200 hover:bg-zinc-800" onClick={() => setLimit(n => n + 9)}>Show more markets</button></div>}

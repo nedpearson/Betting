@@ -257,3 +257,69 @@ test('clear Astra stations rank up to five net gaps with YES and NO reasons and 
   await page.clock.setFixedTime(new Date(Date.parse(asOf)+91000))
   await expect(board).toBeHidden()
 })
+
+test('Bet details uses the matching Astra snapshot and drops it when the owner stops the scan', async ({page}) => {
+  await privateOwnerFixture(page)
+  await page.clock.setFixedTime(new Date(asOf))
+  await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort())
+  const calls: string[] = []
+  const scan = fixture('chi')
+  scan.records.forEach((row,i) => Object.assign(row, i === 2 ? {yesBid:.39,yesAsk:.40} : {yesBid:.11,yesAsk:.13}))
+  // The live model and Astra-reviewed forecast deliberately differ on the
+  // same 32–33°F contract. A relabeled live number cannot pass this test.
+  const contracts = scan.records.map(({ticker,close,yesBid,yesAsk},i) => {
+    const low = 28 + 2*i
+    const label = i === 0 ? '29° or below' : i === 5 ? '38° or above' : low+'° to '+(low+1)+'°'
+    const model_yes = i === 2 ? .55 : .09, market_yes = (yesBid+yesAsk)/2
+    return {ticker,label,status:'active',close_time:close,model_yes,market_yes,gap:model_yes-market_yes,
+      strike_type:i === 0 ? 'less' : i === 5 ? 'greater' : 'between',
+      floor_strike:i === 0 ? null : i === 5 ? 37 : low, cap_strike:i === 0 ? 30 : i === 5 ? null : low+1,
+      yes_bid:yesBid,yes_ask:yesAsk,no_bid:Number((1-yesAsk).toFixed(4)),no_ask:Number((1-yesBid).toFixed(4)),
+      conflict:false,pick:null}
+  })
+  const markets = contracts.map(c => ({...c,event_ticker:scan.event,category:'Weather',title:'Chicago high '+c.label,
+    yes_sub_title:c.label,fetched_at:asOf,is_stale:false,open_time:'2026-12-19T15:00:00.000Z',
+    rules_primary:'Daily high at Chicago Midway (KMDW) for Dec 20, 2026.',
+    yes_bid:c.yes_bid.toFixed(4),yes_ask:c.yes_ask.toFixed(4),no_bid:c.no_bid.toFixed(4),no_ask:c.no_ask.toFixed(4)}))
+  await page.route('**/api/markets**', route => {
+    const request = route.request(), params = new URL(request.url()).searchParams
+    const view = params.get('view'), ticker = params.get('ticker')
+    if (request.method() === 'POST') {
+      if (view === 'matched' && params.get('mode') === 'outlook') {
+        const city = params.get('city')!
+        calls.push(city)
+        return route.fulfill({json:city === 'chi' ? scan : fixture(city)})
+      }
+      if (view !== 'weatheredge') calls.push('unexpected '+view)
+      return route.fulfill({status:403,json:{}})
+    }
+    if (!view) return route.fulfill({json:{markets}})
+    if (view === 'contract') return route.fulfill({json:{contract:markets.find(m=>m.ticker===ticker),retrieved:asOf}})
+    if (view !== 'weather_odds' || ticker !== scan.event) return route.fulfill({status:503,json:{}})
+    return route.fulfill({json:{
+      event:scan.event,city:{key:'chi',name:'Chicago (Midway)',station:scan.station},contracts,
+      climate_day:{date:'2026-12-20',start:'2026-12-20T06:00:00Z',end:'2026-12-21T06:00:00Z'},
+      retrieved:asOf,quotes_fetched_at:asOf,terms_verified:true,validation:{status:'research_only'},
+      minute_board:{high_f:30.5,markets},sources:{minutetemp:true,kalshi:true,open_meteo:true},
+      model:{over:false,readings:'minuteTemp',hours_left:11,current:{source:'minuteTemp',f:30,time:asOf},
+        running_high:{lo:29.4,hi:31.6,point:30.5},forecast:{mu:32.5,sigma:1.5,spread:1,models:5}},
+    }})
+  })
+  await page.goto('/')
+  await page.getByText('Daily high forecasts · Four cities',{exact:true}).click()
+  expect(calls).toEqual([])
+  await page.getByRole('button',{name:'Start auto-review'}).click()
+  await expect(page.getByText(/Waiting 90 seconds/)).toBeVisible()
+  const card = page.getByRole('article',{name:markets[2].title,exact:true})
+  await card.getByRole('button',{name:'Review bet'}).click()
+  const estimates = page.getByRole('region',{name:'Weather estimates'})
+  const review = estimates.getByRole('region',{name:'Astra review for this contract'})
+  await expect(review).toContainText('Astra-reviewed')
+  await expect(review).toContainText('YES')
+  await expect(review).toContainText('60%')
+  await expect(review).toContainText('+17.5¢')
+  await page.getByRole('button',{name:'Stop auto-review'}).click()
+  await expect(review).toHaveCount(0)
+  await expect(estimates).toContainText('55%')
+  expect(calls.sort()).toEqual(['chi','lax','mia','nyc'])
+})

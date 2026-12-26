@@ -6,10 +6,16 @@ import {pct} from '../oddsReasoning'
 import {bracketLabels, Coverage, download, studyReason, validStudy, type Study} from './WeatherStudy'
 
 type Result = {study: Study} | {message: string}
+export type AstraWeatherReview = {
+  ticker: string; station: string; asOf: string; reviewedAt: string; minuteAt: string; quoteAt: string
+  yes: number; yesBid: number; yesAsk: number; holdsYes: number; method: 'Multi-model' | 'NWS hybrid'
+  summary?: string; challenge?: string
+}
+type SweepProps = {visible?: boolean; onReviews?: (reviews: Record<string, AstraWeatherReview>) => void}
 const timestamp = (s?: string | null) => typeof s === 'string' && /Z$/.test(s) ? Date.parse(s) : NaN
 
 // A snapshot remains exportable after its forecast is too old to headline.
-function forecast(study: Study, city: string, now: number): {text: string; outlook?: number[]; gaps?: GapRow[]; held?: boolean} {
+function forecast(study: Study, city: string, now: number): {text: string; outlook?: number[]; gaps?: GapRow[]; reviews?: AstraWeatherReview[]; held?: boolean} {
   const {records, asOf, review, outlook} = study
   const useOutlook = !!outlook && outlook.status !== 'missing_forecast'
   if (study.minuteConflict || outlook?.status === 'conflict') return {text:'High readings disagree'}
@@ -53,14 +59,22 @@ function forecast(study: Study, city: string, now: number): {text: string; outlo
       records.some((r,i) => r.yesBid !== null && r.yesAsk !== null &&
         weatherConflict(probabilities[i],(r.yesBid+r.yesAsk)/2,{peakPassed:peakPassed(day,at)})))
     return {...result, held:true}
+  // Share only verified fields with Bet details, before the top-five cutoff.
+  // The full private capture stays in this component for owner export.
+  const method = useOutlook ? 'Multi-model' : 'NWS hybrid'
+  const reviews: AstraWeatherReview[] = []
   const gaps = records.flatMap((r,i): GapRow[] => {
-    if (r.yesBid === null || r.yesAsk === null || !r.quoteAt || !r.minuteAt ||
+    if (r.yesBid === null || r.yesAsk === null || !r.quoteAt || !r.minuteAt || !r.reviewedAt ||
         now - timestamp(r.quoteAt) >= 90000 || now - timestamp(r.reviewedAt) >= 90000) return []
+    reviews.push({ticker:r.ticker,station:study.station,asOf,reviewedAt:r.reviewedAt,minuteAt:r.minuteAt,quoteAt:r.quoteAt,
+      yes:probabilities[i],yesBid:r.yesBid,yesAsk:r.yesAsk,holdsYes:r.probs.minutetemp!,method,
+      summary:typeof outlook?.summary === 'string' ? outlook.summary.trim() : undefined,
+      challenge:typeof outlook?.challenge === 'string' ? outlook.challenge.trim() : undefined})
     const gap = weatherGap(probabilities[i],r.yesBid,r.yesAsk,Number((1-r.yesBid).toFixed(4)))
     return gap ? [{...gap,ticker:r.ticker,label:labels[i],observed:r.minuteAt,quoted:r.quoteAt,
-      evidence:{holdsYes:r.probs.minutetemp!,method:useOutlook ? 'Multi-model' : 'NWS hybrid'}}] : []
+      evidence:{holdsYes:r.probs.minutetemp!,method}}] : []
   })
-  return {...result,gaps}
+  return {...result,gaps,reviews}
 }
 
 type Session = {controller: AbortController; automatic: boolean; timer?: number}
@@ -70,15 +84,18 @@ function stop(session: Session | null) {
   session.controller.abort()
 }
 
-export function WeatherSweep({visible = true}: {visible?: boolean}) {
+export function WeatherSweep({visible = true, onReviews}: SweepProps) {
   const panel = useRef<HTMLDetailsElement>(null)
   const active = useRef<Session | null>(null)
   const [busy, setBusy] = useState(false)
   const [round, setRound] = useState(0)
   const [notice, setNotice] = useState('')
   const [results, setResults] = useState<Record<string, Result>>({})
+  const [shareReviews, setShareReviews] = useState(false)
+  const published = useRef({results, keys:'', notify:onReviews})
 
   const cancel = useCallback(() => {
+    setShareReviews(false)
     if (active.current?.timer === undefined) setResults({})
     if (active.current?.automatic) setNotice('Auto-review stopped.')
     stop(active.current)
@@ -92,21 +109,26 @@ export function WeatherSweep({visible = true}: {visible?: boolean}) {
   useLayoutEffect(() => { if (!visible) stopAuto() }, [visible, stopAuto])
   useLayoutEffect(() => {
     const check = () => { if (document.visibilityState !== 'visible') stopAuto() }
+    const reset = () => { cancel(); setResults({}); setNotice('') }
     document.addEventListener('visibilitychange', check)
     window.addEventListener('pagehide', stopAuto)
+    window.addEventListener('boi:identity-changed', reset)
     return () => {
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('pagehide', stopAuto)
+      window.removeEventListener('boi:identity-changed', reset)
       stop(active.current)
       active.current = null
+      if (published.current.keys) published.current.notify?.({})
     }
-  }, [stopAuto])
+  }, [stopAuto, cancel])
 
   function start(automatic: boolean) {
     if (active.current || !visible) return
     const session = {controller: new AbortController(), automatic}
     active.current = session
     setNotice('')
+    setShareReviews(true)
     void scan(session, 1)
   }
 
@@ -143,7 +165,7 @@ export function WeatherSweep({visible = true}: {visible?: boolean}) {
             stopped = true
           // A provider failure may be embedded in an otherwise successful snapshot.
           const review = data?.outlook?.review ?? data?.review
-          if (!response.ok || (automatic && (code || !['clear','gap','sensitive','conflict','public_inputs_missing','expired'].includes(review))))
+          if (!response.ok || code || (automatic && !['clear','gap','sensitive','conflict','public_inputs_missing','expired'].includes(review)))
             save(city, {message:studyReason(code ?? review, response.status)})
           else if (!validStudy(data, city, CITIES[city].station) || !bracketLabels(data) || data.records.some((r: {version?: string}) => r.version !== 'weather-outlook-v1'))
             save(city, {message:'Snapshot could not be verified'})
@@ -179,6 +201,16 @@ export function WeatherSweep({visible = true}: {visible?: boolean}) {
     return [city, result && 'study' in result ? forecast(result.study, city, now) : null]
   }))
   const gaps = cities.flatMap(city => forecasts.get(city)?.gaps ?? [])
+  useLayoutEffect(() => {
+    // A fixed scan only changes when a response arrives or a ticker expires.
+    // Avoid re-rendering the entire market board on each one-second clock tick.
+    const rows = visible && shareReviews && onReviews ? cities.flatMap(city => forecasts.get(city)?.reviews ?? []) : []
+    const keys = rows.map(r => r.ticker).join(',')
+    const previous = published.current
+    published.current = {results, keys, notify:onReviews}
+    if (previous.keys !== keys || (keys && previous.results !== results))
+      onReviews?.(Object.fromEntries(rows.map(row => [row.ticker, row])))
+  })
   return <details ref={panel} onToggle={event => { if (!event.currentTarget.open) stopAuto() }}
     className="rounded-2xl border border-slate-800 bg-slate-900/40 px-4 text-sm text-slate-300 [overflow-wrap:anywhere]">
     <summary className="min-h-11 cursor-pointer py-3 font-bold text-cyan-200">Daily high forecasts · Four cities</summary>
