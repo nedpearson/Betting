@@ -11,17 +11,63 @@ export type WeatherLine = Comparison & (
   | { kind: 'pick'; side: 'YES' | 'NO'; chance: number; net: number; ask: number }
   | { kind: 'watch'; difference: number }
 );
-// Display-only direction. Never turn this into an order side or a validated pick.
-export function weatherGap(p: number, bid: number, ask: number, noAsk: number) {
-  if (![p,bid,ask,noAsk].every(Number.isFinite) || !(p >= 0 && p <= 1 && bid > 0 && bid < ask && ask < 1 && ask-bid <= .03000001 &&
+// Side-specific one-contract EV. A PASS can still show both signed estimates.
+// These values are informational and never set row.pick or select an order side.
+export function weatherEstimate(p: number, bid: number, ask: number, noAsk: number) {
+  if (![p,bid,ask,noAsk].every(Number.isFinite) || !(p >= 0 && p <= 1 && bid > 0 && bid < ask && ask < 1 &&
         Math.abs(noAsk+bid-1) < 1e-8)) return null;
   const midpoint = Number(((bid+ask)/2).toFixed(10));
-  const yes = midpoint > .1 ? pickValue(p,ask) : null;
-  const no = midpoint < .9 ? pickValue(1-p,noAsk) : null;
-  const lean = (yes?.net ?? -1) >= (no?.net ?? -1) ? 'YES' as const : 'NO' as const;
+  const yes = pickValue(p,ask), no = pickValue(1-p,noAsk);
+  if (!yes || !no) return null;
+  const lean = yes.net >= no.net ? 'YES' as const : 'NO' as const;
   const best = lean === 'YES' ? yes : no;
-  if (!best || best.net < .03) return null;
-  return {lean, chance:best.chance, ask:lean === 'YES' ? ask : noAsk, cost:best.cost, net:best.net};
+  const pass = ask-bid > .03000001 ? 'The bid–ask spread exceeds 3¢.'
+    : (lean === 'YES' ? midpoint <= .1 : midpoint >= .9) ? 'This side goes against a market favorite priced at 90% or higher.'
+    : best.net <= 0 ? 'Neither side has a positive estimated edge after costs.'
+    : best.net < .03 ? 'The best estimated edge is below the 3¢ minimum after costs.' : null;
+  return {lean, chance:best.chance, ask:lean === 'YES' ? ask : noAsk, cost:best.cost, net:best.net,
+    yes:{...yes,ask},no:{...no,ask:noAsk},pass};
+}
+
+export function weatherGap(p: number, bid: number, ask: number, noAsk: number) {
+  const value = weatherEstimate(p,bid,ask,noAsk);
+  if (!value || value.pass) return null;
+  const {lean,chance,ask:price,cost,net} = value;
+  return {lean,chance,ask:price,cost,net};
+}
+
+export type WeatherEstimate = NonNullable<ReturnType<typeof weatherEstimate>>;
+type WeatherResearch = {estimate?: WeatherEstimate; hold?: string; source?: 'MinuteTemp' | 'NWS' | 'Day-ahead'};
+
+// Called after screenWeather checks freshness, contract status, price consistency
+// and the whole event distribution. The optional public replay is independent.
+export function weatherResearch(ticker:string, data:Screen, now=Date.now()): WeatherResearch {
+  const city = cityForTicker(ticker), day = city && climateDay(ticker,city);
+  const row = data.contracts.find(c=>c.ticker===ticker);
+  if (!city || !day || !row || data.validation?.status !== 'research_only') return {};
+  if (!('researchUsable' in row && row.researchUsable) || row.conflict || data.partition === 'conflict' ||
+      data.model.minute_high_conflict || data.model.public_high_conflict)
+    return {hold:'holdReason' in row && typeof row.holdReason === 'string' ? row.holdReason : 'Weather or quote checks failed.'};
+  if (data.terms_verified === false || data.partition !== 'clear' || data.contracts.length !== 6 ||
+      data.city.key !== city.key || data.city.station !== city.station || data.event !== localDay(city,day.start).event ||
+      Date.parse(data.climate_day.start) !== day.start || Date.parse(data.climate_day.end) !== day.end ||
+      !data.contracts.every(c => Date.parse(c.close_time || '') === day.end - 60000))
+    return {hold:data.terms_hold || 'Waiting for six matching brackets, settlement terms and closing times.'};
+  const today = now >= day.start && now < day.end;
+  const source = data.model.readings === 'minuteTemp' ? 'MinuteTemp' : today ? 'NWS' : 'Day-ahead';
+  if (source === 'MinuteTemp') {
+    const board = data.minute_board, current = data.model.current;
+    if (!today || !minuteCities.some(key => key === city.key) || !board || !Number.isFinite(board.high_f) ||
+        current?.source !== 'minuteTemp' || board.high_f < current.f ||
+        !(Date.parse(current.time) <= now && Date.parse(data.quotes_fetched_at) <= now) ||
+        !Array.isArray(board.markets) || board.markets.length !== 6 ||
+        !data.contracts.every(c => board.markets.some(m => m?.ticker === c.ticker && m.event_ticker === data.event)))
+      return {hold:data.minute_hold || 'Waiting for a verified MinuteTemp high, station and contract match.'};
+  } else if (!data.terms_verified || (today && (data.model.readings !== 'NWS' || data.model.current?.source !== 'NWS'))) {
+    return {hold:'The station or settlement terms could not be confirmed.'};
+  }
+  const estimate = weatherEstimate(row.model_yes!,row.yes_bid!,row.yes_ask!,row.no_ask!);
+  return estimate ? {estimate,source} : {hold:'Waiting for a consistent two-sided quote.'};
 }
 
 export type GapRow = NonNullable<ReturnType<typeof weatherGap>> & {
@@ -67,23 +113,15 @@ export function weatherItem(market: Market, data?: Screen | null, loading = fals
   }
   // Usable estimates always precede missing books, even while a model is being tested.
   const ordinary = {status:'checked', rank:2 + Math.min(row.model_yes,row.market_yes)} as const;
-  if (data.validation?.status !== 'research_only' || data.partition !== 'clear' ||
-      data.contracts.length !== 6 || data.city.station !== city.station ||
-      Date.parse(market.close_time) !== day.end - 60000 ||
-      Date.parse(data.climate_day.start) !== day.start || Date.parse(data.climate_day.end) !== day.end ||
-      !data.contracts.every(c => Date.parse(c.close_time || '') === Date.parse(market.close_time || '')) ||
-      row.yes_ask - row.yes_bid > 0.03000001) return ordinary;
-  const gap = weatherGap(row.model_yes, row.yes_bid, row.yes_ask, row.no_ask);
-  if (!gap) return ordinary;
+  if (Date.parse(market.close_time || '') !== day.end - 60000) return ordinary;
+  const {estimate} = weatherResearch(market.ticker,data,now);
+  if (!estimate || estimate.pass) return ordinary;
+  const {lean,chance,ask,cost,net} = estimate;
+  const gap = {lean,chance,ask,cost,net};
   const rank = (summary.today ? 4 : 3) + gap.net;
   const line = {...summary,kind:'watch' as const,difference:gap.net};
   if (!summary.minuteTemp) return {status:'checked',rank,line};
-  const board = data.minute_board, current = data.model.current, fc = data.model.forecast;
-  if (!summary.today || !minuteCities.some(key => key === city.key) || localDay(city,now).event !== data.event ||
-      !board || !Number.isFinite(board.high_f) || !fc || current?.source !== 'minuteTemp' ||
-      board.high_f < current.f || Date.parse(current.time) > now || Date.parse(data.quotes_fetched_at) > now ||
-      !Array.isArray(board.markets) || board.markets.length !== 6 ||
-      !data.contracts.every(c => board.markets.some(m => m?.ticker === c.ticker && m.event_ticker === data.event))) return ordinary;
+  const board = data.minute_board!, current = data.model.current!, fc = data.model.forecast!;
   return {status:'checked',rank,line,gap:{...gap,ticker:market.ticker,label:row.label,
     quoted:data.quotes_fetched_at,observed:current.time,evidence:{market,high:board.high_f,
       forecast:fc.mu,publicYes:row.without_minutetemp_yes}}};

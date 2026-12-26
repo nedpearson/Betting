@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
-import { weatherItem, weatherLeaders, topGaps, weatherGap } from './src/weatherBoard.ts';
+import { weatherItem, weatherLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch } from './src/weatherBoard.ts';
 
 const now = Date.parse('2026-12-21T17:06Z');
 const stamp = new Date(now).toISOString();
@@ -122,4 +122,54 @@ test('decimal boundaries trigger the favorite and conflict guards',()=>{
   assert.equal(weatherConflict(.7,.3,{}),true);
   assert.equal(weatherConflict(.7,.3001,{}),false);
   assert.equal(weatherConflict(.7,.45,{peakPassed:true}),true);
+});
+
+test('Chicago 43–44°F compares two asks, deducts costs and never fills a PASS slot',()=>{
+  const value=weatherEstimate(.241,.32,.33,.68);
+  assert.deepEqual([value.lean,value.pass,value.yes.net,value.no.net,value.no.cost],['NO',null,-.114,.054,.705]);
+  for(const [p,bid,ask,noAsk,reason] of [
+    [.515-.00001,.45,.46,.55,/below the 3¢/],
+    [.45,.45,.46,.55,/Neither side/],
+    [.7,.45,.50,.55,/spread/],
+    [.185,.06,.07,.94,/favorite/],
+  ]){
+    assert.match(weatherEstimate(p,bid,ask,noAsk).pass,reason);
+    assert.equal(weatherGap(p,bid,ask,noAsk),null);
+  }
+});
+
+test('a public-only replay is optional, while verified terms and a current station match are mandatory',()=>{
+  const {markets,input}=fixture();
+  const m=markets[3];
+  const compare=()=>weatherResearch(m.ticker,screenWeather(input,null,m,now),now);
+  assert.equal(compare().source,'MinuteTemp');
+  assert.equal(compare().estimate.net,.115);
+  input.terms_verified=false;
+  input.terms_hold='Unsupported settlement rule.';
+  assert.equal(compare().hold,input.terms_hold);
+  input.terms_verified=true;
+  delete input.minute_board;
+  assert.equal(compare().estimate,undefined);
+  input.model.readings='NWS';
+  assert.equal(compare().estimate,undefined);
+  input.model.current.source='NWS';
+  assert.equal(compare().source,'NWS');
+  assert.equal(compare().estimate.net,.115);
+  assert.equal(weatherItem(m,screenWeather(input,null,m,now),false,now).gap,undefined);
+  input.model.public_high_conflict=true;
+  assert.equal(compare().estimate,undefined);
+});
+
+test('a future forecast cannot reuse the current MinuteTemp high or make the live Top 5',()=>{
+  const {markets,input}=fixture();
+  const tomorrow = Date.parse(input.climate_day.start) - 3600000;
+  const m={...markets[3],fetched_at:new Date(tomorrow).toISOString()};
+  input.retrieved=input.quotes_fetched_at=m.fetched_at;
+  input.terms_verified=true;
+  input.model.readings=null;
+  input.model.current.time=m.fetched_at;
+  delete input.minute_board;
+  const screen=screenWeather(input,null,m,tomorrow);
+  assert.equal(weatherResearch(m.ticker,screen,tomorrow).source,'Day-ahead');
+  assert.equal(weatherItem(m,screen,false,tomorrow).gap,undefined);
 });

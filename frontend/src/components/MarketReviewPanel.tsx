@@ -10,10 +10,11 @@ import {ContractAstra} from './AstraReview';
 import {useWeatherOdds} from '../weatherOddsStore';
 import {checkedDetail} from '../pickQuality';
 import {pct} from '../oddsReasoning';
+import type {WeatherHighlights} from './WeatherDecision';
 import {WeatherOddsCard} from './WeatherOddsCard';
 import {cityForTicker as oddsCity} from '../weatherOdds';
 
-export function MarketReviewPanel({market,opportunity,refreshRevision=0,focusNonce=0,onClose,client=false}:{client?:boolean;market:Market;opportunity?:Opportunity;refreshRevision?:number;focusNonce?:number;onClose:()=>void}){
+export function MarketReviewPanel({market,opportunity,highlights,refreshRevision=0,focusNonce=0,onClose,client=false}:{client?:boolean;highlights?:WeatherHighlights;market:Market;opportunity?:Opportunity;refreshRevision?:number;focusNonce?:number;onClose:()=>void}){
  const root=useRef<HTMLElement>(null);
  const [detail,setDetail]=useState<any>(null),[nws,setNws]=useState<any>(null),[failed,setFailed]=useState(false),[nwsFailed,setNwsFailed]=useState(false);
  const city=weatherCityForTicker(market.ticker);
@@ -35,7 +36,7 @@ export function MarketReviewPanel({market,opportunity,refreshRevision=0,focusNon
    if(!c.signal.aborted)setNws(d);
   }).catch(()=>{if(!c.signal.aborted){setNwsFailed(true);setNws(null)}});
   return()=>c.abort();
- },[market.ticker,city,refreshRevision]);
+ },[market.ticker,city,refreshRevision,market.yes_ask,market.no_ask]);
  // Scroll on every Review bet tap, including a second tap on the market already open,
  // so the panel above the cards never opens out of sight.
  useEffect(()=>{root.current?.scrollIntoView({behavior:'smooth',block:'start'})},[market.ticker,focusNonce]);
@@ -45,7 +46,8 @@ export function MarketReviewPanel({market,opportunity,refreshRevision=0,focusNon
  const model=eligibleModelReview(confirmed,opportunity);
  return <section ref={root} aria-label="Contract research desk" className="scroll-mt-24 rounded-3xl border border-emerald-500/25 bg-[#10171a] p-4 sm:p-6 space-y-4">
   <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold text-emerald-300">Bet details</p><h2 className="text-xl font-black text-white mt-1 break-words">{market.title}</h2><p className="mt-1 text-xs text-zinc-400">Closes {closeLabel(market.close_time)}</p></div><button type="button" onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2 text-sm">Close review</button></div>
-  {oddsCity(market.ticker)&&<WeatherOddsCard key={market.ticker} ticker={market.ticker} market={confirmed}/>}
+  {oddsCity(market.ticker)&&<WeatherOddsCard key={market.ticker} ticker={market.ticker} market={confirmed} highlights={highlights}/>}
+  {weather && !oddsCity(market.ticker) && <p className="rounded-xl border border-amber-500/30 p-3 text-sm text-amber-200">PASS · No matching daily-high model for this contract. MinuteTemp supports daily highs in New York, Chicago, Miami and Los Angeles.</p>}
   {failed?<p role="alert" className="text-amber-200">Contract details unavailable. No prices or rules substituted.</p>:detail?.contract?.ticker!==market.ticker?<p role="status" className="text-zinc-400">Checking exchange contract details…</p>:<>
    <ContractReview market={detail.contract}/>
    {!client && <ContractAstra market={detail.contract} model={model} nws={city && nws?.city?.key===city ? nws : null} odds={odds?.error ? null : odds?.data}/>}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { weatherResearch } from '../weatherBoard';
 import type { Market } from '../types';
 import { weatherValidationReason, weatherValue } from '../pickQuality';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
@@ -22,6 +23,21 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
   const gapClass = row.holdReason || row.conflict || gap === null ? 'text-zinc-400' : gap >= 0.03 ? 'text-emerald-300' : gap <= -0.03 ? 'text-rose-300' : 'text-zinc-300';
   const updated = `updated ${agoLabel(odds.at, now)}`;
 
+  const {estimate,source} = weatherResearch(ticker,odds.data);
+  if (estimate) {
+    const e = estimate;
+    const title = e.pass ? 'PASS' : 'Lean '+e.lean;
+    if (compact) return <span className="text-sky-200">{title} · {pct(e.chance)} {e.lean} · {cents(e.net)} net · Research only</span>;
+    return <div aria-label="Live odds" className="mt-3 space-y-1.5 rounded-xl border border-slate-700 bg-slate-900/60 px-3 py-3 text-xs text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className={'text-base '+(e.pass?'text-slate-300':e.lean==='YES'?'text-teal-200':'text-orange-200')}>{title}</strong>
+        <strong className="text-sm text-white">{cents(e.net)} net after costs</strong>
+      </div>
+      <p>{e.lean} · {pct(e.chance)} model estimate vs {Number((100*e.ask).toFixed(2))}¢ ask + {Number((100*(e.cost-e.ask)).toFixed(2))}¢ estimated costs</p>
+      {e.pass && <p className="text-amber-200">{e.pass}</p>}
+      <p>{source}{source==='MinuteTemp' ? ' high '+odds.data.minute_board.high_f.toFixed(1)+'°F' : ''} · Research only · {updated}</p>
+    </div>;
+  }
   if (compact && row.holdReason) return <span className="text-zinc-400">{row.researchUsable === false ? 'Estimate unavailable · ' : unvalidated ? `Research YES estimate ${pct(chance)} · ` : 'No pick · '}{row.holdReason}</span>;
   if (compact) return <span className="whitespace-nowrap font-sans">
     <strong className={pick ? 'text-emerald-300' : 'text-zinc-300'}>{pick ? `Pick ${side}` : 'No pick · YES'} {pct(chance)}</strong>

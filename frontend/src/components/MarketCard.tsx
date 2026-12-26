@@ -8,6 +8,7 @@ import { modelValue } from '../pickQuality';
 import { pct, weatherView } from '../oddsReasoning';
 
 interface Props {
+  weatherRank?: number;
   market: Market;
   opportunity?: Opportunity;
   saved: boolean;
@@ -47,7 +48,7 @@ function fetchedLabel(fetchedAt?: string | null): string {
   return `Price fetched ${new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · confirm on Kalshi`;
 }
 
-export function MarketCard({ market, opportunity, saved, saving, onToggle, onReview }: Props) {
+export function MarketCard({ market, weatherRank, opportunity, saved, saving, onToggle, onReview }: Props) {
   const model = eligibleModelReview(market, opportunity);
   const status = marketStatus(market);
   const city = weatherCityLabel(market.ticker);
@@ -60,7 +61,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
   const destination = kalshiEventUrl(market.ticker, { eventTicker: market.event_ticker, side: highlighted });
   const hint = kalshiTapHint(market.yes_sub_title || row?.label, highlighted);
   const value = model && modelValue(market, model);
-  return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : 'border-zinc-800 hover:border-zinc-600'}`}>
+  return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : weatherRank ? 'border-sky-400/60 ring-1 ring-sky-400/25' : 'border-zinc-800 hover:border-zinc-600'}`}>
     <div className="mb-3 flex items-center justify-between gap-2">
       <span className="min-w-0 text-xs font-medium text-zinc-400">{city ? <><span className="font-semibold text-sky-200">📍 {weatherLocationLabel(market.ticker) || city}</span> · </> : ''}{marketCategory(market)}</span>
       <button type="button" aria-label={`${saved ? 'Remove' : 'Add'} ${market.ticker} ${saved ? 'from' : 'to'} watchlist`} aria-pressed={saved} disabled={saving} onClick={onToggle}
@@ -68,6 +69,7 @@ export function MarketCard({ market, opportunity, saved, saving, onToggle, onRev
         <Bookmark className={`h-5 w-5 ${saved ? 'fill-current' : ''}`} />
       </button>
     </div>
+    {!!weatherRank && <strong className="mb-2 self-start rounded-full bg-sky-300 px-2.5 py-1 text-xs text-slate-950">#{weatherRank} · Top 5 MinuteTemp</strong>}
     <h3 className="text-lg font-semibold leading-snug text-white">{market.title}</h3>
     {market.yes_sub_title && <p className="mt-1 text-sm text-zinc-400">{market.yes_sub_title}</p>}
     <div className="mt-4 grid grid-cols-2 gap-2" aria-label="Quoted cost per contract">

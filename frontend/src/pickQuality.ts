@@ -9,6 +9,9 @@ type WeatherRow = ReturnType<typeof import('./weatherOdds').priceWeatherContract
 };
 type WeatherSnapshot = {
   validation?: { status?: string; reason?: string };
+  terms_verified?: boolean;
+  terms_hold?: string;
+  minute_hold?: string;
   minute_board?: { high_f: number; markets: Market[] };
   retrieved: string;
   quotes_fetched_at: string;
