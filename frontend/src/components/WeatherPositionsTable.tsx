@@ -1,7 +1,6 @@
 import { cityForTicker, climateDay, localDay } from '../weatherOdds';
 import { OffsetOption } from './OffsetOption';
-import { useState } from 'react';
-import { ExitAlerts, confirmedReview, type Monitor } from './ExitAlerts';
+import { confirmedReview, type Monitor } from './ExitAlerts';
 import { PortfolioPlan } from './PortfolioPlan';
 import type { PortfolioSummary } from '../types';
 import { weatherCityLabel } from '../marketPresentation';
@@ -67,7 +66,7 @@ function advantage(action: string, gap: number | null) {
   return action === 'HOLD' ? 'Expected P&L is ' + more + ' higher if you hold.' : 'Estimated P&L is ' + more + ' higher if you sell now.';
 }
 
-export function WeatherPositionsTable({ holdings, account }: { holdings: PortfolioHolding[]; account: PortfolioSummary }) {
+export function WeatherPositionsTable({ holdings, account, monitor }: { holdings: PortfolioHolding[]; account: PortfolioSummary; monitor:Monitor|null }) {
   const weather = holdings.filter(h => h.weather);
   const active = (h: PortfolioHolding) => !h.closed && !['closed','pending_settlement'].includes(h.snapshot.state);
   const rows = weather.map(h => {
@@ -84,7 +83,6 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
     return input ? [{ input, conditional: !!h.scenario, label: [h.label.name, h.label.date].filter(Boolean).join(' · ') }] : [];
   });
   const astra = useExitReviews(inputs);
-  const [monitor,setMonitor] = useState<Monitor|null>(null);
   const labels = new Map(rows.map(h => [h.bet.ticker, { ...h.label,
     review: h.choice && (confirmedReview(monitor,h.choice.input,h.now) ?? astra.get(h.choice.input)) }]));
   if (!rows.length) return null;
@@ -116,7 +114,6 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
         <span className="text-xs text-zinc-400">Paid · 90s apart<br/>Up to 12 requests</span>
       </div>
     </div>
-    <ExitAlerts monitor={monitor} setMonitor={setMonitor} />
     <p className="px-3 pb-3 text-xs text-zinc-400 sm:px-5">The table below compares holding with a full sale. A partial exit in the plan above can reduce downside even when holding has a higher modeled value.</p>
     {inputs.some(c => c.conditional) && <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">
       The day-ahead model and market disagree by at least 25 points on a bracket. Astra can compare that city as a what-if only.

@@ -47,6 +47,31 @@ test('a shallow book reduces the recommended trim, while equal-sized NO brackets
   const tied = positionPlan([holding(west, 1, 6.25), b], now);
   assert.deepEqual(actions(tied), ['HOLD', 'HOLD']);
   assert.deepEqual(tied.before, tied.after);
+  assert.deepEqual(tied.atLimits, tied.before);
+  const singlePrice = positionPlan([b], now, 'exit');
+  assert.deepEqual(singlePrice.atLimits, singlePrice.after);
+});
+
+test('sell limits reprice just the protected size and preserve linked and pending outcomes', () => {
+  const a = holding(west, 1, 8.25), b = holding(west, 2, 6.25);
+  a.book.no = [[.60, 1.25], [.50, 5], [.45, 10]];
+  const plan = positionPlan([a, b, pending], now);
+  assert.equal(plan.steps[0].sale.quantity, 2);
+  assert.equal(plan.steps[0].sale.sellLimit, .5);
+  assert.equal(plan.after.proceeds, 1.0908);
+  assert.deepEqual(plan.atLimits, { worst: -.815, best: 6.935, proceeds: .965, fees: .035,
+    pending: 1, bestIfPendingLose: 5.435 });
+  assert.ok(plan.atLimits.worst >= plan.before.worst && plan.atLimits.worst < plan.after.worst);
+  assert.deepEqual(a.book.no, [[.60, 1.25], [.50, 5], [.45, 10]]);
+});
+
+test('a full fill at the permitted minimum can reverse the sign of a quoted exit', () => {
+  const h = holding(west, 1, 10, .5, 'Yes');
+  h.book.yes = [[.9, 9], [.1, 1]];
+  const plan = positionPlan([h], now, 'exit');
+  assert.equal(plan.after.worst, 3.127);
+  assert.deepEqual(plan.atLimits, { worst: -4.073, best: -4.073, proceeds: .937, fees: .063,
+    pending: 0, bestIfPendingLose: null });
 });
 
 test('value takes only profitable marginal YES depth, even if the next gross bid beats the forecast', () => {
@@ -60,6 +85,8 @@ test('value takes only profitable marginal YES depth, even if the next gross bid
   assert.deepEqual([sale.side, sale.quantity, sale.remaining, sale.sellLimit, sale.opposite, sale.buyLimit],
     ['YES', 2.5, .5, .6, 'NO', .4]);
   assert.deepEqual(plan.after, { worst: .0705, best: .5705, proceeds: 1.5805, fees: .0395,
+    pending: 0, bestIfPendingLose: null });
+  assert.deepEqual(plan.atLimits, { worst: -.052, best: .448, proceeds: 1.458, fees: .042,
     pending: 0, bestIfPendingLose: null });
 });
 
@@ -87,6 +114,8 @@ test('exit prices every available share regardless of forecast and keeps pending
   assert.deepEqual([step.target, step.sale.quantity, step.sale.remaining, step.sale.sellLimit], [3, 2, 1, .5]);
   assert.deepEqual(plan.after, { worst: -1.17, best: 1.33, proceeds: 1.1, fees: 0,
     pending: 1, bestIfPendingLose: -.17 });
+  assert.deepEqual(plan.atLimits, { worst: -1.27, best: 1.23, proceeds: 1, fees: 0,
+    pending: 1, bestIfPendingLose: -.27 });
   const full = positionPlan([holding(east, 2, 2)], now, 'exit');
   assert.equal(full.after.worst, full.after.best);
   assert.equal(full.after.best, -.045);

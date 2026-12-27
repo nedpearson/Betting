@@ -142,7 +142,7 @@ function holding(bracket:string, side:'YES'|'NO', cost:string, fee:string|null, 
 async function myBets(page:Page, retrieved:string, positions:ReturnType<typeof holding>[], complete = true) {
   const cost = positions.reduce((sum,p)=>sum+Number(p.cost_basis),0).toFixed(2)
   await page.route('**/api/portfolio**', route=>{
-    if (route.request().method()!=='GET') return route.fallback()
+    if (route.request().method()!=='GET' || new URL(route.request().url()).searchParams.has('watch')) return route.fallback()
     return route.fulfill({json:{
       status:'verified_live', verified_at:retrieved, available_cash:'100.00', portfolio_value:'20.00', total_equity:'120.00',
       open_positions_count:positions.length, positions_complete:complete, total_cost_basis:cost, total_open_risk:cost,
@@ -633,6 +633,9 @@ test('My Bets protects matched NO shares and reprices only the available slice f
   await myBets(page,retrieved,[a,b])
   const plan=page.getByRole('region',{name:'Portfolio plan',exact:true})
   await expect(plan).toContainText('SELL 3.75 NO at 55¢ or higher')
+  await expect(plan).toContainText('Hold all · no fills')
+  await expect(plan).toContainText('At quoted bids')
+  await expect(plan).toContainText('At sell limits')
   await expect(plan).toContainText('BUY 3.75 YES at 45¢ or lower')
   await expect(plan).toContainText('HOLD 6.25 NO')
   await expect(plan).toContainText('−$1.95')
@@ -649,6 +652,7 @@ test('My Bets protects matched NO shares and reprices only the available slice f
   await page.clock.fastForward(16000)
   await expect(plan).toContainText('SELL 1.21 NO at 51¢')
   await expect(plan).toContainText('Keep 8.79 NO')
+  await expect(plan).not.toContainText('At sell limits')
   await expect(plan).not.toContainText('BUY 3.75')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
   book.no=[]
@@ -657,4 +661,72 @@ test('My Bets protects matched NO shares and reprices only the available slice f
   await expect(plan).not.toContainText('BUY 1.21')
   expect(calls).toEqual([])
   expect(posts).toEqual([])
+})
+
+test('My Bets shows only the matched trim and withdraws it after a change in account size',async ({page})=>{
+  const {retrieved,contracts,posts}=await board(page,{chicago:true,polling:true})
+  const a=holding('B43.5','NO','5.00','0.10')
+  const b={...holding('B45.5','NO','3.00','0.10'),contracts:'6.25',max_payout:'6.25'}
+  const group={event:chicagoEvent.slice(0,-1),outcomes:contracts.map(c=>c.ticker)}
+  await mockExits(page,{[a.ticker]:{group,no:[[.88,4],[.82,8]],yes:[[.10,9]]},
+    [b.ticker]:{group,no:[[.50,10]],yes:[[.49,8]]}})
+  const at=Date.parse(retrieved)
+  const signal={at,closes:at+3600000,ticker:a.ticker,side:'NO',action:'SELL',plan:'PARTIAL',
+    quantity:10,contracts:10,limit:.82,avg:.844,trim:{quantity:3.75,limit:.88,avg:.88}}
+  await page.route(url=>url.pathname==='/api/portfolio' && url.searchParams.get('watch')==='status',route=>route.fulfill({json:{
+    enabled:true,checkedAt:retrieved,positions:2,reviews:1,publicKey:null,signals:[signal],
+    alerts:[{id:2,at:retrieved,ticker:a.ticker,side:'NO',kind:'TRIM'}]}}))
+  await myBets(page,retrieved,[a,b])
+  const banner=page.locator('[aria-live="polite"]').filter({hasText:'Partial exit plan'})
+  await expect(banner).toContainText('Sell up to 3.75 NO contracts at a limit of 88¢')
+  await expect(banner).toContainText('Keep 6.25 NO contracts')
+  await expect(banner).not.toContainText('Sell up to 10')
+  signal.contracts=signal.quantity=11
+  await page.clock.fastForward(16000)
+  await expect(banner).toHaveCount(0)
+  expect(posts).toEqual([])
+})
+
+test('direct alert setup works without weather holdings, with consent, failed registration cleanup and disable',async ({page})=>{
+  const owner=await privateOwnerFixture(page)
+  await page.addInitScript(()=>{
+    const w=window as any
+    w.prompts=0; w.removed=0; w.answer='denied'
+    const sub={endpoint:'https://fcm.googleapis.com/fcm/send/fake',toJSON:()=>({endpoint:sub.endpoint,keys:{auth:'demo',p256dh:'demo'}}),
+      unsubscribe:async()=>{ w.removed++; w.activeSub=null; return true }}
+    const registration={active:true,update:async()=>{},pushManager:{
+      getSubscription:async()=>w.activeSub,subscribe:async()=>{ w.activeSub=sub;return sub }}}
+    Object.defineProperty(window,'PushManager',{value:class {}})
+    Object.defineProperty(window,'Notification',{value:{permission:'default',requestPermission:async()=>{w.prompts++;return w.answer}}})
+    Object.defineProperty(navigator,'serviceWorker',{value:{ready:Promise.resolve(registration),addEventListener:()=>{},
+      register:async()=>registration,getRegistration:async()=>registration}})
+  })
+  const writes:string[]=[]
+  await page.route(url=>url.pathname==='/api/portfolio' && url.searchParams.has('watch'),route=>{
+    const r=route.request(),op=new URL(r.url()).searchParams.get('watch')!
+    if(op==='status') return route.fulfill({json:{enabled:true,checkedAt:new Date().toISOString(),positions:0,reviews:0,
+      publicKey:'fixture',signals:[],alerts:[]}})
+    expect(r.method()).toBe('POST')
+    writes.push(op)
+    if(writes.length===1) return route.fulfill({status:503,json:{error:'unavailable'}})
+    return route.fulfill({json:{ok:true}})
+  })
+  await page.goto('/?tab=portfolio&alerts=1')
+  const enable=page.getByRole('button',{name:'Enable browser alerts'})
+  await expect(enable).toBeVisible()
+  await expect(enable).toBeInViewport()
+  expect(await page.evaluate(()=>(window as any).prompts)).toBe(0)
+  await enable.click()
+  await expect(page.getByText(/Allow notifications for this site/)).toBeVisible()
+  expect(writes).toEqual([])
+  await page.evaluate(()=>{(window as any).answer='granted'})
+  await enable.click()
+  await expect(page.getByText(/Could not confirm your notification settings/)).toBeVisible()
+  expect(await page.evaluate(()=>(window as any).removed)).toBe(1)
+  await enable.click()
+  await expect(page.getByText(/Alerts enabled for this browser/)).toBeVisible()
+  await page.getByRole('button',{name:'Disable browser alerts'}).click()
+  await expect(page.getByText(/Browser alerts disabled on this device/)).toBeVisible()
+  expect(writes).toEqual(['subscribe','subscribe','unsubscribe'])
+  expect(owner.requests.filter(r=>r.method==='POST')).toEqual([])
 })

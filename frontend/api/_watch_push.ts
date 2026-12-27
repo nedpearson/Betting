@@ -1,10 +1,11 @@
 import { subscription, encoded } from './_watch_device.ts';
 export { subscription, validEndpoint } from './_watch_device.ts';
+import { exitAlertQuote } from '../src/exitAlertQuote.ts';
 import webPush from 'web-push';
 import type { WatchSignal } from './_watch_calc.js';
 
 type Keys = { publicKey: string; privateKey: string };
-type Notice = WatchSignal & { id: number; kind: 'SELL' | 'EXIT' | 'FULL' };
+type Notice = WatchSignal & { id: number; kind: 'SELL' | 'TRIM' | 'EXIT' | 'FULL' };
 
 export function createKeys(): Keys {
   return webPush.generateVAPIDKeys();
@@ -13,22 +14,14 @@ export function createKeys(): Keys {
 export async function notify(event: Notice, devices: any[], keys: Keys,
   remove: (endpoint: string) => Promise<unknown>): Promise<void> {
   if (!Array.isArray(devices) || !encoded(keys?.publicKey, 65) || !encoded(keys?.privateKey, 32)) return;
-  const { at, closes, id, ticker, quantity, contracts, limit, avg, side, kind } = event;
+  const { at, closes, id, ticker, side, kind } = event;
   const now = Date.now();
+  const quote = exitAlertQuote(event,now);
+  if (!quote || quote.kind !== kind) return;
+  const {quantity,limit} = quote;
   const expires = Math.min(at + 34000, closes);
-  if (![at, closes, quantity, contracts, avg, limit].every(Number.isFinite) ||
-      at > now || expires - now < 1000 || !['YES','NO'].includes(side) ||
-      !/^KXHIGH[A-Z]+-\d{2}[A-Z]{3}\d{2}-(B-?\d{1,3}\.5|T-?\d{1,3})$/.test(ticker) ||
-      quantity <= 0 || quantity > contracts || Math.abs(quantity * 100 - Math.round(quantity * 100)) > 1e-6 ||
-      limit == null || avg == null || limit <= 0 || limit > avg + 1e-9 || avg >= 1 ||
-      Math.abs(limit * 10000 - Math.round(limit * 10000)) > 1e-6) return;
-  const full = quantity === contracts;
-  if (kind === 'SELL') {
-    if (!full || event.action !== 'SELL') return;
-  } else if (ticker !== 'KXHIGHNY-26DEC26-B46.5' || side !== 'NO' ||
-             !(kind === 'EXIT' || (kind === 'FULL' && full))) return;
-
-  const label = kind === 'SELL' ? 'HOLD → SELL' : full ? 'Full exit available' : 'Partial exit available';
+  const label = kind === 'SELL' ? 'HOLD → SELL' : kind === 'TRIM' ? 'Partial exit plan'
+    : kind === 'FULL' ? 'Full exit available' : 'Partial exit available';
   const time = new Date(at).toLocaleTimeString('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit',second:'2-digit'});
   const price = Number((limit * 100).toFixed(2));
   const payload = JSON.stringify({

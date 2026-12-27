@@ -132,6 +132,21 @@ test('event overrides take precedence, unknown fees never fall back to a default
   assert.equal((await s.request()).body.feeRate,null);
 });
 
+test('current or malformed weather waivers block fee estimates while preserving bids and group terms', async t => {
+  const s = setup(t);
+  s.event = {mutually_exclusive:true};
+  for (const [expiry, rate] of [[s.now+1000, null], ['bad date', null], [s.now, .07], [s.now-1, .07]]) {
+    s.markets = dailyHigh().map(row => row.ticker === ticker ? { ...row,
+      fee_waiver_expiration_time: typeof expiry === 'number' ? new Date(expiry).toISOString() : expiry,
+    } : row);
+    const response = await s.request();
+    assert.equal(response.code, 200);
+    assert.equal(response.body.group.event, event);
+    assert.equal(response.body.feeRate, rate);
+    assert.equal(response.body.no.length, 2);
+  }
+});
+
 test('only valid supported daily highs are read; closed, ambiguous and mismatched contracts fail closed', async t => {
   const s = setup(t);
   for (const id of [ticker+'?x',ticker+'/other',ticker.replace('CHI','BOS'),event,event+'-B43',ticker.replace('DEC20','FEB30'),[ticker]])

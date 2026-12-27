@@ -34,7 +34,7 @@ test('require a fresh production challenge, publish before one authorized confir
   global.feed=async()=>{
     calls.push('feed');
     const row={ticker,side:'NO',win:.21,netBid:.44,action:'SELL',at:Date.now(),closes:Date.now()+45000,
-      quantity:9,contracts:9,limit:.41,avg:.45,hold:2,sell:3};
+      plan:'FULL',quantity:9,contracts:9,limit:.41,avg:.45,hold:2,sell:3};
     if (firstPlan) {
       Object.assign(row,{action:'HOLD',win:.70,plan:'PARTIAL'});
       const sibling={...row,ticker:'KXHIGHCHI-27JAN01-B32.5',contracts:3,quantity:3,plan:'HOLD'};
@@ -47,7 +47,7 @@ test('require a fresh production challenge, publish before one authorized confir
     const data=JSON.parse(init.body);
     if (url==='https://api.openai.com/v1/responses'){
       calls.push('astra');inputs.push(JSON.parse(data.input));
-      const text=JSON.stringify({reviews:[{index:0,action:'SELL',why:'The net bid exceeds the expected settlement value.'}]});
+      const text=JSON.stringify({reviews:[{index:0,action:'SELL',rule:'VALUE',why:'The net bid exceeds the expected settlement value.'}]});
       const response=firstPlan ? JSON.stringify({reviews:[0,1].map(index=>({index,rule:'MATCH_NO',action:'HOLD',
         why:'The expected settlement value exceeds the net bid.'}))}) : text;
       return Response.json({status:'completed',output:[{content:[{text:response,type:'output_text'}]}]});
