@@ -1,4 +1,4 @@
-import type { Market } from '../types';
+import type { Market } from '../types.js';
 
 export function portfolioNumber(value: unknown): number | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null;

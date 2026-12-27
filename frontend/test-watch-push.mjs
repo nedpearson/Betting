@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import webPush from 'web-push';
+import { createKeys, notify, subscription, validEndpoint } from './api/_watch_push.ts';
+
+const keys = createKeys();
+const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123:APA91b-example';
+const device = { endpoint, keys: { auth:randomBytes(16).toString('base64url'), p256dh:createKeys().publicKey } };
+const now = Date.parse('2026-12-27T04:01:02.250Z');
+const signal = { id:5, ticker:'KXHIGHCHI-26DEC27-B45.5', side:'YES', quantity:5.21, contracts:5.21,
+  kind:'SELL', action:'SELL', at:now-2000, closes:now+90000, limit:.3925, avg:.46,
+  hold:22, sell:24, reason:'private', win:.4, netBid:.45 };
+
+test('accept browser push services only and retain just the subscription keys', () => {
+  for (const url of [endpoint,'https://fcm.googleapis.com/wp/test',
+    'https://updates.push.services.mozilla.com/wpush/v2/gAAAAA==-_',
+    'https://web.push.apple.com/XYZ_-1', 'https://wns2-db5p.notify.windows.com/w/?token=abc%2B']) {
+    assert.equal(validEndpoint(url),true);
+  }
+  for (const url of [null,{},'https://localhost','https://127.0.0.1/wpush/v2/test',
+    'http://fcm.googleapis.com/fcm/send/abc', 'https://fcm.googleapis.com:8080/fcm/send/abc',
+    'https://fcm.googleapis.com@localhost/fcm/send/abc', 'https://localhost@fcm.googleapis.com/fcm/send/abc',
+    'https://fcm.googleapis.com.invalid/fcm/send/abc','https://web.push.apple.com/../evil',
+    'https://fcm.googleapis.com/fcm/send/../../path',endpoint+'?redirect=x',endpoint+'#bad',endpoint+'\n']) {
+    assert.equal(validEndpoint(url),false);
+    assert.equal(subscription({...device,endpoint:url}),null);
+  }
+  assert.deepEqual(subscription({...device,expirationTime:null,keys:{...device.keys,extra:'ignore'}}),device);
+  const fakePoint = Buffer.alloc(65); fakePoint[0]=4;
+  for (const bad of [null,{}, {auth:'bad'}, {p256dh:fakePoint.toString('base64url')}, {p256dh:device.keys.p256dh+'='}]) {
+    assert.equal(subscription({endpoint,keys:bad && Object.keys(bad).length ? {...device.keys,...bad} : bad}),null);
+  }
+});
+
+// Never invoke the network transport. Build one encrypted request locally to
+// exercise web-push's actual parsing of the generated VAPID and device keys.
+function harness(t) {
+  const sent=[], removed=[];
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(webPush,'sendNotification',async (sub,payload,opts)=>{
+    sent.push({sub,payload:JSON.parse(payload),opts});
+    const statusCode = Number(sub.endpoint.split('-').at(-1));
+    if (statusCode) throw {statusCode};
+  });
+  const send=(patch={},devices=[device])=>notify({...signal,...patch},devices,keys,async url=>removed.push(url));
+  return {sent,removed,send};
+}
+
+test('fresh SELL sends only the time, size, side and marginal limit with a short TTL', async t=>{
+  const {sent,send}=harness(t);
+  await send();
+  assert.equal(sent.length,1);
+  const {sub,payload,opts}=sent[0];
+  assert.deepEqual(Object.keys(payload).sort(),['body','expires','id','ticker','title']);
+  assert.match(payload.title,/HOLD → SELL/);
+  assert.match(payload.body,/10:01:00 PM CT.*5\.21 YES.*39\.25¢/);
+  assert.equal(payload.expires,signal.at+34000);
+  assert.equal(opts.TTL,32);
+  assert.equal(opts.urgency,'high');
+  const request=webPush.generateRequestDetails(sub,JSON.stringify(payload),opts);
+  assert.equal(request.headers['Content-Encoding'],'aes128gcm');
+  assert.equal(request.body.includes('KXHIGHCHI'),false);
+});
+
+test('NY partial and full liquidity are separate from an actual SELL and expire by close', async t=>{
+  const {sent,send}=harness(t);
+  const ny={ticker:'KXHIGHNY-26DEC26-B46.5',side:'NO',action:'HOLD',kind:'EXIT',quantity:1.5,closes:now+2700};
+  await send(ny);
+  await send({...ny,kind:'FULL',quantity:signal.contracts});
+  await send({...ny,kind:'FULL'});
+  await send({...ny,side:'YES'});
+  assert.equal(sent.length,2);
+  assert.match(sent[0].payload.body,/1\.5 NO/);
+  assert.match(sent[0].payload.title,/Partial exit/);
+  assert.match(sent[1].payload.title,/Full exit/);
+  assert.equal(sent[0].payload.expires,ny.closes);
+  assert.equal(sent[0].opts.TTL,2);
+});
+
+test('skip invalid, stale, unfillable or untrusted alerts and deduplicate endpoints', async t=>{
+  const {sent,send}=harness(t);
+  for (const patch of [{at:now-34000},{at:now+1000},{at:null},{closes:now},{quantity:0},{quantity:4},
+    {limit:null},{limit:.6},{avg:null},{limit:.00111},{side:'unknown'},{action:'HOLD'},{kind:'EXIT'},{ticker:'x'}])
+    await send(patch);
+  assert.equal(sent.length,0);
+  await send({},[device,device,{...device,endpoint:'https://example.org'},{endpoint}]);
+  assert.equal(sent.length,1);
+});
+
+test('purge only 404 and 410 and isolate transient delivery failures', async t=>{
+  const {sent,removed,send}=harness(t);
+  await send({},[404,410,429,503,0].map(code=>({...device,endpoint:endpoint+'-'+code})));
+  assert.equal(sent.length,5);
+  assert.deepEqual(removed.sort(),[endpoint+'-404',endpoint+'-410']);
+});

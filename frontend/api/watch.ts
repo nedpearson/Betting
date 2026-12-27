@@ -1,0 +1,44 @@
+import { reviewExits } from './_exit_review.mjs';
+import { liveSignals } from './_watch_feed.js';
+import { changes, reviewRows, reviewBody } from './_watch_rules.js';
+import { storeWatch } from './_watch_store.js';
+import { createKeys, notify } from './_watch_push.js';
+
+export const config = { maxDuration: 60 };
+
+// No user credentials or inputs are accepted here. The scheduler issues and
+// consumes a single-use nonce before any portfolio lookup or billable work.
+export default async function watch(req:any, res:any) {
+  res.setHeader('Cache-Control','private, no-store');
+  if (req.method !== 'POST') return res.status(405).json({ok:false});
+  const token = req.body?.token;
+  if (process.env.VERCEL_ENV !== 'production' || req.headers?.host !== 'betting.bridgebox.ai' ||
+      typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) return res.status(403).json({ok:false});
+  let run;
+  try { run = await storeWatch('begin',{token}); }
+  catch { return res.status(403).json({ok:false}); }
+
+  try {
+    const update = changes(run.previous,await liveSignals(req),Date.now());
+    const key = process.env.BOI_AI_REVIEW_ENABLED === 'true' && process.env.OPENAI_API_KEY?.trim();
+    const saved = await storeWatch('save', {
+      runId:run.runId, ...update, canReview:!!key && reviewRows(update.notices).length > 0,
+      ...(run.needKeys ? {keys:createKeys()} : {}),
+    });
+    // Publish rule alerts before spending any time on a confirmation.
+    await Promise.allSettled(saved.events.map((event:any) => notify(event, saved.devices, saved.keys,
+      endpoint => storeWatch('unsubscribe',{endpoint}))));
+    const rows = reviewRows(saved.events) as (typeof update.notices[number] & {id:number})[];
+    if (saved.charge && key && rows.length) {
+      const result = await reviewExits(reviewBody(rows),key).catch(() => null);
+      await Promise.allSettled(rows.map(({id}, i) => {
+        const review = result?.reviews?.[i];
+        const confirmation = review ? review.action + ' · ' + review.why : 'Confirmation unavailable.';
+        return storeWatch('confirm',{id,confirmation});
+      }));
+    }
+    return res.status(200).json({ok:true});
+  } catch {
+    return res.status(503).json({ok:false});
+  }
+}
