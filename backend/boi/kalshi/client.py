@@ -189,8 +189,11 @@ class KalshiRestClient:
     async def get_fills(self, limit: int = 100) -> dict:
         return await self._request("GET", "/portfolio/fills", params={"limit": limit}, auth_required=True)
 
-    async def get_orders(self, status: str = "resting") -> dict:
-        return await self._request("GET", "/portfolio/orders", params={"status": status}, auth_required=True)
+    async def get_orders(self, status: str = "resting", *, cursor: str = "") -> dict:
+        params = {"status": status}
+        if cursor:
+            params["cursor"] = cursor
+        return await self._request("GET", "/portfolio/orders", params=params, auth_required=True)
 
     async def transfer_exchange_shard(
         self,
