@@ -19,7 +19,7 @@ test('fractional NO exit sweeps bids, carries rounding and charges both historic
   assert.equal(sale.pnl,1.7985);
   assert.equal(compareExit(h,sale,hold).action,'HOLD');
   assert.equal(compareExit(h,sale,heldSettlement(h,.55,now)).action,'SELL');
-  assert.deepEqual(compareExit(h,sale,hold).input,{ticker:h.ticker,side:'NO',win:.7,netBid:.59042});
+  assert.deepEqual(compareExit(h,sale,hold).input,{ticker:h.ticker,side:'NO',win:.7,netBid:73035/123700});
 });
 
 test('selling YES can reduce a loss, and a higher raw bid can still trail settlement after fees',()=>{
@@ -56,4 +56,18 @@ test('stale, locked, malformed or mismatched books and unverifiable account data
     assert.equal(priceExit({...h,...bad},book,now).pnl,null);
   assert.equal(priceExit(h,book,now,true).pnl,null);
   assert.equal(priceExit(h,book,now,false,true).pnl,null);
+});
+
+test('a sub-millionth difference per contract can matter across the whole holding',()=>{
+  const bet = {...h,side:'Yes',contracts:50000,payout:50000,cost:25000,realizedPnl:0,fees:0};
+  const sale = priceExit(bet,{...book,yes:[[.50,50000]],no:[]},now);
+  const hold = heldSettlement(bet,.4824996,now);
+  const result = compareExit(bet,sale,hold);
+  assert.equal(sale.pnl,-875);
+  assert.equal(hold.expected.toFixed(2),'-875.02');
+  assert.equal(result.action,'SELL');
+  assert.equal(result.advantage.toFixed(2),'0.02');
+  assert.equal(result.input.win,.4824996);
+  assert.equal(result.input.netBid,.4825);
+  assert.equal(compareExit(bet,sale,heldSettlement(bet,.4825004,now)).action,'HOLD');
 });

@@ -4,7 +4,7 @@ import { MODEL } from './api/_astra.mjs';
 import { exitInput, exitReview } from './api/_exit_review.mjs';
 
 const positions = [
-  { ticker: 'KXHIGHDEN-28FEB29-B-2.5', side: 'NO', win: 0.422233, netBid: 0.422234 },
+  { ticker: 'KXHIGHDEN-28FEB29-B-2.5', side: 'NO', win: 0.4824996, netBid: 0.4825 },
   { ticker: 'KXHIGHMIA-28FEB29-T80', side: 'YES', win: 0.73, netBid: 0.71 },
   { ticker: 'KXHIGHAUS-28FEB29-T60', side: 'NO', win: 0, netBid: null },
   { ticker: 'KXHIGHNY-28FEB29-B41.5', side: 'YES', win: 0.35, netBid: 0.35 },
@@ -38,7 +38,7 @@ test('exit input excludes all unapproved fields and rejects invalid daily highs 
     { positions: [positions[0], positions[0]] }]) assert.equal(exitInput(invalid), null);
   for (const patch of [{ contracts: 2 }, { pnl: 1 }, { station: 'raw' }, { token: 'secret' },
     { ticker: 'KXBTC-28FEB29-T50' }, { ticker: 'KXHIGHCHI-27FEB29-T50' }, { ticker: 'KXHIGHNY-28MAR02-T45\nextra' },
-    { side: 'buy' }, { win: -1 }, { win: '0.3' }, { win: 0.1234567 }, { netBid: NaN }, { netBid: undefined },
+    { side: 'buy' }, { win: -1 }, { win: '0.3' }, { win: Infinity }, { netBid: NaN }, { netBid: undefined },
     { netBid: 1.1 }]) assert.equal(exitInput({ positions: [{ ...positions[0], ...patch }] }), null);
 });
 

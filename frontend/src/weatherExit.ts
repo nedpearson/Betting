@@ -40,11 +40,19 @@ export function priceExit(h: SettlementInput & { ticker: string }, book: ExitBoo
   // Direct-member sell. Simulate a single taker order, one fill per price level.
   // Integer microdollars, hundredths of contracts and $0.0001 balance precision.
   // https://docs.kalshi.com/getting_started/fee_rounding
+  // Exact ceiling at a microdollar. A floating-point rounding error at
+  // an integer fee could otherwise lower the cash proceeds by $0.0001.
+  const rate = Math.round(book.feeRate * 1e10);
+  if (Math.abs(rate / 1e10 - book.feeRate) > 1e-14) return pending('Check exit fee');
+  const divisor = BigInt(1e10 * 10000);
   let left = quantity, gross = 0, net = 0, carry = 0;
   for (const [price, size] of bids) {
     const take = Math.min(left, Math.round(size * 100));
-    const revenue = take * Math.round(price * 10000);
-    const tradeFee = Math.ceil(revenue * book.feeRate * (1 - price) - 1e-8);
+    const ticks = Math.round(price * 10000);
+    const revenue = take * ticks;
+    if (!Number.isSafeInteger(revenue)) return pending('Check bid size');
+    const numerator = BigInt(revenue) * BigInt(rate) * BigInt(10000 - ticks);
+    const tradeFee = Number((numerator + divisor - BigInt(1)) / divisor);
     const aligned = Math.floor((revenue - tradeFee) / 100) * 100;
     carry += revenue - tradeFee - aligned;
     const rebate = Math.floor(Math.min(carry, revenue - aligned) / 100) * 100;
@@ -66,8 +74,10 @@ export function compareExit(h: SettlementInput & { ticker: string }, exit: Exit,
   if (hold?.expected == null || !Number.isFinite(hold.expected) || !h.side ||
       !(hold.chance >= 0 && hold.chance <= 1) || (!('proceeds' in exit) && exit.available === undefined)) return null;
   const input: ReviewInput = { ticker: h.ticker, side: h.side === 'Yes' ? 'YES' : 'NO',
-    win: Number(hold.chance.toFixed(6)),
-    netBid: 'proceeds' in exit ? Number((exit.proceeds / h.contracts).toFixed(6)) : null };
+    win: hold.chance,
+    // Both inputs are exact at Kalshi's balance precision. Divide once,
+    // without rounding away a small advantage across a large position.
+    netBid: 'proceeds' in exit ? Math.round(exit.proceeds * 10000) / Math.round(h.contracts * 10000) : null };
   const action = input.netBid !== null && input.netBid > input.win ? 'SELL' : 'HOLD';
   return { input, action, advantage: exit.pnl === null ? null : Math.abs(hold.expected - exit.pnl) };
 }

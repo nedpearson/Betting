@@ -9,7 +9,7 @@ function dailyHigh(ticker) {
   const month = months.indexOf(match[2]);
   return month >= 0 && new Date(Date.UTC(2000 + Number(match[1]), month, Number(match[3]))).getUTCMonth() === month;
 }
-const unit = n => Number.isFinite(n) && n >= 0 && n <= 1 && Number(n.toFixed(6)) === n;
+const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
 const exact = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
   Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k));
 
