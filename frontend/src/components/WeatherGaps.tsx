@@ -39,9 +39,12 @@ export function WeatherGaps({rows, review, ahead = false}: {rows: GapRow[]; revi
         const yes = row.lean==='YES';
         return <li key={row.ticker} className={'flex min-w-0 flex-col gap-2 rounded-xl border p-3 text-sm [overflow-wrap:anywhere] '+(yes
           ? 'border-teal-300/50 bg-teal-400/5' : 'border-orange-300/50 bg-orange-400/5')}>
-          <div className="flex items-baseline gap-2 font-semibold text-white">
-            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-black text-slate-950">#{i+1}</span>
-            <span>{city} · {row.label}{date && ' · '+date}</span>
+          <div className="flex items-center gap-2 font-semibold text-white">
+            <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-1 text-xs font-black text-slate-950">#{i+1}</span>
+            <div>
+              <p className="text-xs text-slate-300">{city}{date && <span className="whitespace-nowrap"> · {date}</span>}</p>
+              <p className="text-base">{row.label}</p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-1">
             <strong className={'rounded-md px-2 py-1 text-slate-950 '+(yes?'bg-teal-300':'bg-orange-300')}>Lean {row.lean}</strong>

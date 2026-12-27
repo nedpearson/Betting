@@ -22,7 +22,7 @@ const chicagoBrackets = [
   ['T48', '49° or above', 'greater', 48, null],
 ] as const
 
-async function board(page: Page, { conflict = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false } = {}) {
+async function board(page: Page, { conflict = false, fullBoard = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false } = {}) {
   const owner = await privateOwnerFixture(page)
   const event = chicago ? 'KXHIGHCHI-26DEC26' : 'KXHIGHMIA-26DEC21'
   const brackets = chicago ? chicagoBrackets : miamiBrackets
@@ -33,9 +33,9 @@ async function board(page: Page, { conflict = false, skipTracked = false, dayAhe
   const posts: string[] = []
   // Keep the middle quote identical in both cases. A conflict in a sibling
   // bracket must prevent the whole event from entering the shortlist.
-  const estimates = chicago ? [.148, .185, .241, .215, .128, .083]
+  const estimates = fullBoard ? [.16, .13, .24, .23, .12, .12] : chicago ? [.148, .185, .241, .215, .128, .083]
     : conflict ? [.001, .004, .008, .53, .452, .005] : [.001, .004, .22, .60, .17, .005]
-  const bids = chicago ? [18, 6, 32, 14, 13, 12]
+  const bids = fullBoard ? [10, 20, 11, 33, 4, 21] : chicago ? [18, 6, 32, 14, 13, 12]
     : conflict ? [0, 12, 36, 45, 3, 0] : [0, 1, 30, 45, 21, 0]
   const contracts = brackets.map(([suffix, label, strike_type, floor_strike, cap_strike], i) => {
     const bid = bids[i], ask = bid + (conflict && i === 4 ? 2 : 1)
@@ -202,6 +202,28 @@ test('Chicago after midnight shows the live NO gap without an NWS baseline and s
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   expect(posts).toEqual([])
   expect(owner.requests.filter(r => r.method !== 'GET')).toEqual([])
+})
+
+test('five day-ahead highlights keep rank and date together and match the market grid', async ({page})=>{
+  const {picks} = await board(page, {chicago:true, dayAhead:true, fullBoard:true})
+  const rows = picks.getByRole('region', {name:'Top day-ahead gaps'}).getByRole('listitem')
+  await expect(rows).toHaveCount(5)
+  const cards = page.getByRole('article', {name:/^Chicago high /})
+  const net = ['+10.5¢', '+7.5¢', '+6.5¢', '+4.5¢', '+3.5¢']
+  for (const [i,price] of net.entries()) {
+    const row = rows.nth(i)
+    await expect(row).toContainText(price+' net')
+    await expect(cards.nth(i)).toContainText('#'+(i+1)+' · Top 5 day-ahead')
+    await expect(cards.nth(i)).toContainText(price+' net after costs')
+    for (const label of [row.getByText('#'+(i+1),{exact:true}),row.getByText('· Dec 26',{exact:true})]) {
+      expect(await label.evaluate(el => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return new Set(Array.from(range.getClientRects(), rect => rect.top)).size
+      })).toBe(1)
+    }
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
 })
 
 for (const measuredHistory of [true, false]) {
