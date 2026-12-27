@@ -2,6 +2,8 @@ import { protect, identity, marketConsent, forbidden, replyError } from './_acce
 import { weatherBridge } from './_weatheredge.js';
 import { weatherOdds, rememberWeatherSeries } from './_weather_odds.js';
 import { matchedCapture } from './_matched.js';
+import { weatherExit } from './_weather_exit.js';
+import { exitReview } from './_exit_review.mjs';
 import { astraReview } from './_astra.mjs';
 import { review } from './_evidence_review.js';
 import { discussion, discussionSearch } from './_discussion.js';
@@ -204,6 +206,8 @@ export default async function handler(req: any, res: any) {
 
   if(req.query?.view==="weatheredge")return weatherBridge(req,res);
   if(req.query?.view==="weather_odds")return weatherOdds(req,res);
+  if(req.query?.view==="weather_exit")return weatherExit(req,res);
+  if(req.query?.view==="exit_review")return exitReview(req,res);
   if(req.query?.view==="matched")return matchedCapture(req,res);
   if(req.query?.view==="astra")return astraReview(req,res);
   if(req.query?.view==="evidence_review")return review(req,res);

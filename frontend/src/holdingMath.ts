@@ -112,10 +112,9 @@ export type SettlementInput = Pick<HoldingLiveInput, 'side' | 'contracts' | 'cos
 // Both account adapters report remaining exposure before fees. Realized P&L
 // and fees cover the whole ticker, including partial closes. Account for both
 // once. A held position does not pay a second entry fee or cross another spread.
-export function heldSettlement(h: SettlementInput, modelYes: number | null, now = Date.now()) {
-  if (!probability(modelYes) || (h.side !== 'Yes' && h.side !== 'No')) return null;
-  const chance = h.side === 'Yes' ? modelYes : 1 - modelYes;
-  const missing = (reason: string) => ({ chance, reason, expected: null, win: null, loss: null });
+export function holdingBasis(h: SettlementInput, now = Date.now()) {
+  const missing = (reason: string) => ({ reason, loss: null, payout: null });
+  if (h.side !== 'Yes' && h.side !== 'No') return missing('Check position side.');
   if (!recent(h.verifiedAt, now)) return missing('Refresh My Bets for a recent account balance and position.');
   if (!ok(h.fees) || h.fees < 0) return missing('Fees unavailable. Waiting for Kalshi to report this market’s fees.');
   if (!ok(h.realizedPnl)) return missing('Waiting for Kalshi to report realized P&L for this market.');
@@ -126,7 +125,14 @@ export function heldSettlement(h: SettlementInput, modelYes: number | null, now 
   const amounts = [h.cost, h.realizedPnl, h.fees, h.payout].map(n => Math.round(n * 10000));
   if (!amounts.every(Number.isSafeInteger)) return missing('Position amounts could not be verified.');
   const [cost, realized, fees, payout] = amounts;
-  const loss = realized - cost - fees;
+  return { reason: null, loss: realized - cost - fees, payout };
+}
+
+export function heldSettlement(h: SettlementInput, modelYes: number | null, now = Date.now()) {
+  if (!probability(modelYes) || (h.side !== 'Yes' && h.side !== 'No')) return null;
+  const chance = h.side === 'Yes' ? modelYes : 1 - modelYes;
+  const { loss, payout, reason } = holdingBasis(h, now);
+  if (loss === null) return { chance, reason, expected: null, win: null, loss: null };
   return {
     chance, reason: null, win: (loss + payout) / 10000, loss: loss / 10000,
     expected: (loss + chance * payout) / 10000,

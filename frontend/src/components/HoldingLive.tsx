@@ -29,9 +29,11 @@ export function HoldingLive({ holding }: { holding: PortfolioHolding }) {
   const stats: [string, string, string?, string?][] = (settlement || odds?.loading) && snapshot.state !== 'quoted' ? [] : [
     [`Kalshi midpoint ${s}`, cents(live.kalshiChance), undefined, 'Price benchmark; not a win probability'],
     ['Quoted sell price', cents(live.sellPrice), undefined, 'Best bid per contract on your side'],
+  ];
+  if (stats.length && (!holding.weather || snapshot.state !== 'quoted')) stats.push(
     ['Value at quoted bid', money(live.worthNow), undefined, 'Before fees; available quantity and fill are unverified'],
     ['Quoted value vs paid', money(live.changeIfSold, true), tone(live.changeIfSold), 'Before fees; not realized profit or loss'],
-  ];
+  );
   stats.push(['Avg price paid', cents(live.avgPaid), undefined, live.priceMove === null ? undefined : `Now ${cents(live.sellPrice)} (${cents(live.priceMove, true)})`]);
   if (settlement) {
     if (settlement.expected !== null) stats.push(['Expected payout', money(settlement.chance * payout), undefined, 'Win probability × payout before costs']);
@@ -43,7 +45,7 @@ export function HoldingLive({ holding }: { holding: PortfolioHolding }) {
   return <div aria-label="Live position data" className="mt-5 rounded-xl border border-zinc-800 bg-zinc-950/40 p-3 sm:p-4">
     <p className={`mb-2 text-xs font-semibold uppercase tracking-wide ${snapshot.state === 'quoted' ? 'text-emerald-300' : 'text-amber-200'}`}>
       {snapshot.state === 'quoted' ? 'Quote checked ' + agoLabel(snapshot.quoteAt ?? 0, now)
-        : settlement ? 'No verified sell quote · Settlement estimate only'
+        : settlement ? 'No verified sell quote in this feed · See the table for live bids'
         : odds?.loading && snapshot.state === 'unavailable' ? 'Checking weather and prices…'
         : snapshot.state === 'pending_settlement' ? 'Awaiting Kalshi settlement'
         : snapshot.state === 'closed' ? 'Trading closed' : 'Live values unavailable'}

@@ -1,9 +1,11 @@
 import type { PortfolioSummary } from '../types';
 import { weatherCityLabel } from '../marketPresentation';
 import { pct } from '../oddsReasoning';
-import { REFRESH_MS } from '../weatherOddsStore';
-import { resultCents, settlementResult } from './portfolioDisplay';
+import { REFRESH_MS, agoLabel } from '../weatherOddsStore';
+import { portfolioCount, resultCents, settlementResult } from './portfolioDisplay';
 import type { PortfolioHolding } from './usePortfolioHoldings';
+import { priceExit, compareExit } from '../weatherExit';
+import { useExitBooks, useExitReviews } from './useWeatherExits';
 
 const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -36,60 +38,135 @@ function pending(h: PortfolioHolding) {
   return 'Check account';
 }
 
+const amountClass = 'col-span-3 text-sm lg:py-2 lg:pr-3 lg:text-right xl:text-base';
+const caption = 'mb-1 block text-[11px] font-normal text-zinc-400 lg:hidden';
+const detail = 'mt-1 block text-xs font-normal leading-snug text-zinc-400';
+const grid = 'grid grid-cols-6 items-start gap-y-3 p-3 lg:table-row';
+
+function amount(value: number | null, missing = '—') {
+  return value === null ? <span className="text-xs text-amber-200">{missing}</span> : <Net value={value} />;
+}
+
+function advantage(action: string, gap: number | null) {
+  if (gap === null) return 'No buyer for the full position.';
+  if (gap < 0.005) return 'Less than 1¢ difference after fees.';
+  const more = '$' + (Math.abs(resultCents(gap)) / 100).toFixed(2);
+  return action === 'HOLD' ? 'Expected P&L is ' + more + ' higher if you hold.' : 'Estimated P&L is ' + more + ' higher if you sell now.';
+}
+
 export function WeatherPositionsTable({ holdings, account }: { holdings: PortfolioHolding[]; account: PortfolioSummary }) {
-  const rows = holdings.filter(h => h.weather);
+  const weather = holdings.filter(h => h.weather);
+  const active = (h: PortfolioHolding) => !h.closed && !['closed','pending_settlement'].includes(h.snapshot.state);
+  const books = useExitBooks(weather.filter(h => active(h) && h.odds).map(h => h.bet.ticker));
+  const rows = weather.map(h => {
+    const position = { ...h.bet, verifiedAt: account.verified_at };
+    const resting = account.resting_orders?.some(o => o.ticker === position.ticker);
+    const exit = priceExit(position, h.odds ? books.get(position.ticker) : null, h.now, !active(h), resting);
+    return { ...h, exit, choice: compareExit(position, exit, h.settlement) };
+  });
+  const inputs = rows.flatMap(h => h.choice ? [h.choice.input] : []);
+  const astra = useExitReviews(inputs);
   if (!rows.length) return null;
   const complete = account.status === 'verified_live' && account.positions_complete === true &&
     account.positions.length === account.open_positions_count &&
     new Set(holdings.map(h => h.bet.ticker)).size === holdings.length;
-  // Preserve fractional cents. An unpriced position must never count as zero.
-  const values = rows.flatMap(h => h.settlement?.expected == null ? [] : [h.settlement.expected]);
-  const total = complete && values.length === rows.length ? values.reduce((sum, n) => sum + n, 0) : null;
-  const missing = !complete ? 'Waiting for a complete Kalshi position list.'
-    : values.length + ' of ' + rows.length + ' estimated. The total needs every weather position.';
-  return <section className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900/50">
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-3 sm:px-5 sm:py-4">
-      <h3 className="text-base font-semibold tracking-tight sm:text-lg">Your live weather positions</h3>
-      <span className="text-xs text-zinc-400">Forecasts refresh every {REFRESH_MS / 1000}s</span>
+  // Preserve fractional cents. Each total needs complete coverage independently.
+  function total(values: (number | null)[]) {
+    return complete && values.every(v => v !== null) ? values.reduce((sum, n) => sum + n, 0) : null;
+  }
+  const hold = total(rows.map(h => h.settlement?.expected ?? null));
+  const sell = total(rows.map(h => h.exit.pnl));
+  const priced = rows.filter(h => h.exit.pnl !== null).length;
+  const comparable = rows.filter(h => h.exit.pnl !== null && h.settlement?.expected != null);
+  const estimated = rows.filter(h => h.settlement?.expected != null).length;
+  return <section className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900/50 [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5 sm:py-4">
+      <div>
+        <h3 className="text-base font-semibold tracking-tight sm:text-lg">Your live weather positions</h3>
+        <span className="text-xs text-zinc-400">Forecasts and bids refresh every {REFRESH_MS / 1000}s · Both P&amp;Ls include fees</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="rounded-lg border border-sky-300/40 bg-sky-300/10 px-3 py-2 text-sm font-semibold text-sky-200 hover:bg-sky-300/20 disabled:opacity-50"
+          disabled={!astra.running && !astra.count} onClick={astra.running ? astra.stop : astra.start}>
+          {astra.running ? 'Stop Astra' : 'Start Astra · 3 scans'}
+        </button>
+        <span className="text-xs text-zinc-400">Paid · 90s apart<br/>Up to 12 requests</span>
+      </div>
     </div>
-    <table aria-label="Your live weather positions" className="w-full table-fixed text-xs leading-snug tabular-nums sm:text-base">
-      <thead className="border-y border-zinc-800 bg-black/15 text-left text-[11px] text-zinc-300 sm:text-sm">
+    {astra.notice && <p role="status" className="px-3 pb-3 text-xs text-sky-200 sm:px-5">{astra.notice}</p>}
+    <table aria-label="Your live weather positions" className="block w-full table-fixed text-sm leading-snug tabular-nums lg:table xl:text-base">
+      <thead className="border-y border-zinc-800 bg-black/15 text-left text-xs text-zinc-300 max-lg:sr-only xl:text-sm">
         <tr>
-          <th scope="col" className="w-[36%] py-2 pl-3 font-medium sm:w-[40%] sm:pl-5">Weather bet</th>
-          <th scope="col" className="w-[14%] px-1 text-center font-medium">Your side</th>
-          <th scope="col" className="w-[22%] px-1 text-center font-medium [overflow-wrap:anywhere]">Win probability</th>
-          <th scope="col" className="pl-1 pr-3 text-right font-medium sm:pr-5">Est. P&amp;L after fees</th>
+          <th scope="col" className="w-[22%] py-3 pl-5 font-medium">Weather bet</th>
+          <th scope="col" className="w-[7%] px-1 text-center font-medium">Your side</th>
+          <th scope="col" className="w-[11%] px-1 text-center font-medium">Win probability</th>
+          <th scope="col" className="w-[15%] pr-3 text-right font-medium">Hold P&amp;L after fees</th>
+          <th scope="col" className="w-[17%] pr-3 text-right font-medium">Sell now P&amp;L after fees</th>
+          <th scope="col" className="px-3 font-medium">HOLD or SELL</th>
         </tr>
       </thead>
-      <tbody className="divide-y divide-zinc-800/80">
+      <tbody className="block divide-y divide-zinc-800 border-t border-zinc-800 lg:table-row-group">
         {rows.map((h, i) => {
           const label = positionLabel(h);
-          const { settlement, bet } = h;
-          return <tr key={bet.ticker + '-' + i} className="hover:bg-white/[0.025]">
-            <th scope="row" className="py-2.5 pl-3 text-left font-medium [overflow-wrap:anywhere] sm:pl-5">
+          const { settlement, bet, exit, choice } = h;
+          const review = choice && astra.get(choice.input);
+          const partial = 'available' in exit && exit.available > 0;
+          return <tr key={bet.ticker + '-' + i} className={grid + ' hover:bg-white/[0.025]'}>
+            <th scope="row" className="col-span-3 text-left font-medium lg:py-3 lg:pl-5">
               {label.name}
-              <span className="mt-0.5 block text-[11px] font-normal text-zinc-400 sm:text-xs">
-                {label.date}{label.date && h.source && <span className="hidden sm:inline"> · </span>}
-                {h.source && <span className="block sm:inline">{h.source}</span>}
-              </span>
+              <span className={detail}>{[label.date, h.source].filter(Boolean).join(' · ')}</span>
             </th>
-            <td className="text-center font-semibold text-zinc-200">{bet.side?.toUpperCase() ?? '—'}</td>
-            <td className="text-center font-medium">{settlement ? pct(settlement.chance) : '—'}</td>
-            <td className="py-2 pr-2 text-right sm:pr-5">{settlement?.expected == null
-              ? <span className="text-xs text-amber-200 [overflow-wrap:anywhere]">{pending(h)}</span>
-              : <Net value={settlement.expected} />}</td>
+            <td className="text-center font-semibold text-zinc-200 max-lg:before:mb-1 max-lg:before:block max-lg:before:text-[11px] max-lg:before:font-normal max-lg:before:text-zinc-400 max-lg:before:content-['Side']">{bet.side?.toUpperCase() ?? '—'}</td>
+            <td className="col-span-2 text-center font-medium max-lg:before:mb-1 max-lg:before:block max-lg:before:text-[11px] max-lg:before:font-normal max-lg:before:text-zinc-400 max-lg:before:content-['Win_chance']">{settlement ? pct(settlement.chance) : '—'}</td>
+            <td className={amountClass}>
+              <span className={caption}>Hold to settlement</span>
+              {amount(settlement?.expected ?? null, pending(h))}
+            </td>
+            <td className={amountClass}>
+              <span className={caption}>Sell now</span>
+              {amount(exit.pnl, exit.reason)}
+              {'proceeds' in exit && <span className={detail}>{(exit.average * 100).toFixed(2)}¢ avg · ${(resultCents(exit.fee) / 100).toFixed(2)} fee</span>}
+              {partial && <span className={detail}>Only {portfolioCount(exit.available)} of {portfolioCount(bet.contracts)}</span>}
+              {exit.at && <span className="block text-[11px] text-zinc-400">{agoLabel(exit.at, h.now)}</span>}
+            </td>
+            <td className="col-span-6 text-xs text-zinc-300 lg:px-3 lg:py-3 xl:text-sm">
+              {choice ? <>
+                <span className={'font-bold tracking-wide ' + (choice.action === 'SELL' ? 'text-orange-200' : 'text-sky-200')}>{review?.action ?? choice.action}</span>
+                <span className="ml-2 text-xs text-zinc-400">{review ? 'Astra · ' + agoLabel(review.at,h.now) : 'Model'}</span>
+                <span className="mt-0.5 block">{review && choice.advantage === null ? review.why : advantage(choice.action, choice.advantage)}</span>
+                {review && choice.advantage !== null && <span className={detail}>{review.why}</span>}
+              </> : <span className="text-zinc-400">{settlement?.expected == null ? pending(h) : exit.reason}</span>}
+            </td>
           </tr>;
         })}
       </tbody>
-      <tfoot className="border-t border-zinc-700 bg-white/[0.035] text-sm sm:text-lg">
-        <tr>
-          <th scope="row" colSpan={3} className="py-3 pl-3 text-left font-semibold sm:pl-5">Combined expected P&amp;L</th>
-          <td className="py-3 pr-2 text-right sm:pr-5" aria-live="polite">{total === null ? '—' : <Net value={total} />}</td>
+      <tfoot className="block rounded-b-xl border-t border-zinc-700 bg-white/[0.035] lg:table-footer-group">
+        <tr className={grid}>
+          <th scope="row" colSpan={3} className="col-span-6 text-left font-semibold lg:py-4 lg:pl-5">Combined expected P&amp;L</th>
+          <td className={amountClass} aria-live="polite"><span className={caption}>Hold to settlement</span>{amount(hold)}</td>
+          <td className={amountClass} aria-live="polite"><span className={caption}>Sell now</span>{amount(sell)}</td>
+          <td className="col-span-6 text-xs text-zinc-300 lg:px-3">
+            {!complete ? 'Waiting for a complete position list.' : sell === null ? priced + ' of ' + rows.length + ' fully priced for sale.'
+              : hold === null ? estimated + ' of ' + rows.length + ' settlement estimates.' : advantage(hold >= sell ? 'HOLD' : 'SELL', Math.abs(hold - sell))}
+          </td>
         </tr>
       </tfoot>
     </table>
-    <p className="px-3 py-2.5 text-xs leading-relaxed text-zinc-400 sm:px-5">
-      {total === null ? missing : 'Estimated at settlement after fees. The total uses unrounded amounts.'}
+    {complete && sell === null && comparable.length > 0 && <div className="flex flex-wrap items-center gap-3 border-t border-zinc-800 px-3 py-2 text-xs text-zinc-300 sm:px-5">
+      <span>For the {comparable.length} of {rows.length} bets with both estimates</span>
+      <span>Hold <Net value={comparable.reduce((n,h) => n + h.settlement.expected, 0)} /></span>
+      <span>Sell now <Net value={comparable.reduce((n,h) => n + h.exit.pnl, 0)} /></span>
+    </div>}
+    <p className="px-3 py-3 text-xs leading-relaxed text-zinc-400 sm:px-5">
+      Hold uses the modeled payout at settlement. Sell now uses bids for the full quantity at each price, less estimated taker fees.
+      Fills and fees can change. The combined row requires every position. No orders are placed.
     </p>
+    <details className="px-3 pb-3 text-xs leading-relaxed text-zinc-400 sm:px-5">
+      <summary className="cursor-pointer text-sky-200">How the model and Astra compare your bets</summary>
+      <p className="mt-2">The model favors the higher estimated value after fees. HOLD also applies when there are too few bids to exit in full.
+        Each result includes realized P&amp;L and fees already paid on that market. Settlement can still result in a loss.</p>
+      <p className="mt-1">Astra reviews up to 48 eligible positions per scan. It receives only the ticker, side, modeled win probability and net bid per contract.
+        When inputs change or the review expires, the live model takes over. Hiding this page stops future scans.</p>
+    </details>
   </section>;
 }

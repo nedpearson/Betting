@@ -112,6 +112,26 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
 
 const chicagoEvent = 'KXHIGHCHI-26DEC26-'
 const liveTable = (page:Page) => page.getByRole('table',{name:'Your live weather positions'})
+type ExitBook = {yes:number[][], no:number[][]}
+async function mockExits(page:Page, books:Record<string,ExitBook>) {
+  const reviews:{positions:{ticker:string,side:string,win:number,netBid:number|null}[]}[] = []
+  await page.route('**/api/markets**',async route=>{
+    const request = route.request(), params = new URL(request.url()).searchParams
+    if (params.get('view')==='exit_review' && request.method()==='POST') {
+      reviews.push(request.postDataJSON())
+      return route.fulfill({json:{reviews:[{index:0,action:'SELL',why:'The net bid exceeds expected settlement value.'}]}})
+    }
+    if (params.get('view')!=='weather_exit' || request.method()!=='GET') return route.fallback()
+    const ticker = params.get('ticker') ?? '', book = books[ticker]
+    if (!book) return route.fulfill({status:404,json:{}})
+    return route.fulfill({json:{
+      ticker, fetched_at:await page.evaluate(()=>new Date().toISOString()), close_time:'2026-12-27T05:59:00.000Z',
+      ...book, feeRate:.07,
+    }})
+  })
+  return reviews
+}
+
 function holding(bracket:string, side:'YES'|'NO', cost:string, fee:string|null, realized='0.00') {
   return {
     ticker: chicagoEvent+bracket, side, contracts:'10.00', max_payout:'10.00',
@@ -144,7 +164,7 @@ test('My Bets prices the held side through settlement, including a partial sale,
     holding('B41.5','YES','1.50',null),
   ])
   const table = liveTable(page)
-  await expect(table.locator('thead').getByRole('columnheader')).toHaveText(['Weather bet','Your side','Win probability','Est. P&L after fees'])
+  await expect(table.locator('thead th')).toHaveText(['Weather bet','Your side','Win probability','Hold P&L after fees','Sell now P&L after fees','HOLD or SELL'])
   await expect(table.locator('tbody tr')).toHaveCount(4)
   // The first position has a prior sale. $7.59 expected payout - $6.50 still open + $0.25 realized - $0.14 fees.
   for (const [bracket,side,chance,result] of [
@@ -160,8 +180,8 @@ test('My Bets prices the held side through settlement, including a partial sale,
     await expect(row.locator('td:nth-child(2)')).toContainText(side)
     if (bracket!=='B41.5') {
       await expect(region).toContainText('Expected P&L after fees')
-      await expect(row.locator('td:last-child')).toContainText(result)
-    } else await expect(row.locator('td:last-child')).not.toContainText('$')
+      await expect(row.locator('td:nth-child(4)')).toContainText(result)
+    } else await expect(row.locator('td:nth-child(4)')).not.toContainText('$')
   }
   await expect(table.locator('tfoot')).not.toContainText('$')
   await expect(estimate('B41.5')).not.toContainText('+$0.35')
@@ -187,7 +207,7 @@ test('My Bets sums unrounded weather amounts, skips unrelated bets and flags a p
   await expect(table.locator('tbody tr')).toHaveCount(2)
   await expect(table.locator('tbody')).toContainText('Chicago 43–44°F')
   await expect(table.locator('tbody')).toContainText('MinuteTemp history')
-  await expect(table.locator('tbody td:last-child')).toHaveText(['+$0.95','−$0.52'])
+  await expect(table.locator('tbody td:nth-child(4)')).toContainText(['+$0.95','−$0.52'])
   // +0.954 and -0.516 sum to +0.438 before rounding.
   await expect(table.locator('tfoot')).toContainText('+$0.44')
   await myBets(page,retrieved,positions,false)
@@ -197,6 +217,7 @@ test('My Bets sums unrounded weather amounts, skips unrelated bets and flags a p
 
 test('My Bets shows the held NO forecast and after-fee result without a sell bid, until conflict or close', async ({page})=>{
   const {posts,owner,retrieved,contracts} = await board(page,{chicago:true,oneSided:true,polling:true})
+  const reviews = await mockExits(page,{[chicagoEvent+'B43.5']:{yes:[[.99,12]],no:[]}})
   const estimate = await myBets(page,retrieved,[holding('B43.5','NO','1.60','0.10')])
   const region = estimate('B43.5')
   const live = page.getByRole('region',{name:'Current bets'}).getByLabel('Live position data')
@@ -206,9 +227,13 @@ test('My Bets shows the held NO forecast and after-fee result without a sell bid
   await expect(region).toContainText('YES 95%')
   await expect(region.getByText('Expected P&L after fees',{exact:true}).locator('..').locator('dd').first()).toHaveText('−$1.20')
   const table = liveTable(page)
-  await expect(table.locator('tbody td:nth-child(3)')).toHaveText('5%')
-  await expect(table.locator('tbody td:last-child')).toContainText('−$1.20')
-  await expect(table.locator('tfoot')).toContainText('−$1.20')
+  await expect(table.locator('tbody td:nth-child(3)')).toContainText('5%')
+  await expect(table.locator('tbody td:nth-child(4)')).toContainText('−$1.20')
+  await expect(table.locator('tbody')).toContainText(/No bids/i)
+  await expect(table.locator('tbody td:last-child')).toContainText(/HOLD(?! or SELL)/)
+  await expect(table.locator('tbody td:nth-child(5)')).not.toContainText('$')
+  await expect(table.locator('tfoot td').nth(0)).toContainText('−$1.20')
+  await expect(table.locator('tfoot td').nth(1)).not.toContainText('$')
   await expect(live).toContainText('No verified sell quote')
   await expect(live).not.toContainText(/Live values unavailable|Quoted sell price|Value at quoted bid|Quoted value vs paid|\b0¢/)
 
@@ -223,8 +248,63 @@ test('My Bets shows the held NO forecast and after-fee result without a sell bid
   await expect(region).toHaveCount(0)
   await expect(live).toContainText('Awaiting Kalshi settlement')
   await expect(table).not.toContainText('−$1.20')
+  expect(reviews).toEqual([])
   expect(posts).toEqual([])
   expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
+})
+
+test('My Bets prices both held sides across bid levels, subtracts sale fees and refreshes depth', async ({page})=>{
+  const {retrieved,posts} = await board(page,{chicago:true,polling:true})
+  const no = holding('B45.5','NO','8.20','0.12'), yes = holding('B47.5','YES','1.70','0.10')
+  const book = {yes:[[.14,12]],no:[[.85,4],[.84,20]]}
+  const reviews = await mockExits(page,{[no.ticker]:book,[yes.ticker]:{yes:[[.13,12]],no:[[.86,12]]}})
+  await myBets(page,retrieved,[no,yes])
+  const table = liveTable(page), total = table.locator('tfoot td')
+  const noRow = table.locator('tbody tr').filter({hasText:'45–46°F'})
+  const yesRow = table.locator('tbody tr').filter({hasText:'47–48°F'})
+  // NO nets 4 × 85¢ + 6 × 84¢ less $0.0357 and $0.0565 in additional fees.
+  await expect(noRow.locator('td:nth-child(4)')).toContainText('−$0.47')
+  await expect(noRow.locator('td:nth-child(5)')).toContainText('+$0.03')
+  await expect(noRow.locator('td:last-child')).toContainText(/(?<! or )SELL/)
+  // The 13¢ YES bid beats 12.8% before fees, but nets only $1.2208 on ten contracts.
+  await expect(yesRow.locator('td:nth-child(4)')).toContainText('−$0.52')
+  await expect(yesRow.locator('td:nth-child(5)')).toContainText('−$0.58')
+  await expect(yesRow.locator('td:last-child')).toContainText(/HOLD(?! or SELL)/)
+  await expect(total.nth(0)).toContainText('−$0.99')
+  await expect(total.nth(1)).toContainText('−$0.55')
+  book.no = [[.85,3]]
+  await page.clock.fastForward(16000)
+  await expect(noRow).toContainText(/Only 3/i)
+  await expect(noRow.locator('td:last-child')).toContainText(/HOLD(?! or SELL)/)
+  await expect(noRow.locator('td:nth-child(5)')).not.toContainText('$')
+  await expect(total.nth(0)).toContainText('−$0.99')
+  await expect(total.nth(1)).not.toContainText('$')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+  expect(reviews).toEqual([])
+  expect(posts).toEqual([])
+})
+
+test('My Bets only requests Astra exit reviews after the owner starts them', async ({page})=>{
+  const {retrieved,posts} = await board(page,{chicago:true,polling:true})
+  const no = holding('B45.5','NO','8.20','0.12')
+  const book = {yes:[[.14,12]],no:[[.85,12]]}
+  const reviews = await mockExits(page,{[no.ticker]:book})
+  await myBets(page,retrieved,[no])
+  await expect(liveTable(page).locator('tbody td:nth-child(5)')).toContainText('+$0.09')
+  await page.clock.fastForward(16000)
+  expect(reviews).toEqual([])
+  await page.getByRole('button',{name:'Start Astra · 3 scans'}).click()
+  await expect(page.getByText('The net bid exceeds expected settlement value.',{exact:false})).toBeVisible()
+  expect(reviews).toEqual([{positions:[{ticker:no.ticker,side:'NO',win:.785,netBid:.84107}]}])
+  book.no = [[.7,12]]
+  await page.clock.fastForward(16000)
+  await expect(liveTable(page).locator('tbody td:last-child')).toContainText('HOLD')
+  await expect(liveTable(page).locator('tbody td:last-child')).toContainText('Model')
+  await expect(liveTable(page)).not.toContainText('The net bid exceeds expected settlement value.')
+  await page.getByRole('button',{name:'Stop Astra'}).click()
+  await page.clock.fastForward(100000)
+  expect(reviews).toHaveLength(1)
+  expect(posts).toEqual([])
 })
 
 test('My Bets labels a day-ahead estimate with MinuteTemp history and excludes today’s station high', async ({page})=>{
