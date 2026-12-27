@@ -1,4 +1,4 @@
-import { reviewExits } from './_exit_review.mjs';
+import { reviewExits, reviewPlan } from './_exit_review.mjs';
 import { liveSignals } from './_watch_feed.js';
 import { changes, reviewRows, reviewBody } from './_watch_rules.js';
 import { storeWatch } from './_watch_store.js';
@@ -26,14 +26,18 @@ export default async function watch(req:any, res:any) {
       ...(run.needKeys ? {keys:createKeys()} : {}),
     });
     // Publish rule alerts before spending any time on a confirmation.
-    await Promise.allSettled(saved.events.map((event:any) => notify(event, saved.devices, saved.keys,
+    await Promise.allSettled(saved.events.filter((e:any) => e.kind !== 'REVIEW').map((event:any) => notify(event, saved.devices, saved.keys,
       endpoint => storeWatch('unsubscribe',{endpoint}))));
     const rows = reviewRows(saved.events) as (typeof update.notices[number] & {id:number})[];
     if (saved.charge && key && rows.length) {
-      const result = await reviewExits(reviewBody(rows),key).catch(() => null);
+      // Use the already-reserved request for both tasks, never a second call.
+      const checkPlan = rows.some(row => row.plan);
+      const reviewBatch = checkPlan ? reviewPlan : reviewExits;
+      const result = await reviewBatch(reviewBody(rows),key).catch(() => null);
       await Promise.allSettled(rows.map(({id}, i) => {
         const review = result?.reviews?.[i];
-        const confirmation = review ? review.action + ' · ' + review.why : 'Confirmation unavailable.';
+        const rule = review?.rule && rows[i].plan ? ' · ' + review.rule : '';
+        const confirmation = review ? review.action + ' · ' + review.why + rule : 'Confirmation unavailable.';
         return storeWatch('confirm',{id,confirmation});
       }));
     }

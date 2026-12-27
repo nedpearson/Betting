@@ -55,6 +55,62 @@ test('full depth is best-first on each held side, with fractional sizes and no N
   assert.deepEqual((await s.request(event+'-T43')).body.yes,[]);
 });
 
+function dailyHigh() {
+  return [
+    ['T41','less',null,41,'less than 41'],
+    ['B41.5','between',41,42,'between 41-42'],
+    ['B43.5','between',43,44,'between 43-44'],
+    ['B45.5','between',45,46,'between 45-46'],
+    ['B47.5','between',47,48,'between 47-48'],
+    ['T48','greater',48,null,'greater than 48'],
+  ].map(([id,strike_type,floor_strike,cap_strike,phrase]) => ({
+    ...market, ticker:event+'-'+id, strike_type, floor_strike, cap_strike,
+    rules_primary:'If the maximum temperature recorded at Chicago (CLIMDW) for Dec 20, 2026, is '+
+      phrase+'° fahrenheit according to The Weather Company, then the market resolves to Yes.',
+  }));
+}
+
+test('grouping verifies the entire exclusive settlement ladder without additional requests', async t => {
+  const s = setup(t);
+  const rows = dailyHigh();
+  s.markets = [...rows].reverse();
+  s.event = {mutually_exclusive:true};
+  const group = {event, outcomes:rows.map(m => m.ticker)};
+  assert.deepEqual((await s.request()).body.group,group);
+  assert.equal(s.calls.length,3);
+  assert.deepEqual((await s.request(rows[0].ticker)).body.group,group);
+});
+
+test('uncertain sibling terms suppress hedge credit while preserving the verified held book', async t => {
+  const s = setup(t);
+  const rows = dailyHigh();
+  async function standalone() {
+    const response = await s.request();
+    assert.equal(response.code,200);
+    assert.equal(response.body.ticker,ticker);
+    assert.equal('group' in response.body,false);
+  }
+  s.markets = rows;
+  for (const mutually_exclusive of [null,false,1,'true']) {
+    s.event = {mutually_exclusive};
+    await standalone();
+  }
+  s.event = {mutually_exclusive:true};
+  for (const patch of [{status:'inactive'},{open_time:'2026-12-21T04:00:00Z'}, {result:'no'},
+    {settlement_ts:market.open_time}, {close_time:market.open_time}, {market_type:'scalar'},
+    {notional_value_dollars:'0.99'}, {notional_value_dollars:null}, {series_ticker:'KXHIGHNY'},
+    {event_ticker:'OTHER'}, {rules_primary:rows[0].rules_primary.replace('CLIMDW','CLINYC')},
+    {cap_strike:42,ticker:event+'-T42',rules_primary:rows[0].rules_primary.replace('41°','42°')},
+    {cap_strike:40,ticker:event+'-T40',rules_primary:rows[0].rules_primary.replace('41°','40°')}]) {
+    s.markets = [{...rows[0],...patch}, ...rows.slice(1)];
+    await standalone();
+  }
+  for (const markets of [rows.slice(1),[...rows,rows[0]],[rows[1],...rows.slice(1)]]) {
+    s.markets = markets;
+    await standalone();
+  }
+});
+
 test('event overrides take precedence, unknown fees never fall back to a default', async t => {
   const s = setup(t);
   s.seriesStatus = 429;

@@ -1,4 +1,6 @@
 import { cityForTicker, climateDay, localDay } from '../src/weatherOdds.js';
+import { holdingDisplay } from '../src/components/portfolioDisplay.js';
+import { positionPlan, type PlanInput } from '../src/positionPlan.js';
 import { getKalshiCredentials, kalshiRequest, type KalshiCredentials } from './_kalshi.js';
 import { accountNumber, mapOrder, mapPosition } from './_portfolio_mapping.js';
 import { calculateSignal, type WatchSignal } from './_watch_calc.js';
@@ -69,6 +71,9 @@ export async function liveSignals(req: any): Promise<{
     return ticker;
   }));
   const seen = new Set<string>();
+  // A pending order on any bracket could change the event's coverage.
+  const eventOf = (ticker: string) => ticker.split('-', 2).join('-');
+  const blocked = new Set([...resting].map(eventOf));
   const active = [];
   for (const row of positions) {
     const position = mapPosition(row);
@@ -82,18 +87,51 @@ export async function liveSignals(req: any): Promise<{
     const day = city && climateDay(ticker, city);
     const match = /^(KXHIGH[A-Z]+-\d{2}[A-Z]{3}\d{2})-(?:B-?\d{1,3}\.5|T-?\d{1,3})$/.exec(ticker);
     if (!city || !day || !match || localDay(city, day.start).event !== match[1] ||
-        day.end - 60000 <= Date.now()) continue;
+        day.end - 60000 <= Date.now()) {
+      blocked.add(eventOf(ticker));
+      continue;
+    }
     active.push({ position, event: match[1] });
   }
 
   const token = req?.headers?.['x-vercel-oidc-token'];
   const forecasts = new Map<string, Promise<any>>();
   const holdings = active.map(({ position: p }) => ({ ticker: p.ticker, side: p.side.toUpperCase() }));
-  const results = await Promise.all(active.map(async ({ position, event }) => {
+  const reads = await Promise.all(active.map(async ({ position, event }) => {
     if (resting.has(position.ticker)) return null;
     if (!forecasts.has(event)) forecasts.set(event, forecastFor(event, token));
     const [weather, book] = await Promise.all([forecasts.get(event), collect(position.ticker, token, false)]);
-    return calculateSignal(position, verifiedAt, weather, book, Date.now());
+    return { weather, book };
   }));
-  return { holdings, signals: results.filter((s): s is WatchSignal => s !== null) };
+
+  // Recheck freshness at a common instant after the slowest read. A missing or
+  // unpriced sibling cannot make a paired holding look like a standalone sale.
+  const now = Date.now(), signals: WatchSignal[] = [];
+  const groups = new Map<string, { signal: WatchSignal; input: PlanInput }[]>();
+  for (const [i, { position, event }] of active.entries()) {
+    const read = reads[i];
+    if (!read) continue; // Resting, already blocked above.
+    const signal = calculateSignal(position, verifiedAt, read.weather, read.book, now);
+    if (signal) signals.push(signal);
+    if (!signal?.action || signal.at > now || signal.win == null || signal.hold == null ||
+        signal.netBid == null || signal.quantity !== signal.contracts) {
+      blocked.add(event);
+      continue;
+    }
+    const siblings = groups.get(event) ?? [];
+    siblings.push({ signal, input: {
+      position: { ...holdingDisplay(position), verifiedAt }, closed: false, resting: false,
+      book: read.book, settlement: { chance: signal.win, expected: signal.hold },
+    } });
+    groups.set(event, siblings);
+  }
+  for (const [event, siblings] of groups) {
+    if (blocked.has(event)) continue;
+    const plan = positionPlan(siblings.map(row => row.input), now, 'protect');
+    if (!plan || plan.boundsOnly || plan.steps.some(s => s.action !== 'HOLD' && !s.sale)) continue;
+    for (const [i, step] of plan.steps.entries()) {
+      siblings[i].signal.plan = !step.sale ? 'HOLD' : step.sale.remaining > 0 ? 'PARTIAL' : 'FULL';
+    }
+  }
+  return { holdings, signals };
 }

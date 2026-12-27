@@ -112,7 +112,7 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
 
 const chicagoEvent = 'KXHIGHCHI-26DEC26-'
 const liveTable = (page:Page) => page.getByRole('table',{name:'Your live weather positions'})
-type ExitBook = {yes:number[][], no:number[][]}
+type ExitBook = {yes:number[][], no:number[][], group?:{event:string;outcomes:string[]}}
 async function mockExits(page:Page, books:Record<string,ExitBook>) {
   const reviews:{positions:{ticker:string,side:string,win:number,netBid:number|null}[]}[] = []
   await page.route('**/api/markets**',async route=>{
@@ -620,5 +620,41 @@ test('My Bets offsets non-weather losses on the same contract only and withdraws
   await page.clock.fastForward(16000)
   await expect(card).toContainText('No sale or offset')
   await expect(card).not.toContainText('buy YES')
+  expect(posts).toEqual([])
+})
+
+
+test('My Bets protects matched NO shares and reprices only the available slice for each plan',async ({page})=>{
+  const {retrieved,posts,contracts}=await board(page,{chicago:true,polling:true})
+  const a = holding('B43.5','NO','5.00','0.10'), b = {...holding('B45.5','NO','3.00','0.10'),contracts:'6.25',max_payout:'6.25'}
+  const group={event:chicagoEvent.slice(0,-1),outcomes:contracts.map(c=>c.ticker)}
+  const book = {group,no:[[.60,2],[.55,3],[.45,8]],yes:[[.39,9]]}
+  const calls=await mockExits(page,{[a.ticker]:book,[b.ticker]:{group,no:[[.50,10]],yes:[[.49,8]]}})
+  await myBets(page,retrieved,[a,b])
+  const plan=page.getByRole('region',{name:'Portfolio plan',exact:true})
+  await expect(plan).toContainText('SELL 3.75 NO at 55¢ or higher')
+  await expect(plan).toContainText('BUY 3.75 YES at 45¢ or lower')
+  await expect(plan).toContainText('HOLD 6.25 NO')
+  await expect(plan).toContainText('−$1.95')
+  await expect(plan).toContainText('+$8.05')
+  await expect(plan).toContainText('+$0.15')
+  await expect(plan).toContainText('+$6.40')
+  await expect(plan.getByRole('link').first()).toHaveAttribute('href',/op_market_ticker=KXHIGHCHI-26DEC26-B43.5$/)
+  await plan.getByRole('button',{name:'Model value'}).click()
+  await expect(plan).toContainText('HOLD 10 NO')
+  await plan.getByRole('button',{name:'Exit preview'}).click()
+  await expect(plan).toContainText('SELL 10 NO at 45¢')
+  await plan.getByRole('button',{name:'Reduce risk'}).click()
+  book.no=[[.51,1.21]]
+  await page.clock.fastForward(16000)
+  await expect(plan).toContainText('SELL 1.21 NO at 51¢')
+  await expect(plan).toContainText('Keep 8.79 NO')
+  await expect(plan).not.toContainText('BUY 3.75')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+  book.no=[]
+  await page.clock.fastForward(16000)
+  await expect(plan).toContainText('No bids')
+  await expect(plan).not.toContainText('BUY 1.21')
+  expect(calls).toEqual([])
   expect(posts).toEqual([])
 })

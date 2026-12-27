@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
+import type { ReviewInput } from '../weatherExit';
 import { portfolioCount } from './portfolioDisplay';
 
 type ExitAlert = {
   id: number; at: string; kind: 'SELL' | 'EXIT' | 'FULL' | 'REVIEW'; ticker: string;
-  side: 'YES' | 'NO'; confirmed?: string;
+  plan?: string; contracts?: number; side: 'YES' | 'NO'; confirmed?: string; win?: number; netBid?: number | null;
 };
 type Signal = {
+  plan?: string;
   ticker: string; side: 'YES' | 'NO'; at: number; closes: number; action: string | null;
   source: string | null; win: number | null; netBid: number | null; exitFee: number | null;
   quantity: number; contracts: number; limit: number | null; avg: number | null;
 };
-type Monitor = {
+export type Monitor = {
   signals: Signal[];
   enabled: boolean; checkedAt: string | null; positions: number; reviews: number; publicKey: string | null; alerts: ExitAlert[];
 };
@@ -118,8 +120,37 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
   </div>;
 }
 
-export function ExitAlerts() {
-  const [monitor,setMonitor] = useState<Monitor|null>(null);
+const withoutRule = (s:string) => s.replace(/ · (MATCH_NO|VALUE|WAIT)$/, '');
+
+// A policy can survive a price tick. A quote or value comparison cannot.
+// Require the latest event decision, unchanged size and a fresh server check.
+export function policyReview(monitor:Monitor|null, ticker:string, side:string, contracts:number,
+  plan:string, rule:'MATCH_NO'|'VALUE', now:number) {
+  if (!monitor?.enabled || !['HOLD','PARTIAL','FULL'].includes(plan)) return null;
+  const s = monitor.signals.find(row => row.ticker===ticker);
+  if (!s || s.side!==side || s.plan!==plan || s.contracts!==contracts ||
+      !(s.at <= now && now-s.at < 34000 && s.closes>now)) return null;
+  const a = monitor.alerts.find(row => valid(row) && row.ticker===ticker);
+  if (!a || a.side!==side || a.plan!==plan || a.contracts!==contracts ||
+      !(Date.parse(a.at)<=now && now-Date.parse(a.at)<86400000) ||
+      typeof a.confirmed!=='string' || !a.confirmed.endsWith(' · '+rule)) return null;
+  return timestamp(a.at);
+}
+
+// Auto-confirmations can attest only to the exact per-contract comparison.
+// Never take a stale limit, quantity, or instruction from the alert history.
+export function confirmedReview(monitor:Monitor|null, input:ReviewInput, now:number) {
+  if (!monitor?.enabled || input.netBid == null) return null;
+  const action = input.netBid > input.win ? 'SELL' : 'HOLD';
+  const prefix = action + ' · ';
+  const message = monitor.alerts.find(a => valid(a) && a.ticker === input.ticker && a.side === input.side &&
+    a.win === input.win && a.netBid === input.netBid && typeof a.confirmed === 'string' &&
+    a.confirmed.startsWith(prefix) && a.confirmed.length > prefix.length &&
+    Date.parse(a.at) <= now && now - Date.parse(a.at) < 150000);
+  return message ? { action, at:Date.parse(message.at), why:withoutRule(message.confirmed.slice(prefix.length)) } : null;
+}
+
+export function ExitAlerts({monitor,setMonitor}:{monitor:Monitor|null;setMonitor:(m:Monitor|null)=>void}) {
   const [now,setNow] = useState(Date.now);
   const [failed,setFailed] = useState(false);
   useEffect(() => {
@@ -153,7 +184,7 @@ export function ExitAlerts() {
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('boi:identity-changed', clear);
     };
-  },[]);
+  },[setMonitor]);
   if (!monitor) return failed ? <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">Exit monitoring status unavailable.</p> : null;
   const age = now - Date.parse(monitor.checkedAt || '');
   const alerts = monitor.alerts.filter(valid).sort((a,b) => Date.parse(b.at)-Date.parse(a.at));
@@ -173,13 +204,13 @@ export function ExitAlerts() {
       <div className="mt-2 space-y-2 rounded-lg border border-zinc-800 p-3">
         <p>Checks run every 15 seconds. A HOLD changes to SELL when bids for the entire position beat its modeled payout after fees. Orders are manual.</p>
         {active && checked < monitor.positions && <p className="text-amber-200">Some positions are waiting for verified data or have an open order. No SELL alert until verified.</p>}
-        <p>Automatic Astra reviews today · {monitor.reviews} of 3 (Central time). A live alert comes first. Confirmations appear in recent activity.</p>
+        <p>Automatic Astra reviews today · {monitor.reviews} of 3 (Central time). The first eligible plan and changes between hold, partial and full exit share this cap with exit alerts.</p>
         {ongoing.map(s => <div key={s.ticker} className="rounded-md bg-zinc-900 p-2"><Offer s={s} /></div>)}
         <BrowserPush publicKey={monitor.publicKey} />
         {alerts.length > 0 && <div className="border-t border-zinc-800 pt-2">
           <p className="font-medium text-zinc-200">Recent activity · Historical alerts require a fresh quote</p>
           {alerts.slice(0,10).map(a => <p key={a.id}>{new Date(a.at).toLocaleString()} · {a.ticker} · {a.kind}
-            {typeof a.confirmed === 'string' && a.confirmed && ' · Astra ' + a.confirmed}</p>)}
+            {typeof a.confirmed === 'string' && a.confirmed && ' · Full position · Astra ' + withoutRule(a.confirmed)}</p>)}
         </div>}
       </div>
     </details>

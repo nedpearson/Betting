@@ -1,5 +1,6 @@
 // Public reads only. The owner check is performed by the markets route.
 import { cityForTicker, climateDay, localDay } from '../src/weatherOdds.js';
+import { ladder } from './_weatherLadder.mjs';
 
 const base = 'https://external-api.kalshi.com/trade-api/v2';
 type Snapshot = { data: any; at: number };
@@ -68,6 +69,24 @@ function strike(market: any) {
   return null;
 }
 
+// A verified single book can be priced even when its siblings are incomplete.
+// Give the portfolio credit for shared settlement only after verifying every
+// bracket, including the two tails and any outcomes the owner doesn't hold.
+function weatherGroup(plan: ReturnType<typeof localDay>, event: any, now: number) {
+  if (event.mutually_exclusive !== true) return;
+  try {
+    const rows = ladder(plan, event);
+    for (const m of event.markets) {
+      const { opens, closes } = binaryTerms(m, m.ticker);
+      if ((m.series_ticker != null && m.series_ticker !== plan.city.series) ||
+          m.status !== 'active' || opens > now || closed(m, closes)) return;
+    }
+    return { event: plan.event, outcomes: rows.map((row: { ticker: string }) => row.ticker) };
+  } catch {
+    return;
+  }
+}
+
 function exitBook(ticker: string, close_time: string, depth: Snapshot, event: any, standard: number | null) {
   const book = depth.data?.orderbook_fp;
   if ([depth.data?.ticker, book?.ticker].some(id => id != null && id !== ticker)) throw Error('Wrong book');
@@ -87,7 +106,8 @@ export async function weatherExit(req: any, res: any) {
   const city = cityForTicker(ticker);
   const day = city && climateDay(ticker, city);
   const match = city && /^(KXHIGH[A-Z]+-\d\d[A-Z]{3}\d\d)-(B-?\d{1,3}\.5|T-?\d{1,3})$/.exec(ticker);
-  if (!city || !day || !match || localDay(city, day.start).event !== match[1])
+  const plan = city && day && localDay(city, day.start);
+  if (!city || !day || !match || !plan || plan.event !== match[1])
     return res.status(400).json({ error: 'Unsupported daily high contract' });
   const close = day.end - 60_000;
   if (close <= Date.now()) return res.status(409).json({ error: 'Market closed' });
@@ -107,7 +127,9 @@ export async function weatherExit(req: any, res: any) {
         m.result || m.settlement_ts || m.expiration_value || now - Math.min(listing.at, depth.at) >= 5000)
       throw Error('Unverified active market');
 
-    return res.status(200).json(exitBook(ticker, m.close_time, depth, event, standard));
+    const book = exitBook(ticker, m.close_time, depth, event, standard);
+    const group = weatherGroup(plan, event, now);
+    return res.status(200).json(group ? { ...book, group } : book);
   } catch {
     return res.status(502).json({ error: 'Could not verify an active market and fresh Kalshi bids.' });
   }

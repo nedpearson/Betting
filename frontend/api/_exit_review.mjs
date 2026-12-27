@@ -29,16 +29,21 @@ export function exitInput(body) {
   return { positions };
 }
 
-const schema = {
-  type: 'object', additionalProperties: false, required: ['reviews'], properties: {
-    reviews: { type: 'array', items: {
-      type: 'object', additionalProperties: false, required: ['index', 'action', 'why'], properties: {
-        index: { type: 'integer' }, action: { type: 'string', enum: ['HOLD', 'SELL'] },
-        why: { type: 'string' },
-      },
-    } },
-  },
-};
+function reviewSchema(plan) {
+  const properties = {
+    index: { type: 'integer' }, action: { type: 'string', enum: ['HOLD', 'SELL'] },
+    why: { type: 'string' },
+    ...(plan ? { rule: { type: 'string', enum: ['MATCH_NO', 'VALUE', 'WAIT'] } } : {}),
+  };
+  return {
+    type: 'object', additionalProperties: false, required: ['reviews'], properties: {
+      reviews: { type: 'array', items: {
+        type: 'object', additionalProperties: false, required: Object.keys(properties), properties,
+      } },
+    },
+  };
+}
+const schema = reviewSchema(false), planSchema = reviewSchema(true);
 const instructions = `Review each daily temperature position using only the supplied snapshot.
 Return one review per array element. Use its zero-based index and explain your decision in one short sentence.
 win is the model probability of the side already held, including for NO. A win pays one dollar,
@@ -51,6 +56,25 @@ In why, compare the expected settlement value with the net bid, higher value fir
 side if useful. Example form "The net bid for YES is higher than the expected settlement value."
 Do not give numbers, speculate on weather, promise a fill or infer profit or loss.
 This is a read-only expected-value comparison. No orders, external information or tools.`;
+
+const planInstructions = instructions + `
+Separately return a rule for each position. Keep action and why about the full-position comparison above.
+Group tickers by the first two hyphen-separated parts (city series and exact date), ignoring strike and sign.
+Choose the same rule for every member of each group, regardless of action or netBid.
+- MATCH_NO for at least two different tickers in a group, all NO. After verifying mutually exclusive
+brackets locally, trim only the largest holding's excess over the second largest at live bids.
+Retain matched shares. An opposite-side purchase on that same contract may replace that sale, never both.
+- VALUE for a single ticker in a group. Sell only bid levels worth more after fees than modeled value,
+otherwise hold.
+- WAIT for every other group.
+The app verifies event terms, private quantities, fees, depth and limit prices locally. Do not infer them.`;
+
+function expectedRule(positions, index) {
+  // Validated tickers may have negative strikes, e.g. "-B-2.5".
+  const prefix = positions[index].ticker.split('-', 2).join('-') + '-';
+  const group = positions.filter(p => p.ticker.startsWith(prefix));
+  return group.length === 1 ? 'VALUE' : group.every(p => p.side === 'NO') ? 'MATCH_NO' : 'WAIT';
+}
 
 // Accept only explanations whose meaning agrees with this exact comparison.
 // For unverifiable prose use the math directly. An invalid action fails the review.
@@ -67,18 +91,22 @@ function explanation(why, { side, win, netBid }, action) {
     : 'Expected settlement value for ' + side + ' exceeds the net bid.';
 }
 
-function validate(value, positions) {
+function validate(value, positions, plan = false) {
   if (!exact(value, ['reviews']) || !Array.isArray(value.reviews) ||
       value.reviews.length !== positions.length) return null;
   const ordered = [];
   for (const review of value.reviews) {
-    if (!exact(review, ['index', 'action', 'why'])) return null;
+    if (!exact(review, (plan ? planSchema : schema).properties.reviews.items.required)) return null;
     const { index, action, why } = review;
     if (!Number.isInteger(index) || index < 0 || index >= positions.length || ordered[index]) return null;
     const { win, netBid } = positions[index];
     if (action !== (netBid !== null && netBid > win ? 'SELL' : 'HOLD') ||
         typeof why !== 'string' || !why.trim() || why.length > 180) return null;
     ordered[index] = { index, action, why: explanation(why, positions[index], action) };
+    if (plan) {
+      if (review.rule !== expectedRule(positions, index)) return null;
+      ordered[index].rule = review.rule;
+    }
   }
   return ordered;
 }
@@ -93,11 +121,22 @@ export async function exitReview(req, res, env = process.env, local = false) {
 
 // Both paths validate the same four fields. The scheduler reserves a daily slot before calling.
 export async function reviewExits(body, key) {
+  return requestReview(body, key, false);
+}
+
+// Combine both checks in a single reserved request. No retry or second scan.
+export async function reviewPlan(body, key) {
+  return requestReview(body, key, true);
+}
+
+async function requestReview(body, key, plan) {
   const input = exitInput(body);
   if (!input) return { error: 'Invalid weather comparison', code: 'invalid_input' };
-  const result = await structuredReview(key, 'weather_exit_review', schema, instructions, input, 2400);
+  if (plan && (typeof key !== 'string' || !key.trim())) return { error: 'Astra is not configured', code: 'unconfigured' };
+  const result = await structuredReview(key, plan ? 'weather_plan_review' : 'weather_exit_review',
+    plan ? planSchema : schema, plan ? planInstructions : instructions, input, 2400);
   if (result.error) return result;
-  const reviews = validate(result.value, input.positions);
+  const reviews = validate(result.value, input.positions, plan);
   if (!reviews) return { error: 'Astra comparison could not be verified', code: 'invalid_output' };
   return { model: MODEL, reviews };
 }
