@@ -47,10 +47,10 @@ export function minuteHistoryCount(data:Screen) {
 
 // Entry comparisons and settlement estimates require the same verified
 // weather event. Only an entry comparison also requires a tradable book.
-function weatherSource(ticker:string, data:Screen, now:number): Pick<WeatherResearch,'source'|'hold'> {
+function weatherSource(ticker:string, data:Screen, now:number, partition: 'clear' | 'conflict' = 'clear'): Pick<WeatherResearch,'source'|'hold'> {
   const city = cityForTicker(ticker), day = city && climateDay(ticker,city);
   if (!city || !day || data.validation?.status !== 'research_only') return {};
-  if (data.terms_verified === false || data.partition !== 'clear' || data.contracts.length !== 6 ||
+  if (data.terms_verified === false || data.partition !== partition || data.contracts.length !== 6 ||
       data.city.key !== city.key || data.city.station !== city.station || data.event !== localDay(city,day.start).event ||
       Date.parse(data.climate_day.start) !== day.start || Date.parse(data.climate_day.end) !== day.end ||
       !data.contracts.every(c => Date.parse(c.close_time || '') === day.end - 60000))
@@ -71,6 +71,15 @@ function weatherSource(ticker:string, data:Screen, now:number): Pick<WeatherRese
     return {hold:'The station or settlement terms could not be confirmed.'};
   }
   return {source};
+}
+
+// For the separate, conditional scan history only. A disputed probability
+// stays out of the live table, totals, HOLD/SELL cues and purchase screens.
+export function disputedDayAhead(ticker:string, data:Screen, now:number) {
+  const row = data.contracts.find(c => c.ticker === ticker);
+  if (!row || !('scenarioYes' in row) || typeof row.scenarioYes !== 'number' || minuteHistoryCount(data) === 0 ||
+      weatherSource(ticker,data,now,'conflict').source !== 'Day-ahead') return null;
+  return row.scenarioYes;
 }
 
 export function heldWeather(ticker:string, data:Screen, now=Date.now()) {

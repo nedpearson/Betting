@@ -4,6 +4,9 @@ import { pct } from '../oddsReasoning';
 import { REFRESH_MS, agoLabel } from '../weatherOddsStore';
 import { portfolioCount, resultCents, settlementResult } from './portfolioDisplay';
 import type { PortfolioHolding } from './usePortfolioHoldings';
+import { holdingMarketUrl, PositionExitGuide } from './PositionExitGuide';
+import { disputedDayAhead } from '../weatherBoard';
+import { heldSettlement } from '../holdingMath';
 import { priceExit, compareExit } from '../weatherExit';
 import { useExitBooks, useExitReviews } from './useWeatherExits';
 
@@ -62,9 +65,16 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
     const position = { ...h.bet, verifiedAt: account.verified_at };
     const resting = account.resting_orders?.some(o => o.ticker === position.ticker);
     const exit = priceExit(position, h.odds ? books.get(position.ticker) : null, h.now, !active(h), resting);
-    return { ...h, exit, choice: compareExit(position, exit, h.settlement) };
+    const choice = compareExit(position, exit, h.settlement);
+    const data = h.odds?.data;
+    const disputed = !h.settlement && active(h) && data ? disputedDayAhead(position.ticker, data, h.now) : null;
+    const scenario = disputed == null ? null : compareExit(position, exit, heldSettlement(position, disputed, h.now));
+    return { ...h, exit, choice, scenario, label: positionLabel(h), link: holdingMarketUrl(h) };
   });
-  const inputs = rows.flatMap(h => h.choice ? [h.choice.input] : []);
+  const inputs = rows.flatMap(h => {
+    const input = h.choice?.input ?? h.scenario?.input;
+    return input ? [{ input, conditional: !!h.scenario, label: [h.label.name, h.label.date].filter(Boolean).join(' · ') }] : [];
+  });
   const astra = useExitReviews(inputs);
   if (!rows.length) return null;
   const complete = account.status === 'verified_live' && account.positions_complete === true &&
@@ -93,6 +103,10 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
         <span className="text-xs text-zinc-400">Paid · 90s apart<br/>Up to 12 requests</span>
       </div>
     </div>
+    {inputs.some(c => c.conditional) && <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">
+      The day-ahead model and market disagree by at least 25 points on a bracket. Astra can compare that city as a what-if only.
+      See scan history for those results. They stay out of live recommendations and totals.
+    </p>}
     {astra.notice && <p role="status" className="px-3 pb-3 text-xs text-sky-200 sm:px-5">{astra.notice}</p>}
     <table aria-label="Your live weather positions" className="block w-full table-fixed text-sm leading-snug tabular-nums lg:table xl:text-base">
       <thead className="border-y border-zinc-800 bg-black/15 text-left text-xs text-zinc-300 max-lg:sr-only xl:text-sm">
@@ -107,13 +121,18 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
       </thead>
       <tbody className="block divide-y divide-zinc-800 border-t border-zinc-800 lg:table-row-group">
         {rows.map((h, i) => {
-          const label = positionLabel(h);
+          const { link, label } = h;
           const { settlement, bet, exit, choice } = h;
           const review = choice && astra.get(choice.input);
           const partial = 'available' in exit && exit.available > 0;
-          return <tr key={bet.ticker + '-' + i} className={grid + ' hover:bg-white/[0.025]'}>
+          return <tr key={bet.ticker + '-' + i} className={grid + (link ? ' cursor-pointer hover:bg-sky-300/5' : '')}
+            onClick={e => {
+              if (!link || (e.target as Element).closest('a,details,button') || window.getSelection()?.toString()) return;
+              window.open(link, '_blank', 'noopener,noreferrer');
+            }}>
             <th scope="row" className="col-span-3 text-left font-medium lg:py-3 lg:pl-5">
-              {label.name}
+              {link ? <a href={link} target="_blank" rel="noopener noreferrer" aria-label={'Open ' + label.name + ' ' + (label.date || bet.ticker) + ' on Kalshi'}
+                className="text-sky-200 underline decoration-sky-300/40 underline-offset-4 hover:text-white">{label.name} <span aria-hidden="true">↗</span></a> : label.name}
               <span className={detail}>{[label.date, h.source].filter(Boolean).join(' · ')}</span>
             </th>
             <td className="text-center font-semibold text-zinc-200 max-lg:before:mb-1 max-lg:before:block max-lg:before:text-[11px] max-lg:before:font-normal max-lg:before:text-zinc-400 max-lg:before:content-['Side']">{bet.side?.toUpperCase() ?? '—'}</td>
@@ -135,7 +154,9 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
                 <span className="ml-2 text-xs text-zinc-400">{review ? 'Astra · ' + agoLabel(review.at,h.now) : 'Model'}</span>
                 <span className="mt-0.5 block">{review && choice.advantage === null ? review.why : advantage(choice.action, choice.advantage)}</span>
                 {review && choice.advantage !== null && <span className={detail}>{review.why}</span>}
-              </> : <span className="text-zinc-400">{settlement?.expected == null ? pending(h) : exit.reason}</span>}
+              </> : h.scenario ? <span className="text-amber-200">Forecast disputed · Check Kalshi before acting.</span>
+                : <span className="text-zinc-400">{settlement?.expected == null ? pending(h) : exit.reason}</span>}
+              <PositionExitGuide holding={h} exit={exit} action={choice?.action ?? null} disputed={!!h.scenario} />
             </td>
           </tr>;
         })}
@@ -157,6 +178,21 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
       <span>Hold <Net value={comparable.reduce((n,h) => n + h.settlement.expected, 0)} /></span>
       <span>Sell now <Net value={comparable.reduce((n,h) => n + h.exit.pnl, 0)} /></span>
     </div>}
+    {astra.history.length > 0 && <details className="border-t border-zinc-800 px-3 py-3 text-sm sm:px-5">
+      <summary className="cursor-pointer font-medium text-sky-200">Astra scan history · {astra.history.length} of 3</summary>
+      <p className="my-2 text-xs text-zinc-400">Snapshots at scan time. Check current prices above. What-if results assume a disputed forecast is right.</p>
+      <div className="grid gap-3 lg:grid-cols-3">
+        {astra.history.map(scan => <section key={scan.number} className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
+          <h4 className="font-semibold">Scan {scan.number} · {new Date(scan.at).toLocaleTimeString('en-US',{timeZoneName:'short'})}</h4>
+          {scan.rows.map(({input, label, action, why, conditional}) =>
+            <div key={input.ticker} className="mt-2 border-t border-zinc-800 pt-2 text-xs leading-relaxed">
+              <div className="font-semibold">{label} · {input.side}</div>
+              <div className={conditional ? 'text-amber-200' : 'text-sky-200'}>{conditional && 'What-if only · '}{action} · {pct(input.win)} vs {input.netBid === null ? 'no full bid' : (input.netBid*100).toFixed(2)+'¢ net'}</div>
+              <p className="text-zinc-400">{why}</p>
+            </div>)}
+        </section>)}
+      </div>
+    </details>}
     <p className="px-3 py-3 text-xs leading-relaxed text-zinc-400 sm:px-5">
       Hold uses the modeled payout at settlement. Sell now uses bids for the full quantity at each price, less estimated taker fees.
       Fills and fees can change. The combined row requires every position. No orders are placed.

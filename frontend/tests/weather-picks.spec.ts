@@ -294,7 +294,7 @@ test('My Bets only requests Astra exit reviews after the owner starts them', asy
   await page.clock.fastForward(16000)
   expect(reviews).toEqual([])
   await page.getByRole('button',{name:'Start Astra · 3 scans'}).click()
-  await expect(page.getByText('The net bid exceeds expected settlement value.',{exact:false})).toBeVisible()
+  await expect(liveTable(page).getByText('The net bid exceeds expected settlement value.',{exact:false})).toBeVisible()
   expect(reviews).toEqual([{positions:[{ticker:no.ticker,side:'NO',win:.785,netBid:.84107}]}])
   book.no = [[.7,12]]
   await page.clock.fastForward(16000)
@@ -303,8 +303,49 @@ test('My Bets only requests Astra exit reviews after the owner starts them', asy
   await expect(liveTable(page)).not.toContainText('The net bid exceeds expected settlement value.')
   await page.getByRole('button',{name:'Stop Astra'}).click()
   await page.clock.fastForward(100000)
+  await page.unrouteAll({behavior:'wait'})
   expect(reviews).toHaveLength(1)
   expect(posts).toEqual([])
+})
+
+test('My Bets links the exact bracket and explains a sale or offset without creating orders', async ({page,context})=>{
+  const {retrieved,posts}=await board(page,{chicago:true})
+  const no=holding('B45.5','NO','8.20','0.12')
+  await mockExits(page,{[no.ticker]:{yes:[[.14,12]],no:[[.85,12]]}})
+  await myBets(page,retrieved,[no])
+  const row=liveTable(page).locator('tbody tr')
+  const url='https://kalshi.com/markets/kxhighchi/highest-temperature-in-chicago/kxhighchi-26dec26?op_market_ticker='+no.ticker
+  await expect(row.getByRole('link',{name:/Open Chicago/})).toHaveAttribute('href',url)
+  await expect(page.getByRole('region',{name:'Current bets'}).getByRole('link')).toHaveAttribute('href',url)
+  await row.getByText('What to do',{exact:true}).click()
+  const guide=row.locator('details')
+  for (const part of ['Sell NO','enter up to 10','buy YES','Never do both']) await expect(guide).toContainText(part)
+  await expect(guide.getByRole('link')).toHaveAttribute('href',url)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+  await context.route('https://kalshi.com/**',route=>route.fulfill({body:'Fixture',contentType:'text/plain'}))
+  const opened=page.waitForEvent('popup')
+  await row.locator('td:nth-child(2)').click()
+  const destination=await opened
+  await expect(destination).toHaveURL(url)
+  await destination.close()
+  expect(posts).toEqual([])
+})
+
+test('My Bets keeps disputed day-ahead reviews in scan history only',async ({page})=>{
+  const {retrieved,contracts}=await board(page,{chicago:true,dayAhead:true})
+  Object.assign(contracts[4],{yes_bid:.41,yes_ask:.42,no_bid:.58,no_ask:.59,market_yes:.415,gap:.128-.415,conflict:true})
+  const no=holding('B45.5','NO','8.20','0.12')
+  const reviews = await mockExits(page,{[no.ticker]:{yes:[[.14,12]],no:[[.85,12]]}})
+  await myBets(page,retrieved,[no])
+  await expect(liveTable(page)).toContainText('Forecast disputed')
+  await page.getByRole('button',{name:'Start Astra · 3 scans'}).click()
+  await page.getByText('Astra scan history · 1 of 3').click()
+  await expect(page.getByText(/What-if only · SELL/)).toBeVisible()
+  expect(reviews).toEqual([{positions:[{ticker:no.ticker,side:'NO',win:.785,netBid:.84107}]}])
+  await expect(liveTable(page).locator('tbody td:nth-child(4)')).not.toContainText('$')
+  await expect(liveTable(page).locator('tbody td:last-child')).not.toContainText('SELL')
+  await expect(liveTable(page).locator('tfoot td').first()).not.toContainText('$')
+  await page.getByRole('button',{name:'Stop Astra'}).click()
 })
 
 test('My Bets labels a day-ahead estimate with MinuteTemp history and excludes today’s station high', async ({page})=>{

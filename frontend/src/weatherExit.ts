@@ -78,6 +78,6 @@ export function compareExit(h: SettlementInput & { ticker: string }, exit: Exit,
     // Both inputs are exact at Kalshi's balance precision. Divide once,
     // without rounding away a small advantage across a large position.
     netBid: 'proceeds' in exit ? Math.round(exit.proceeds * 10000) / Math.round(h.contracts * 10000) : null };
-  const action = input.netBid !== null && input.netBid > input.win ? 'SELL' : 'HOLD';
+  const action: 'HOLD' | 'SELL' = input.netBid !== null && input.netBid > input.win ? 'SELL' : 'HOLD';
   return { input, action, advantage: exit.pnl === null ? null : Math.abs(hold.expected - exit.pnl) };
 }
