@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "4e6d392cb015f65b5a875ec6871515172d09f1fbbbe0496bc3310aa916b56502",
+  "head": "6dcd84907ddb68ba72668b2824447dd86810eb69d5c86f852ff12e695a4bd8e7",
   "missed": [],
   "gaps": [
     {
@@ -886,10 +886,63 @@
       "id": "2026-12-26T20:17:00.000Z/aus",
       "stage": "capture",
       "reason": "Gap in NWS observations at KAUS from 2026-12-26T08:53:00.000Z to 2026-12-26T10:53:00.000Z"
+    },
+    {
+      "id": "2026-12-27T03:17:00.000Z/nyc",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHNY-26DEC27-B52.5",
+        "KXHIGHNY-26DEC27-T53"
+      ]
+    },
+    {
+      "id": "2026-12-27T03:17:00.000Z/chi",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHCHI-26DEC27-T42",
+        "KXHIGHCHI-26DEC27-B46.5",
+        "KXHIGHCHI-26DEC27-T49"
+      ]
+    },
+    {
+      "id": "2026-12-27T03:17:00.000Z/mia",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHMIA-26DEC27-T76"
+      ]
+    },
+    {
+      "id": "2026-12-27T03:17:00.000Z/lax",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHLAX-26DEC27-B77.5",
+        "KXHIGHLAX-26DEC27-T78"
+      ]
+    },
+    {
+      "id": "2026-12-27T03:17:00.000Z/den",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHDEN-26DEC27-T47"
+      ]
+    },
+    {
+      "id": "2026-12-27T03:17:00.000Z/aus",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHAUS-26DEC27-B67.5",
+        "KXHIGHAUS-26DEC27-T68"
+      ]
     }
   ],
   "pending": [
-    "2026-12-26T03:17:00.000Z/nyc"
+    "2026-12-26T03:17:00.000Z/nyc",
+    "2026-12-27T03:17:00.000Z/nyc",
+    "2026-12-27T03:17:00.000Z/chi",
+    "2026-12-27T03:17:00.000Z/mia",
+    "2026-12-27T03:17:00.000Z/lax",
+    "2026-12-27T03:17:00.000Z/den",
+    "2026-12-27T03:17:00.000Z/aus"
   ],
   "groups": {
     "604649ecad179a30dff8af8d10de708e32f5a1e255d1ad1023c8da4d9eb90b18/pilot/lax": {
