@@ -99,17 +99,53 @@ def _snapshot(balance: Any, position_page: Any) -> dict:
         "realized_pnl": None, "total_fees": None, "drawdown_pct": None,
         "open_positions_count": len(positions), "positions": positions,
         "positions_complete": complete,
-        # Orders/fills were not fetched: omit them so the UI shows unavailable,
-        # rather than claiming that an empty account history was verified.
+        # Resting orders are checked separately. Never imply that trade history is complete.
     }
+
+
+async def _resting(rest: Any) -> list[dict] | None:
+    """Only expose the tickers needed to suppress duplicate exits."""
+    seen: set[str] = set()
+    tickers: set[str] = set()
+    cursor = ""
+    try:
+        while True:
+            params = {"status": "resting"}
+            if cursor:
+                params["cursor"] = cursor
+            page = await rest.get_orders(**params)
+            if not isinstance(page, dict) or page.get("error") or not isinstance(page.get("orders"), list):
+                return None
+            for row in page["orders"]:
+                if not isinstance(row, dict) or row.get("status") != "resting":
+                    return None
+                ticker = row.get("ticker")
+                if not isinstance(ticker, str) or not ticker or ticker.strip() != ticker:
+                    return None
+                tickers.add(ticker)
+            cursor = page.get("cursor")
+            if cursor in ("", None):
+                return [{"ticker": t, "status": "resting"} for t in sorted(tickers)]
+            if not isinstance(cursor, str) or cursor in seen:
+                return None
+            seen.add(cursor)
+    except Exception:
+        # A timeout cannot authorize an exit or hide a verified balance.
+        return None
 
 
 async def read_live_portfolio(rest: Any) -> dict:
     if rest is None or getattr(rest, "signer", None) is None:
         return _unavailable("unauthenticated", "No authenticated Kalshi connection is configured.")
     try:
-        balance, positions = await asyncio.gather(rest.get_balance(), rest.get_positions())
-        return _snapshot(balance, positions)
+        balance, positions, resting = await asyncio.gather(
+            rest.get_balance(), rest.get_positions(), _resting(rest)
+        )
+        result = _snapshot(balance, positions)
+        result["resting_orders_complete"] = resting is not None
+        if resting is not None:
+            result["resting_orders"] = resting
+        return result
     except Exception:
         # Never return old DB/paper positions, partial cash, or exception text
         # (which may contain upstream request details) as a verified account.

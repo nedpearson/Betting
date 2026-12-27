@@ -38,7 +38,7 @@ async function seriesRate(ticker: string) {
   if (cached && Date.now() >= cached.at && Date.now() - cached.at < 60_000) return cached.rate;
   const { data, at } = await read('/series/' + ticker);
   const series = data?.series;
-  if (series?.ticker !== ticker) return null;
+  if (series?.ticker !== ticker) throw Error('Wrong series');
   const rate = takerRate(series.fee_type, series.fee_multiplier);
   if (rate !== null) seriesFees.set(ticker, { at, rate });
   return rate;
@@ -68,6 +68,18 @@ function strike(market: any) {
   return null;
 }
 
+function exitBook(ticker: string, close_time: string, depth: Snapshot, event: any, standard: number | null) {
+  const book = depth.data?.orderbook_fp;
+  if ([depth.data?.ticker, book?.ticker].some(id => id != null && id !== ticker)) throw Error('Wrong book');
+  // Each side is already priced in its own dollars, including NO.
+  const yes = bids(book?.yes_dollars), no = bids(book?.no_dollars);
+  if (yes.length && no.length && Math.round((yes[0][0] + no[0][0]) * 10_000) >= 10_000)
+    throw Error('Locked or crossed book');
+  const feeRate = event.fee_type_override == null && event.fee_multiplier_override == null
+    ? standard : takerRate(event.fee_type_override, event.fee_multiplier_override);
+  return { ticker, fetched_at: new Date(depth.at).toISOString(), close_time, yes, no, feeRate };
+}
+
 export async function weatherExit(req: any, res: any) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
@@ -95,17 +107,76 @@ export async function weatherExit(req: any, res: any) {
         m.result || m.settlement_ts || m.expiration_value || now - Math.min(listing.at, depth.at) >= 5000)
       throw Error('Unverified active market');
 
-    const book = depth.data?.orderbook_fp;
-    if ([depth.data?.ticker, book?.ticker].some(id => id != null && id !== ticker)) throw Error('Wrong book');
-    // Each side is already priced in its own dollars, including NO.
-    const yes = bids(book?.yes_dollars), no = bids(book?.no_dollars);
-    if (yes.length && no.length && Math.round((yes[0][0] + no[0][0]) * 10_000) >= 10_000)
-      throw Error('Locked or crossed book');
-    const feeRate = event.fee_type_override == null && event.fee_multiplier_override == null
-      ? standard : takerRate(event.fee_type_override, event.fee_multiplier_override);
-    return res.status(200).json({
-      ticker, fetched_at: new Date(depth.at).toISOString(), close_time: m.close_time, yes, no, feeRate,
-    });
+    return res.status(200).json(exitBook(ticker, m.close_time, depth, event, standard));
+  } catch {
+    return res.status(502).json({ error: 'Could not verify an active market and fresh Kalshi bids.' });
+  }
+}
+
+const identifier = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Z0-9][A-Z0-9_.-]{0,127}$/.test(value);
+
+function timestamp(value: unknown) {
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value))
+    return NaN;
+  const day = value.slice(0, 10), parsed = Date.parse(day);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().startsWith(day) ? Date.parse(value) : NaN;
+}
+
+function binaryTerms(m: any, ticker: string) {
+  const opens = timestamp(m?.open_time), closes = timestamp(m?.close_time);
+  const dollar = m?.notional_value_dollars;
+  if (m?.ticker !== ticker || !identifier(m.event_ticker) || m.market_type !== 'binary' ||
+      !(dollar === 1 || (typeof dollar === 'string' && /^1(?:\.0{1,4})?$/.test(dollar))) ||
+      !(opens < closes)) throw Error('Invalid contract terms');
+  return { opens, closes };
+}
+
+function closed(m: any, closes: number) {
+  return Date.now() >= closes || ['closed', 'determined', 'settled', 'finalized', 'disputed', 'amended'].includes(m.status)
+    || m.result || m.settlement_ts || m.expiration_value;
+}
+
+export async function positionExit(req: any, res: any) {
+  const ticker = req.query?.ticker;
+  if (cityForTicker(ticker)) return weatherExit(req, res);
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
+  if (!identifier(ticker)) return res.status(400).json({ error: 'Invalid ticker' });
+  try {
+    // Resolve the event and series from the exact listing, never from a
+    // guessed ticker prefix or a sibling outcome's price.
+    const listing = await read('/markets/' + ticker);
+    const m = listing.data?.market;
+    const { opens, closes } = binaryTerms(m, ticker);
+    if (closed(m, closes)) return res.status(409).json({ error: 'Market closed' });
+    if (m.status !== 'active' || opens > Date.now()) throw Error('Market not active');
+
+    const parent = await read('/events/' + m.event_ticker + '?with_nested_markets=true');
+    const event = parent.data?.event;
+    const matches = event?.markets?.filter((row: any) => row?.ticker === ticker);
+    if (event?.event_ticker !== m.event_ticker || !identifier(event.series_ticker) || matches?.length !== 1)
+      throw Error('Ambiguous event');
+    const nested = matches[0];
+    const terms = binaryTerms(nested, ticker);
+    if (nested.event_ticker !== m.event_ticker || terms.opens !== opens || terms.closes !== closes ||
+        [m, nested].some(row => row.series_ticker != null && row.series_ticker !== event.series_ticker))
+      throw Error('Conflicting contract terms');
+    if (closed(nested, closes)) return res.status(409).json({ error: 'Market closed' });
+    if (nested.status !== 'active') throw Error('Market not active');
+
+    const [depth, standard] = await Promise.all([
+      read('/markets/' + ticker + '/orderbook?depth=0'), seriesRate(event.series_ticker),
+    ]);
+    const now = Date.now();
+    if (now >= closes) return res.status(409).json({ error: 'Market closed' });
+    if (now - Math.min(listing.at, parent.at, depth.at) >= 5000) throw Error('Stale market');
+    const book = exitBook(ticker, m.close_time, depth, event, standard);
+    // Do not substitute standard fees during a waiver of unknown scope.
+    if ([m, nested].some(row => row.fee_waiver_expiration_time != null &&
+        !(timestamp(row.fee_waiver_expiration_time) <= now))) book.feeRate = null;
+    return res.status(200).json(book);
   } catch {
     return res.status(502).json({ error: 'Could not verify an active market and fresh Kalshi bids.' });
   }

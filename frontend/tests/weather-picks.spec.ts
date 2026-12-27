@@ -266,6 +266,8 @@ test('My Bets prices both held sides across bid levels, subtracts sale fees and 
   await expect(noRow.locator('td:nth-child(4)')).toContainText('−$0.47')
   await expect(noRow.locator('td:nth-child(5)')).toContainText('+$0.03')
   await expect(noRow.locator('td:last-child')).toContainText(/(?<! or )SELL/)
+  await expect(noRow).toContainText('Sell NO at 84¢ or higher or buy YES at 16¢ or lower')
+  await expect(yesRow).toContainText('Sell YES at 13¢ or higher or buy NO at 87¢ or lower')
   // The 13¢ YES bid beats 12.8% before fees, but nets only $1.2208 on ten contracts.
   await expect(yesRow.locator('td:nth-child(4)')).toContainText('−$0.52')
   await expect(yesRow.locator('td:nth-child(5)')).toContainText('−$0.58')
@@ -275,6 +277,8 @@ test('My Bets prices both held sides across bid levels, subtracts sale fees and 
   book.no = [[.85,3]]
   await page.clock.fastForward(16000)
   await expect(noRow).toContainText(/Only 3/i)
+  await expect(noRow).toContainText('Partial offset · 3 contracts')
+  await expect(noRow).toContainText('7 NO would remain')
   await expect(noRow.locator('td:last-child')).toContainText(/HOLD(?! or SELL)/)
   await expect(noRow.locator('td:nth-child(5)')).not.toContainText('$')
   await expect(total.nth(0)).toContainText('−$0.99')
@@ -302,7 +306,10 @@ test('My Bets only requests Astra exit reviews after the owner starts them', asy
   await expect(liveTable(page).locator('tbody td:last-child')).toContainText('Model')
   await expect(liveTable(page)).not.toContainText('The net bid exceeds expected settlement value.')
   await page.getByRole('button',{name:'Stop Astra'}).click()
+  // Wait for the next independent depth poll before detaching the test routes.
+  const refreshed = page.waitForResponse(r=>new URL(r.url()).searchParams.get('view')==='weather_exit')
   await page.clock.fastForward(100000)
+  await refreshed
   await page.unrouteAll({behavior:'wait'})
   expect(reviews).toHaveLength(1)
   expect(posts).toEqual([])
@@ -585,5 +592,33 @@ test('a negative net return after costs stays out of the Top 5 and explains the 
   const details = page.getByRole('region', { name: 'Weather estimates', exact: true })
   await expect(details.getByRole('region',{name:'Weather decision'}).getByText('PASS',{exact:true})).toBeVisible()
   await expect(details).toContainText(/[−-]1\.3¢/)
+  expect(posts).toEqual([])
+})
+
+test('My Bets offsets non-weather losses on the same contract only and withdraws prices after close',async ({page})=>{
+  const {retrieved,posts} = await board(page,{chicago:true,polling:true})
+  const position = {...holding('B45.5','NO','8.20','0.12'),ticker:'KXDEMO-26DEC26-AB'}
+  let closed = false
+  await page.route('**/api/markets**',async route=>{
+    const request = route.request()
+    const params = new URL(request.url()).searchParams
+    if (params.get('view') !== 'position_exit') return route.fallback()
+    expect(request.method()).toBe('GET')
+    expect(params.get('ticker')).toBe(position.ticker)
+    if (closed) return route.fulfill({status:409,json:{error:'Market closed'}})
+    return route.fulfill({json:{ticker:position.ticker, fetched_at:retrieved, close_time:'2026-12-27T05:59:00Z',
+      yes:[[.50,15]], no:[[.48,4],[.42,10]], feeRate:.07}})
+  })
+  await myBets(page,retrieved,[position])
+  const card = page.getByRole('region',{name:'Current bets'}).getByRole('article')
+  await expect(card).toContainText('Sell NO at 42¢ or higher or buy YES at 58¢ or lower')
+  await expect(card).toContainText('Estimated sale P&L −$')
+  await expect(card).toContainText('Choose one route')
+  await expect(card.getByRole('link')).toHaveAttribute('href',/op_market_ticker=KXDEMO-26DEC26-AB/)
+  await expect(liveTable(page)).toHaveCount(0)
+  closed=true
+  await page.clock.fastForward(16000)
+  await expect(card).toContainText('No sale or offset')
+  await expect(card).not.toContainText('buy YES')
   expect(posts).toEqual([])
 })

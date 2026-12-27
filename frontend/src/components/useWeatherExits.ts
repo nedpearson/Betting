@@ -1,3 +1,4 @@
+import { cityForTicker } from '../weatherOdds';
 import { useEffect, useRef, useState } from 'react';
 import { REFRESH_MS } from '../weatherOddsStore';
 import type { ExitBook, ReviewInput } from '../weatherExit';
@@ -6,7 +7,7 @@ import type { ExitBook, ReviewInput } from '../weatherExit';
 // quantity to the order book route. Clear failed books instead of reusing bids.
 export function useExitBooks(tickers: string[]) {
   const key = JSON.stringify([...new Set(tickers)].sort());
-  const [books, setBooks] = useState(new Map<string, ExitBook | null>());
+  const [books, setBooks] = useState(new Map<string, ExitBook | null | 'closed'>());
   useEffect(() => {
     const tickers: string[] = JSON.parse(key);
     if (!tickers.length) return;
@@ -20,11 +21,12 @@ export function useExitBooks(tickers: string[]) {
       async function worker() {
         while (queue.length && !signal.aborted) {
           const ticker = queue.shift()!;
-          let value: ExitBook | null = null;
+          let value: ExitBook | null | 'closed' = null;
           try {
-            const response = await fetch('/api/markets?' + new URLSearchParams({view:'weather_exit',ticker}),
+            const response = await fetch('/api/markets?' + new URLSearchParams({view:cityForTicker(ticker) ? 'weather_exit' : 'position_exit',ticker}),
               { cache:'no-store', signal });
-            if (response.ok) value = await response.json();
+            if (response.status === 409) value = 'closed';
+            else if (response.ok) value = await response.json();
           } catch { /* This market will be retried on the next poll. */ }
           if (!run.signal.aborted) setBooks(prev => new Map(prev).set(ticker, value));
         }

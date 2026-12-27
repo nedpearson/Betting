@@ -12,6 +12,7 @@ from boi.live_portfolio import read_live_portfolio
 def rest_fixture():
     return SimpleNamespace(
         signer=object(),
+        get_orders=AsyncMock(return_value={"orders": []}),
         get_balance=AsyncMock(return_value={
             "balance": 11781, "balance_dollars": "117.8123",
             "portfolio_value": 234, "portfolio_value_dollars": "2.3456", "updated_ts": 1797274500,
@@ -44,6 +45,27 @@ class LivePortfolioTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recent_fills", result)
         rest.get_balance.assert_awaited_once_with()
         rest.get_positions.assert_awaited_once_with()
+
+    async def test_complete_resting_orders_only_expose_affected_tickers(self):
+        rest = rest_fixture()
+        row = {"ticker": "FIXTURE-NO", "order_id": "private", "status": "resting"}
+        rest.get_orders.side_effect = [{"orders": [], "cursor": "next"}, {"orders": [row, row]}]
+        result = await read_live_portfolio(rest)
+        self.assertTrue(result["resting_orders_complete"])
+        self.assertEqual(result["resting_orders"], [{"ticker": "FIXTURE-NO", "status": "resting"}])
+        rest.get_orders.assert_awaited_with(status="resting", cursor="next")
+
+    async def test_missing_resting_orders_block_quotes_without_clearing_positions(self):
+        for page in [{"orders": [{}]}, {"orders": [], "cursor": "repeat"}, {"error": "fixture", "orders": []}, None]:
+            rest = rest_fixture()
+            if page is None:
+                rest.get_orders.side_effect = TimeoutError()
+            else:
+                rest.get_orders.return_value = page
+            result = await read_live_portfolio(rest)
+            self.assertFalse(result["resting_orders_complete"])
+            self.assertNotIn("resting_orders", result)
+            self.assertEqual(result["open_positions_count"], 1)
 
     async def test_zero_balance_and_empty_positions_replace_previous_live_holdings(self):
         rest = rest_fixture()

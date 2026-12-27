@@ -1,10 +1,11 @@
+import { OffsetOption } from './OffsetOption';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { portfolioMoney, portfolioCount, portfolioTimestamp } from './portfolioDisplay';
 import type { PortfolioHolding } from './usePortfolioHoldings';
 import { holdingMarketUrl } from './PositionExitGuide';
 import { HoldingLive } from './HoldingLive';
 import { MapPin } from 'lucide-react';
-import { weatherLocationLabel } from '../marketPresentation';
+import { weatherLocationLabel, kalshiSeriesUrl } from '../marketPresentation';
 
 export function PortfolioHeading({ onRefresh, onConnect, loading, connected, personal = false }: {
   onRefresh?: () => void; onConnect?: () => void; loading?: boolean; connected?: boolean; personal?: boolean;
@@ -75,7 +76,7 @@ export function PortfolioHoldings({ holdings: visible, complete }: {
         </div>
         : <div className="grid gap-4 2xl:grid-cols-2">{visible.map((holding, index) => {
           const { bet, closed } = holding;
-          const link = holdingMarketUrl(holding);
+          const link = holdingMarketUrl(holding) ?? (!holding.weather ? kalshiSeriesUrl(bet.ticker,{eventTicker:holding.market?.event_ticker}) : null);
           const location = bet.ticker ? weatherLocationLabel(bet.ticker) : null;
           const settled = bet.status === 'settled' || bet.status === 'finalized';
           return (
@@ -84,7 +85,7 @@ export function PortfolioHoldings({ holdings: visible, complete }: {
                 <div className="min-w-0">
                   {location && <p aria-label="Location" className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg bg-sky-400/10 px-2 py-1 text-sm font-semibold text-sky-200"><MapPin className="h-4 w-4 shrink-0" />{location}</p>}
                   <h4 className="break-words text-base font-semibold leading-relaxed text-zinc-100">{link
-                    ? <a href={link} target="_blank" rel="noopener noreferrer" className="text-sky-200 underline decoration-sky-300/40 underline-offset-4 hover:text-white">{bet.title} ↗</a>
+                    ? <a href={link} target="_blank" rel="noopener noreferrer" className="text-sky-200 underline decoration-sky-300/40 underline-offset-4 hover:text-white">{bet.title} <span aria-hidden="true">↗</span></a>
                     : bet.title}</h4>
                   {bet.subtitle && bet.subtitle !== bet.title && <p className="mt-1 text-sm text-zinc-400">Yes means: {bet.subtitle}</p>}
                   {bet.ticker && bet.title !== bet.ticker && <p className="mt-2 break-all text-xs text-zinc-500">{bet.ticker}</p>}
@@ -96,7 +97,8 @@ export function PortfolioHoldings({ holdings: visible, complete }: {
                 <div><dt className="text-xs text-zinc-500">Paid (cost basis)</dt><dd className="mt-1 text-lg font-medium tabular-nums text-zinc-100">{portfolioMoney(bet.cost)}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Payout if {bet.side?.toLowerCase() || 'your side'} wins</dt><dd className="mt-1 text-lg font-medium tabular-nums text-emerald-300">{portfolioMoney(bet.payout)}</dd></div>
               </dl>
-              {!closed && bet.ticker && <HoldingLive holding={holding} />}
+              {bet.ticker && (!closed || holding.snapshot.state === 'pending_settlement') && <HoldingLive holding={holding} />}
+              <OffsetOption holding={holding} />
               <p className="mt-3 text-xs leading-relaxed text-zinc-500">{bet.costExcludesFees && 'Cost basis excludes fees. '}Payout assumes $1 per winning contract under the market rules.</p>
               {(bet.closeTime || closed || !location) && <div className="mt-5 border-t border-zinc-800 pt-4 text-sm text-zinc-400">
                 <p>{closed ? 'Trading closed' : 'Trading closes'}: <span className="text-zinc-300">{portfolioTimestamp(bet.closeTime?.toISOString())}</span></p>

@@ -153,6 +153,7 @@ export interface PortfolioSummary {
   open_positions_count: number;
   positions: Position[];
   resting_orders?: Order[];
+  resting_orders_complete?: boolean;
   orders?: Order[];
   recent_fills?: TradeFill[];
   positions_complete?: boolean;

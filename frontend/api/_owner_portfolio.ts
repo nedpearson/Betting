@@ -1,6 +1,6 @@
 import { tryProxyToBackend } from './_backend.js';
 import { getKalshiCredentials, kalshiRequest } from './_kalshi.js';
-import { mapPortfolio } from './_portfolio_mapping.js';
+import { mapPortfolio, mapOrder } from './_portfolio_mapping.js';
 
 
 
@@ -45,5 +45,13 @@ export default async function handler(req: any, res: any) {
 
   const result = mapPortfolio(balRes.data || {}, posRes.data || {}, ordersRes.data || {}, fillsRes.data || {}, new Date().toISOString());
   if (!result) return res.status(503).json({ status: 'unavailable', error: 'Kalshi returned incomplete account data' });
-  return res.status(200).json(result);
+  // The latest 25 orders can omit an older resting order. Never show a
+  // second way to close that exposure unless the open-order list is complete.
+  if (result.orders_complete) return res.status(200).json({ ...result, resting_orders_complete: true });
+  const pending = await kalshiRequest('GET','/portfolio/orders?status=resting&limit=100',undefined,creds).catch(() => null);
+  const open = pending?.data?.orders;
+  if (!pending?.ok || pending.data?.cursor || !Array.isArray(open) ||
+      open.some((o:any) => typeof o?.ticker !== 'string' || !o.ticker || o.status !== 'resting'))
+    return res.status(200).json({ ...result, resting_orders_complete: false });
+  return res.status(200).json({ ...result, resting_orders:open.map(mapOrder), resting_orders_complete:true });
 }

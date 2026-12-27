@@ -1,3 +1,6 @@
+import { useExitBooks } from './useWeatherExits';
+import { positionOffset } from '../positionOffset';
+import { priceExit } from '../weatherExit';
 import type { Market, PortfolioSummary } from '../types';
 import { heldSettlement, holdingClosed, holdingSnapshot } from '../holdingMath';
 import { heldWeather, minuteHistoryCount } from '../weatherBoard';
@@ -16,6 +19,7 @@ export function usePortfolioHoldings(account: PortfolioSummary | null, markets: 
     const closed = holdingClosed(bet.status, bet.closeTime?.toISOString(), now);
     return { bet, market, closed };
   }) ?? [];
+  const books = useExitBooks(positions.filter(p => !p.closed && p.bet.ticker).map(p => p.bet.ticker));
   const oddsFor = useWeatherOddsMany(positions.filter(p => !p.closed).map(p => p.bet.ticker));
   return positions.map(({ bet, market, closed }) => {
     const ticker = bet.ticker;
@@ -31,7 +35,17 @@ export function usePortfolioHoldings(account: PortfolioSummary | null, markets: 
     const source = forecast?.source === 'Day-ahead'
       ? (minuteHistoryCount(data) ? 'MinuteTemp history' : 'Public forecast')
       : forecast?.source ?? (settlement ? 'Validated forecast' : null);
-    return { bet, market, closed, weather, odds, now, snapshot, forecast, settlement, row, source };
+    const quoted = books.get(ticker);
+    const ended = closed || quoted === 'closed' || ['closed','pending_settlement'].includes(snapshot.state);
+    const book = quoted === 'closed' ? null : quoted;
+    const uncertain = !Array.isArray(account.resting_orders) || account.resting_orders_complete === false ||
+      (account.orders_complete === false && !account.resting_orders_complete) ||
+      positions.filter(p => p.bet.ticker === ticker).length !== 1;
+    const resting = uncertain || account.resting_orders.some(o => o.ticker === ticker);
+    const position = { ...bet, verifiedAt:account.verified_at };
+    const exit = priceExit(position, book, now, ended, resting);
+    const offset = positionOffset(position, book, now, ended, resting);
+    return { bet, market, closed:ended, weather, odds, now, snapshot, forecast, settlement, row, source, exit, offset };
   });
 }
 

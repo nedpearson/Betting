@@ -1,3 +1,5 @@
+import { cityForTicker, climateDay, localDay } from '../weatherOdds';
+import { OffsetOption } from './OffsetOption';
 import { ExitAlerts } from './ExitAlerts';
 import type { PortfolioSummary } from '../types';
 import { weatherCityLabel } from '../marketPresentation';
@@ -8,16 +10,21 @@ import type { PortfolioHolding } from './usePortfolioHoldings';
 import { holdingMarketUrl, PositionExitGuide } from './PositionExitGuide';
 import { disputedDayAhead } from '../weatherBoard';
 import { heldSettlement } from '../holdingMath';
-import { priceExit, compareExit } from '../weatherExit';
-import { useExitBooks, useExitReviews } from './useWeatherExits';
+import { compareExit } from '../weatherExit';
+import { useExitReviews } from './useWeatherExits';
 
 const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 function positionLabel({ bet, row, odds }: PortfolioHolding) {
   const city = weatherCityLabel(bet.ticker);
+  const station = cityForTicker(bet.ticker);
+  const climate = station && climateDay(bet.ticker,station);
+  const match = /^(KXHIGH[A-Z]+-\d{2}[A-Z]{3}\d{2})-B(-?\d{1,3}\.5)$/.exec(bet.ticker);
+  const strike = climate && match && localDay(station,climate.start).event === match[1] ? Number(match[2]) : null;
+  const range = strike == null ? null : (strike - .5) + '–' + (strike + .5) + '°F';
   const bracket = row?.strike_type === 'between' && Number.isInteger(row.floor_strike) && Number.isInteger(row.cap_strike)
-    ? row.floor_strike + '–' + row.cap_strike + '°F' : row?.label || bet.subtitle;
-  const date = Date.parse(odds?.data?.climate_day?.start);
+    ? row.floor_strike + '–' + row.cap_strike + '°F' : row?.label || bet.subtitle || range;
+  const date = odds?.data?.climate_day?.start ? Date.parse(odds.data.climate_day.start) : climate?.start;
   return {
     name: city && bracket ? city + ' ' + bracket : bet.title,
     date: Number.isFinite(date) ? day.format(date) : null,
@@ -61,11 +68,9 @@ function advantage(action: string, gap: number | null) {
 export function WeatherPositionsTable({ holdings, account }: { holdings: PortfolioHolding[]; account: PortfolioSummary }) {
   const weather = holdings.filter(h => h.weather);
   const active = (h: PortfolioHolding) => !h.closed && !['closed','pending_settlement'].includes(h.snapshot.state);
-  const books = useExitBooks(weather.filter(h => active(h) && h.odds).map(h => h.bet.ticker));
   const rows = weather.map(h => {
     const position = { ...h.bet, verifiedAt: account.verified_at };
-    const resting = account.resting_orders?.some(o => o.ticker === position.ticker);
-    const exit = priceExit(position, h.odds ? books.get(position.ticker) : null, h.now, !active(h), resting);
+    const { exit } = h;
     const choice = compareExit(position, exit, h.settlement);
     const data = h.odds?.data;
     const disputed = !h.settlement && active(h) && data ? disputedDayAhead(position.ticker, data, h.now) : null;
@@ -158,6 +163,7 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
                 {review && choice.advantage !== null && <span className={detail}>{review.why}</span>}
               </> : h.scenario ? <span className="text-amber-200">Forecast disputed · Check Kalshi before acting.</span>
                 : <span className="text-zinc-400">{settlement?.expected == null ? pending(h) : exit.reason}</span>}
+              <OffsetOption holding={h} compact />
               <PositionExitGuide holding={h} exit={exit} action={choice?.action ?? null} disputed={!!h.scenario} />
             </td>
           </tr>;
