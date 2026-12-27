@@ -1,10 +1,10 @@
 // A display-only check on the live board. It does not change the forecasts,
 // the paper study's locked decisions, or any order parameters.
 import { qualify } from './qualification.ts';
-import type { Market, Opportunity } from './types';
+import type { Market, Opportunity } from './types.js';
 import { quoteNumber } from './quoteMath.ts';
 
-type WeatherRow = ReturnType<typeof import('./weatherOdds').priceWeatherContract> & {
+type WeatherRow = ReturnType<typeof import('./weatherOdds.js').priceWeatherContract> & {
   status: string; close_time: string | null; without_minutetemp_yes?: number;
 };
 type WeatherSnapshot = {

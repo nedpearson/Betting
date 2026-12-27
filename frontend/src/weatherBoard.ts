@@ -1,4 +1,4 @@
-import type { Market } from './types';
+import type { Market } from './types.js';
 import { cityForTicker, climateDay, localDay, minuteCities } from './weatherOdds.ts';
 import { pickValue, weatherValue, type screenWeather } from './pickQuality.ts';
 

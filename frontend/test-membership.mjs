@@ -236,3 +236,16 @@ test('pilot availability is server-owned and monthly rate changes fail with a cl
   delete process.env.KALSHI_CLIENT_PILOT_IDS;
   assert.equal((await invoke('session')).body.user.syncEnabled,false);
 });
+
+test('exit monitoring status and push registration are restricted to the owner',async()=>{
+  const client=mock();
+  assert.equal((await invoke('',undefined,{},'portfolio',{watch:'status'})).status,403);
+  assert.equal((await invoke('',{subscription:{}},{},'portfolio',{watch:'subscribe'})).status,403);
+  assert.ok(client.every(c=>c.body.op==='session'));
+  const calls=mock(owner,(_u,_i,b)=>json({enabled:b.op==='status'}));
+  assert.equal((await invoke('',undefined,{},'portfolio',{watch:'status'})).body.enabled,true);
+  assert.equal((await invoke('',{endpoint:'https://example.org/'},{},'portfolio',{watch:'unsubscribe'})).status,400);
+  assert.equal((await invoke('',{endpoint:'https://fcm.googleapis.com/fcm/send/test'},{origin:'https://example.org'},'portfolio',{watch:'unsubscribe'})).status,403);
+  assert.equal((await invoke('',{}, {},'portfolio',{watch:'save'})).status,400);
+  assert.deepEqual(calls.filter(c=>c.body.op!=='session').map(c=>c.body.op),['status']);
+});

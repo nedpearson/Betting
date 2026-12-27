@@ -86,11 +86,18 @@ function validate(value, positions) {
 export async function exitReview(req, res, env = process.env, local = false) {
   const key = reviewGate(req, res, env, local);
   if (!key) return;
-  const input = exitInput(req.body);
-  if (!input) return res.status(400).json({ error: 'Invalid weather comparison', code: 'invalid_input' });
+  const result = await reviewExits(req.body, key);
+  const status = !result.error ? 200 : result.code === 'invalid_input' ? 400 : result.code === 'refusal' ? 422 : 502;
+  return res.status(status).json(result);
+}
+
+// Both paths validate the same four fields. The scheduler reserves a daily slot before calling.
+export async function reviewExits(body, key) {
+  const input = exitInput(body);
+  if (!input) return { error: 'Invalid weather comparison', code: 'invalid_input' };
   const result = await structuredReview(key, 'weather_exit_review', schema, instructions, input, 2400);
-  if (result.error) return res.status(result.code === 'refusal' ? 422 : 502).json(result);
+  if (result.error) return result;
   const reviews = validate(result.value, input.positions);
-  if (!reviews) return res.status(502).json({ error: 'Astra comparison could not be verified', code: 'invalid_output' });
-  return res.status(200).json({ model: MODEL, reviews });
+  if (!reviews) return { error: 'Astra comparison could not be verified', code: 'invalid_output' };
+  return { model: MODEL, reviews };
 }

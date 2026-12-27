@@ -27,3 +27,27 @@ self.addEventListener('fetch', event => {
   }
   // Other assets use normal HTTP caching (Vite bundles have content-hashed filenames).
 });
+
+// A push is a short-lived snapshot. Never open a link supplied in its payload.
+self.addEventListener('push', event => {
+  let data;
+  try { data = event.data?.json(); } catch { return; }
+  const left = data?.expires - Date.now();
+  if (!Number.isFinite(data?.expires) || !(left > 0 && left <= 35000) ||
+      typeof data.title !== 'string' || !data.title.trim() || typeof data.body !== 'string' ||
+      !/^KXHIGH[A-Z]+-\d{2}[A-Z]{3}\d{2}-(B-?\d{1,3}\.5|T-?\d{1,3})$/.test(data.ticker)) return;
+  event.waitUntil(self.registration.showNotification(data.title.slice(0,100), {
+    body: data.body.slice(0,280) + ' Check current bids in My Bets.',
+    tag: 'exit-' + data.ticker, renotify: true, icon: '/icon-192.png', timestamp:Date.now(),
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const url = 'https://betting.bridgebox.ai/?tab=portfolio';
+    const tabs = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+    const existing = tabs.find(client => client.url === url);
+    return existing ? existing.focus() : self.clients.openWindow(url);
+  })());
+});

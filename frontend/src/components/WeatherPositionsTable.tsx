@@ -1,3 +1,4 @@
+import { ExitAlerts } from './ExitAlerts';
 import type { PortfolioSummary } from '../types';
 import { weatherCityLabel } from '../marketPresentation';
 import { pct } from '../oddsReasoning';
@@ -103,6 +104,7 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
         <span className="text-xs text-zinc-400">Paid · 90s apart<br/>Up to 12 requests</span>
       </div>
     </div>
+    <ExitAlerts />
     {inputs.some(c => c.conditional) && <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">
       The day-ahead model and market disagree by at least 25 points on a bracket. Astra can compare that city as a what-if only.
       See scan history for those results. They stay out of live recommendations and totals.
