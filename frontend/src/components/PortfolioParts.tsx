@@ -108,14 +108,15 @@ export function PortfolioHoldings({ positions, markets = [], complete, verifiedA
                 <summary className="min-h-8 cursor-pointer text-zinc-400 hover:text-zinc-100">Value, fees, and update time</summary>
                 <dl className="mt-3 space-y-2 text-xs">
                   {[
-                    ['Current position value', portfolioMoney(bet.currentValue)],
-                    ['Unrealized profit / loss', portfolioMoney(bet.unrealizedPnl)],
+                    ...(bet.currentValue === null ? [] : [['Current position value', portfolioMoney(bet.currentValue)]]),
+                    ...(bet.unrealizedPnl === null ? [] : [['Unrealized profit / loss', portfolioMoney(bet.unrealizedPnl)]]),
                     ['Realized profit / loss before fees', portfolioMoney(bet.realizedPnl)],
                     ['Fees paid in this market', portfolioMoney(bet.fees)],
                     ['Position source updated', portfolioTimestamp(bet.sourceTime)],
                   ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-2"><dt className="text-zinc-500">{label}</dt><dd className="tabular-nums text-zinc-300">{value}</dd></div>)}
                 </dl>
-                <p className="mt-3 text-xs leading-relaxed text-zinc-500">Unavailable values were not supplied by the account source. Realized results and fees can include earlier trades in this market.</p>
+                {bet.currentValue === null && <p className="mt-3 text-xs leading-relaxed text-zinc-500">Kalshi did not report a current value for this position. Settlement estimates can differ from what you could sell for now.</p>}
+                <p className="mt-3 text-xs leading-relaxed text-zinc-500">Realized results and fees can include earlier trades in this market.</p>
               </details>
             </article>
           );

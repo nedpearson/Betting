@@ -2,7 +2,7 @@ import React from 'react';
 import type { Market } from '../types';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
 import { heldSettlement, holdingLive, holdingSnapshot, type SettlementInput } from '../holdingMath';
-import { minuteHistoryCount, weatherResearch } from '../weatherBoard';
+import { heldWeather, minuteHistoryCount, weatherResearch } from '../weatherBoard';
 import { isWeatherTicker } from '../weatheredge';
 import { portfolioMoney, portfolioTimestamp } from './portfolioDisplay';
 import { pct } from '../oddsReasoning';
@@ -28,31 +28,30 @@ export function HoldingLive(props: Props) {
   const snapshot = holdingSnapshot({ ticker, weather: odds !== null, data, error: odds?.error, market, now });
   const live = holdingLive({ side, contracts, cost, payout, ...snapshot });
   const s = side ? side.toUpperCase() : 'your side';
-  // Reuse the same station, bracket, book and freshness checks as Find Bets.
-  // A new purchase can be a PASS while the held side still has a probability.
-  const research = data && snapshot.state === 'quoted' ? weatherResearch(ticker, data, now) : null;
-  const forecast = research?.estimate;
-  const settlement = odds && snapshot.state === 'quoted'
-    ? heldSettlement(props, forecast?.yes.chance ?? snapshot.modelYes, now) : null;
+  // An existing holding pays out at settlement even when nobody is bidding.
+  const forecast = data && (snapshot.state === 'quoted' || snapshot.state === 'unavailable')
+    ? heldWeather(ticker, data, now) : null;
+  const settlement = odds ? heldSettlement(props, forecast?.yes ?? snapshot.modelYes, now) : null;
+  const research = !settlement && data ? weatherResearch(ticker, data, now) : null;
   const row = settlement && data.contracts.find((c: {ticker:string}) => c.ticker === ticker);
-  const source = research?.source === 'MinuteTemp' ? 'MinuteTemp · High so far '+data.minute_board.high_f.toFixed(1)+'°F'
-    : research?.source === 'Day-ahead' ? 'Day-ahead · '+(minuteHistoryCount(data) ? 'MinuteTemp history' : 'Public forecast')
-    : research?.source === 'NWS' ? 'NWS observations · Public forecast' : 'Validated forecast';
-  const observation = research?.source === 'MinuteTemp' || research?.source === 'NWS'
+  const source = forecast?.source === 'MinuteTemp' ? 'MinuteTemp · High so far '+data.minute_board.high_f.toFixed(1)+'°F'
+    : forecast?.source === 'Day-ahead' ? 'Day-ahead · '+(minuteHistoryCount(data) ? 'MinuteTemp history' : 'Public forecast')
+    : forecast?.source === 'NWS' ? 'NWS observations · Public forecast' : 'Validated forecast';
+  const observation = forecast?.source === 'MinuteTemp' || forecast?.source === 'NWS'
     ? ' · Reading '+agoLabel(Date.parse(data.model.current.time), now) : '';
   const explanation = odds?.loading ? 'Checking the station forecast and contract…'
     : !odds && isWeatherTicker(ticker) ? 'This contract has no supported daily high forecast.'
     : snapshot.reason || research?.hold || (!side ? 'Kalshi has not confirmed which side you hold.' : snapshot.modelReason);
-  const stats: [string, string, string?, string?][] = [
+  const stats: [string, string, string?, string?][] = (settlement || odds?.loading) && snapshot.state !== 'quoted' ? [] : [
     [`Kalshi midpoint ${s}`, cents(live.kalshiChance), undefined, 'Price benchmark; not a win probability'],
     ['Quoted sell price', cents(live.sellPrice), undefined, 'Best bid per contract on your side'],
     ['Value at quoted bid', money(live.worthNow), undefined, 'Before fees; available quantity and fill are unverified'],
     ['Quoted value vs paid', money(live.changeIfSold, true), tone(live.changeIfSold), 'Before fees; not realized profit or loss'],
-    ['Avg price paid', cents(live.avgPaid), undefined, live.priceMove === null ? undefined : `Now ${cents(live.sellPrice)} (${cents(live.priceMove, true)})`],
   ];
+  stats.push(['Avg price paid', cents(live.avgPaid), undefined, live.priceMove === null ? undefined : `Now ${cents(live.sellPrice)} (${cents(live.priceMove, true)})`]);
   if (settlement) {
     if (settlement.expected !== null) stats.push(['Expected payout', money(settlement.chance * payout), undefined, 'Win probability × payout before costs']);
-  } else {
+  } else if (!odds?.loading) {
     stats.unshift([`Model estimate ${s}`, live.ourChance === null ? 'Unavailable' : pct(live.ourChance)]);
     stats.splice(5, 0, [`Profit if ${s} wins`, money(live.profitIfWin, true), 'text-emerald-300', 'Payout minus what you paid, before fees']);
     stats.push(['Model expected result', money(live.expected, true), tone(live.expected), 'Before fees']);
@@ -60,6 +59,8 @@ export function HoldingLive(props: Props) {
   return <div aria-label="Live position data" className="mt-5 rounded-xl border border-zinc-800 bg-zinc-950/40 p-3 sm:p-4">
     <p className={`mb-2 text-xs font-semibold uppercase tracking-wide ${snapshot.state === 'quoted' ? 'text-emerald-300' : 'text-amber-200'}`}>
       {snapshot.state === 'quoted' ? 'Quote checked ' + agoLabel(snapshot.quoteAt ?? 0, now)
+        : settlement ? 'No verified sell quote · Settlement estimate only'
+        : odds?.loading && snapshot.state === 'unavailable' ? 'Checking weather and prices…'
         : snapshot.state === 'pending_settlement' ? 'Awaiting Kalshi settlement'
         : snapshot.state === 'closed' ? 'Trading closed' : 'Live values unavailable'}
     </p>

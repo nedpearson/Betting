@@ -201,16 +201,25 @@ export function screenWeather<T extends WeatherSnapshot>(data: T, error: string 
   const conflict = partition === 'conflict' ? 'The model and market disagree on this day’s high. All brackets are held for review.'
     : data.model.public_high_conflict ? 'An NWS observation exceeds the MinuteTemp high range. All brackets are held for review.'
     : high ? 'The MinuteTemp high and station report disagree. All brackets are held for review.' : null;
+  // A missing bid changes liquidation value, not the station's distribution.
+  // Preserve it separately for settlement only. Never repopulate a screened
+  // quote, gap or entry recommendation from this value.
+  const canProject = !common && !conflict && partition === 'clear' && data.terms_verified === true &&
+    data.model.over === false && data.contracts.length === 6;
   const contracts = data.contracts.map(row => {
+    const heldModelYes = canProject && !row.conflict && (!market || (
+      market.ticker === row.ticker && (!market.event_ticker || market.event_ticker === data.event) &&
+      open(market.status, market.close_time, now) && timestamp(market.close_time) === timestamp(row.close_time)
+    )) ? row.model_yes : null;
     const unavailable = common || contractWarning(data, row, now, market);
-    if (unavailable) return { ...row, pick: null, holdReason: unavailable, researchUsable: false,
+    if (unavailable) return { ...row, heldModelYes, pick: null, holdReason: unavailable, researchUsable: false,
       model_yes: null, market_yes: null, gap: null, yes_ask: null, no_ask: null, yes_bid: null, no_bid: null, edge: null };
     const warning = row.conflict
       ? 'The forecast and Kalshi midpoint differ by ' + Math.abs(row.gap! * 100).toFixed(1) + ' percentage points.' +
         (partition === 'conflict' ? ' All brackets are held for review.' : '')
       : conflict;
     const holdReason = warning || validation || edgeWarning(row);
-    return holdReason ? { ...row, pick: null, holdReason, researchUsable: true } : { ...row, researchUsable: true };
+    return holdReason ? { ...row, heldModelYes, pick: null, holdReason, researchUsable: true } : { ...row, heldModelYes, researchUsable: true };
   });
   return { ...data, contracts, partition };
 }
