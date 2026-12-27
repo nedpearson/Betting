@@ -33,8 +33,22 @@ self.addEventListener('push', event => {
   let data;
   try { data = event.data?.json(); } catch { return; }
   const left = data?.expires - Date.now();
-  if (!Number.isFinite(data?.expires) || !(left > 0 && left <= 35000) ||
-      typeof data.title !== 'string' || !data.title.trim() || typeof data.body !== 'string' ||
+  if (!Number.isFinite(data?.expires) || !(left > 0 && left <= 35000)) return;
+  if (data.type === 'my-bets-test') {
+    if (typeof data.nonce !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.nonce)) return;
+    event.waitUntil((async () => {
+      await self.registration.showNotification('Test alert', {
+        body:'This browser received your test notification.', tag:'my-bets-test', renotify:true, icon:'/icon-192.png',
+      });
+      for (const tab of await self.clients.matchAll({type:'window',includeUncontrolled:true})) {
+        if (new URL(tab.url).origin === self.location.origin)
+          tab.postMessage({type:'my-bets-test-delivered',nonce:data.nonce});
+      }
+    })());
+    return;
+  }
+  if (typeof data.title !== 'string' || !data.title.trim() || typeof data.body !== 'string' ||
       !/^KXHIGH[A-Z]+-\d{2}[A-Z]{3}\d{2}-(B-?\d{1,3}\.5|T-?\d{1,3})$/.test(data.ticker)) return;
   event.waitUntil(self.registration.showNotification(data.title.slice(0,100), {
     body: data.body.slice(0,280) + ' Check current bids in My Bets.',

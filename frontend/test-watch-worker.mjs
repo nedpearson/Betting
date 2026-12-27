@@ -12,7 +12,7 @@ const compiled = await build({
   plugins:[{name:'offline',setup(b){
     b.onResolve({filter:/_watch_(feed|push)\.js$/}, ({path}) => ({path,namespace:'fixtures'}));
     b.onLoad({filter:/.*/,namespace:'fixtures'}, () => ({contents:
-      'export const liveSignals = () => globalThis.feed(), notify = () => globalThis.push(), createKeys = () => ({});'}));
+      'export const sendTestAlert = () => false, liveSignals = () => globalThis.feed(), notify = () => globalThis.push(), createKeys = () => ({});'}));
   }}]
 });
 const { default:worker } = await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].text).toString('base64'));

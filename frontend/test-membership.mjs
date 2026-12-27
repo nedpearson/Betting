@@ -249,3 +249,19 @@ test('exit monitoring status and push registration are restricted to the owner',
   assert.equal((await invoke('',{}, {},'portfolio',{watch:'save'})).status,400);
   assert.deepEqual(calls.filter(c=>c.body.op!=='session').map(c=>c.body.op),['status']);
 });
+
+test('only the owner can read paper results or request test pushes or paper changes',async()=>{
+  const calls=mock();
+  for(const watch of ['paper','paper-state','test-alert']) {
+    const body=watch==='paper'?undefined:{enabled:true};
+    assert.equal((await invoke('',body,{},'portfolio',{watch})).status,403);
+    assert.equal((await invoke('',body,{cookie:''},'portfolio',{watch})).status,401);
+  }
+  assert.ok(calls.every(c=>c.body.op==='session'));
+  const own=mock(owner);
+  for(const watch of ['paper-state','test-alert']) {
+    const headers={origin:'https://another.example','x-boi-member':owner.id};
+    assert.equal((await invoke('',{enabled:true},headers,'portfolio',{watch})).status,403);
+  }
+  assert.ok(own.every(c=>c.body.op==='session'));
+});

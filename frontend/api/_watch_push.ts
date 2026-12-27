@@ -11,6 +11,20 @@ export function createKeys(): Keys {
   return webPush.generateVAPIDKeys();
 }
 
+// The test contains no market data or user-supplied notification text.
+export async function sendTestAlert(device: unknown, keys: Keys, nonce: string): Promise<boolean> {
+  const sub = subscription(device);
+  if (!sub || !encoded(keys?.publicKey,65) || !encoded(keys?.privateKey,32) ||
+      typeof nonce !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nonce)) return false;
+  try {
+    await webPush.sendNotification(sub, JSON.stringify({type:'my-bets-test', nonce, expires:Date.now()+30000}), {
+      TTL:30, urgency:'high', timeout:4000,
+      vapidDetails: { subject:'https://betting.bridgebox.ai', publicKey:keys.publicKey, privateKey:keys.privateKey },
+    });
+    return true;
+  } catch { return false; }
+}
+
 export async function notify(event: Notice, devices: any[], keys: Keys,
   remove: (endpoint: string) => Promise<unknown>): Promise<void> {
   if (!Array.isArray(devices) || !encoded(keys?.publicKey, 65) || !encoded(keys?.privateKey, 32)) return;

@@ -1,6 +1,7 @@
 import { cityForTicker, climateDay, localDay } from '../src/weatherOdds.js';
 import { holdingDisplay } from '../src/components/portfolioDisplay.js';
 import { positionPlan, type PlanInput } from '../src/positionPlan.js';
+import { holdingBasis } from '../src/holdingMath.js';
 import { getKalshiCredentials, kalshiRequest, type KalshiCredentials } from './_kalshi.js';
 import { accountNumber, mapOrder, mapPosition } from './_portfolio_mapping.js';
 import { calculateSignal, type WatchSignal } from './_watch_calc.js';
@@ -58,8 +59,15 @@ async function forecastFor(event: string, token: unknown) {
   finally { clearTimeout(timer!); }
 }
 
+export type PaperGroup = {
+  event: string; at: number; closes: number;
+  rows: { ticker:string; side:string; contracts:number; basis:number;
+    sold:number; fees:number; proceeds:number; limit:number | null }[];
+};
+
 export async function liveSignals(req: any): Promise<{
   holdings: { ticker: string; side: string }[]; signals: WatchSignal[];
+  paper: PaperGroup[];
 }> {
   const creds = getKalshiCredentials();
   if (!creds) throw Error('Kalshi account unavailable');
@@ -125,6 +133,7 @@ export async function liveSignals(req: any): Promise<{
     } });
     groups.set(event, siblings);
   }
+  const paper: PaperGroup[] = [];
   for (const [event, siblings] of groups) {
     if (blocked.has(event)) continue;
     const plan = positionPlan(siblings.map(row => row.input), now, 'protect');
@@ -136,6 +145,18 @@ export async function liveSignals(req: any): Promise<{
         signal.trim = { quantity:step.sale.quantity, limit:step.sale.sellLimit, avg:step.sale.avgSell };
       }
     }
+    // Keep the copied basis and exact fee-rounded fills out of watch notices
+    // and model inputs. Never treat a WAIT as a valid part of a paper plan.
+    if (plan.steps.some(s => s.action !== 'HOLD' && s.action !== 'SELL')) continue;
+    const rows = siblings.flatMap(({signal,input},i) => {
+      const {loss} = holdingBasis(input.position, now);
+      const sale = plan.steps[i].sale;
+      if (loss === null || (sale && (sale.side !== signal.side || sale.at !== signal.at))) return [];
+      return [{ticker:signal.ticker, side:signal.side, contracts:signal.contracts, basis:loss/10000,
+        sold:sale?.quantity ?? 0, fees:sale?.fee ?? 0, proceeds:sale?.proceeds ?? 0, limit:sale?.sellLimit ?? null}];
+    });
+    if (rows.length === siblings.length) paper.push({event, rows,
+      at: Math.min(...siblings.map(s => s.signal.at)), closes:siblings[0].signal.closes});
   }
-  return { holdings, signals };
+  return { holdings, signals, paper };
 }

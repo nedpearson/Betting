@@ -5,6 +5,7 @@ import { PortfolioHeading, PortfolioHoldings, PortfolioTotals } from './Portfoli
 import { usePortfolioHoldings } from './usePortfolioHoldings';
 import { WeatherPositionsTable } from './WeatherPositionsTable';
 import { PortfolioPlan } from './PortfolioPlan';
+import { PaperExits } from './PaperExits';
 import { positionRisk } from '../portfolioRisk';
 import { useTick } from '../weatherOddsStore';
 import { portfolioCount, portfolioMoney, portfolioNumber, portfolioTimestamp, transactionLabel } from './portfolioDisplay';
@@ -94,6 +95,8 @@ export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onO
       <PortfolioHeading onRefresh={onRefresh} onConnect={onOpenSettings} loading={loading} connected={Boolean(readable)} />
       {(holdings.some(h=>h.weather) || new URLSearchParams(location.search).get('alerts') === '1') &&
         <ExitAlerts monitor={monitor} setMonitor={setMonitor} holdings={holdings} account={readable ? portfolio : null} />}
+      {(holdings.some(h => h.weather) || new URLSearchParams(location.search).get('paper') === '1') &&
+        <PaperExits />}
       {!readable ? <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6 text-sm leading-relaxed text-zinc-400">
         {loading ? 'Checking your Kalshi account…' : portfolio?.error || 'Your account data is unavailable. Check your account settings, then refresh.'}
       </div> : <>
@@ -108,7 +111,7 @@ export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onO
           <TradeHistory rows={portfolio.recent_fills} markets={markets} kind="fills" complete={portfolio.fills_complete} />
         </div>
       </>}
-      <p className="text-xs leading-relaxed text-zinc-500">This page is read-only. Open Kalshi to review a bet, manage an order, or trade.</p>
+      <p className="text-xs leading-relaxed text-zinc-500">Kalshi access is read-only. Open Kalshi to review a bet, manage an order, or trade.</p>
     </section>
   );
 }
