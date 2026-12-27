@@ -1,5 +1,7 @@
 import type { Market, Order, PortfolioSummary, TradeFill } from '../types';
 import { PortfolioHeading, PortfolioHoldings, PortfolioTotals } from './PortfolioParts';
+import { usePortfolioHoldings } from './usePortfolioHoldings';
+import { WeatherPositionsTable } from './WeatherPositionsTable';
 import { positionRisk } from '../portfolioRisk';
 import { useTick } from '../weatherOddsStore';
 import { portfolioCount, portfolioMoney, portfolioNumber, portfolioTimestamp, transactionLabel } from './portfolioDisplay';
@@ -82,16 +84,18 @@ function Exposure({ account }: { account: PortfolioSummary }) {
 export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onOpenSettings }: PortfolioViewProps) {
   // Preserve support for the existing authoritative backend shape, which has no status field.
   const readable = portfolio && (!portfolio.status || portfolio.status === 'verified_live') && Array.isArray(portfolio.positions);
+  const holdings = usePortfolioHoldings(readable ? portfolio : null, markets);
   return (
     <section className="space-y-7 text-zinc-100">
       <PortfolioHeading onRefresh={onRefresh} onConnect={onOpenSettings} loading={loading} connected={Boolean(readable)} />
       {!readable ? <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6 text-sm leading-relaxed text-zinc-400">
         {loading ? 'Checking your Kalshi account…' : portfolio?.error || 'Your account data is unavailable. Check your account settings, then refresh.'}
       </div> : <>
+        <WeatherPositionsTable holdings={holdings} account={portfolio} />
         <PortfolioTotals cash={portfolio.available_cash} holdingsValue={portfolio.portfolio_value} equity={portfolio.total_equity}
           sourceTime={portfolio.source_updated_ts} checkedAt={portfolio.verified_at} />
         <Exposure account={portfolio} />
-        <PortfolioHoldings positions={portfolio.positions} verifiedAt={portfolio.verified_at} markets={markets} complete={portfolio.positions_complete} />
+        <PortfolioHoldings holdings={holdings} complete={portfolio.positions_complete} />
         <div className="space-y-3">
           <TradeHistory rows={portfolio.orders} markets={markets} kind="orders" complete={portfolio.orders_complete} />
           <TradeHistory rows={portfolio.recent_fills} markets={markets} kind="fills" complete={portfolio.fills_complete} />
