@@ -50,6 +50,7 @@ export interface HoldingInput {
   side?: string | null;
   contracts?: string | number | null;
   cost_basis?: string | null;
+  cost_basis_excludes_fees?: boolean;
   exposure_dollars?: string | null;
   current_value?: string | null;
   unrealized_pnl?: string | null;
@@ -79,6 +80,7 @@ export function holdingDisplay(position: HoldingInput, markets: Market[] = []) {
     side: holdingSide,
     contracts,
     cost: portfolioNumber(position.cost_basis ?? position.exposure_dollars),
+    costExcludesFees: position.cost_basis_excludes_fees === true,
     currentValue,
     // Do not repeat legacy placeholder P&L without a verified position valuation.
     unrealizedPnl: currentValue === null ? null : portfolioNumber(position.unrealized_pnl),
