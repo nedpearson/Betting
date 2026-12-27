@@ -91,7 +91,7 @@ export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onO
         <PortfolioTotals cash={portfolio.available_cash} holdingsValue={portfolio.portfolio_value} equity={portfolio.total_equity}
           sourceTime={portfolio.source_updated_ts} checkedAt={portfolio.verified_at} />
         <Exposure account={portfolio} />
-        <PortfolioHoldings positions={portfolio.positions} markets={markets} complete={portfolio.positions_complete} />
+        <PortfolioHoldings positions={portfolio.positions} verifiedAt={portfolio.verified_at} markets={markets} complete={portfolio.positions_complete} />
         <div className="space-y-3">
           <TradeHistory rows={portfolio.orders} markets={markets} kind="orders" complete={portfolio.orders_complete} />
           <TradeHistory rows={portfolio.recent_fills} markets={markets} kind="fills" complete={portfolio.fills_complete} />

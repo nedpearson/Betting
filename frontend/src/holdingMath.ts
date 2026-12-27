@@ -101,3 +101,31 @@ export function holdingLive(h: HoldingLiveInput) {
   const priceMove = ok(sellPrice) && ok(avgPaid) ? sellPrice - avgPaid : null;
   return { sellPrice, buyPrice, avgPaid, worthNow, changeIfSold, profitIfWin, ourChance, kalshiChance, expected, priceMove };
 }
+
+export type SettlementInput = Pick<HoldingLiveInput, 'side' | 'contracts' | 'cost' | 'payout'> & {
+  fees: number | null; realizedPnl: number | null; costExcludesFees: boolean; verifiedAt?: string;
+};
+
+// Both account adapters report remaining exposure before fees. Realized P&L
+// and fees cover the whole ticker, including partial closes. Account for both
+// once. A held position does not pay a second entry fee or cross another spread.
+export function heldSettlement(h: SettlementInput, modelYes: number | null, now = Date.now()) {
+  if (!probability(modelYes) || (h.side !== 'Yes' && h.side !== 'No')) return null;
+  const chance = h.side === 'Yes' ? modelYes : 1 - modelYes;
+  const missing = (reason: string) => ({ chance, reason, expected: null, win: null, loss: null });
+  if (!recent(h.verifiedAt, now)) return missing('Refresh My Bets for a recent account balance and position.');
+  if (!ok(h.fees) || h.fees < 0) return missing('Fees unavailable. Waiting for Kalshi to report this market’s fees.');
+  if (!ok(h.realizedPnl)) return missing('Waiting for Kalshi to report realized P&L for this market.');
+  if (h.costExcludesFees !== true || !ok(h.cost) || !ok(h.contracts) || h.contracts <= 0 ||
+      h.payout !== h.contracts || h.cost < 0 || h.cost > h.contracts)
+    return missing('Waiting for a verified cost basis, contract count and payout.');
+  // Kalshi account amounts use four decimal places. Keep them until display.
+  const amounts = [h.cost, h.realizedPnl, h.fees, h.payout].map(n => Math.round(n * 10000));
+  if (!amounts.every(Number.isSafeInteger)) return missing('Position amounts could not be verified.');
+  const [cost, realized, fees, payout] = amounts;
+  const loss = realized - cost - fees;
+  return {
+    chance, reason: null, win: (loss + payout) / 10000, loss: loss / 10000,
+    expected: (loss + chance * payout) / 10000,
+  };
+}

@@ -60,8 +60,8 @@ export function PortfolioTotals({ cash, holdingsValue, equity, sourceTime, check
   );
 }
 
-export function PortfolioHoldings({ positions, markets = [], complete }: {
-  positions?: HoldingInput[]; markets?: Market[]; complete?: boolean;
+export function PortfolioHoldings({ positions, markets = [], complete, verifiedAt }: {
+  positions?: HoldingInput[]; markets?: Market[]; complete?: boolean; verifiedAt?: string;
 }) {
   const visible = positions?.filter(position => portfolioNumber(position.contracts) !== 0);
   return (
@@ -96,12 +96,14 @@ export function PortfolioHoldings({ positions, markets = [], complete }: {
                 <div><dt className="text-xs text-zinc-500">Paid (cost basis)</dt><dd className="mt-1 text-lg font-medium tabular-nums text-zinc-100">{portfolioMoney(bet.cost)}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Payout if {bet.side?.toLowerCase() || 'your side'} wins</dt><dd className="mt-1 text-lg font-medium tabular-nums text-emerald-300">{portfolioMoney(bet.payout)}</dd></div>
               </dl>
-              {!closed && bet.ticker && <HoldingLive ticker={bet.ticker} side={bet.side as 'Yes' | 'No' | null} contracts={bet.contracts} cost={bet.cost} payout={bet.payout} market={markets.find(m => m.ticker === bet.ticker)} />}
-              <p className="mt-3 text-xs leading-relaxed text-zinc-500">Cost basis excludes fees. Payout assumes $1 per winning contract under the market rules; it is not profit.</p>
-              <div className="mt-5 border-t border-zinc-800 pt-4 text-sm text-zinc-400">
+              {!closed && bet.ticker && <HoldingLive ticker={bet.ticker} side={bet.side as 'Yes' | 'No' | null} contracts={bet.contracts}
+                cost={bet.cost} costExcludesFees={bet.costExcludesFees} payout={bet.payout} fees={bet.fees}
+                realizedPnl={bet.realizedPnl} verifiedAt={verifiedAt} market={markets.find(m => m.ticker === bet.ticker)} />}
+              <p className="mt-3 text-xs leading-relaxed text-zinc-500">{bet.costExcludesFees && 'Cost basis excludes fees. '}Payout assumes $1 per winning contract under the market rules.</p>
+              {(bet.closeTime || closed || !location) && <div className="mt-5 border-t border-zinc-800 pt-4 text-sm text-zinc-400">
                 <p>{closed ? 'Trading closed' : 'Trading closes'}: <span className="text-zinc-300">{portfolioTimestamp(bet.closeTime?.toISOString())}</span></p>
                 {closed && !settled && <p className="mt-1 text-xs text-zinc-500">Awaiting the exchange outcome or settlement.</p>}
-              </div>
+              </div>}
               <details className="mt-4 text-sm">
                 <summary className="min-h-8 cursor-pointer text-zinc-400 hover:text-zinc-100">Value, fees, and update time</summary>
                 <dl className="mt-3 space-y-2 text-xs">

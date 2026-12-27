@@ -22,13 +22,14 @@ const chicagoBrackets = [
   ['T48', '49° or above', 'greater', 48, null],
 ] as const
 
-async function board(page: Page, { conflict = false, fullBoard = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false } = {}) {
+async function board(page: Page, { polling = false, conflict = false, fullBoard = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false } = {}) {
   const owner = await privateOwnerFixture(page)
   const event = chicago ? 'KXHIGHCHI-26DEC26' : 'KXHIGHMIA-26DEC21'
   const brackets = chicago ? chicagoBrackets : miamiBrackets
   const retrieved = dayAhead ? '2026-12-26T02:52:00.000Z' : chicago ? '2026-12-26T06:12:00.000Z' : asOf
   const close = chicago ? '2026-12-27T05:59:00.000Z' : '2026-12-22T04:59:00.000Z'
-  await page.clock.setFixedTime(new Date(retrieved))
+  if (polling) await page.clock.install({time:new Date(retrieved)})
+  else await page.clock.setFixedTime(new Date(retrieved))
   await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort())
   const posts: string[] = []
   // Keep the middle quote identical in both cases. A conflict in a sibling
@@ -103,8 +104,103 @@ async function board(page: Page, { conflict = false, fullBoard = false, skipTrac
   const picks = page.getByRole('region', { name: 'Weather picks', exact: true })
   await expect(picks).toBeVisible()
   await expect(picks).toContainText(/No verified weather picks/i)
-  return { picks, posts, owner }
+  return { picks, posts, owner, retrieved, contracts }
 }
+
+const chicagoEvent = 'KXHIGHCHI-26DEC26-'
+function holding(bracket:string, side:'YES'|'NO', cost:string, fee:string|null, realized='0.00') {
+  return {
+    ticker: chicagoEvent+bracket, side, contracts:'10.00', max_payout:'10.00',
+    cost_basis:cost, cost_basis_excludes_fees:true, fees_paid:fee, realized_pnl:realized,
+  }
+}
+
+async function myBets(page:Page, retrieved:string, positions:ReturnType<typeof holding>[]) {
+  const cost = positions.reduce((sum,p)=>sum+Number(p.cost_basis),0).toFixed(2)
+  await page.route('**/api/portfolio**', route=>{
+    if (route.request().method()!=='GET') return route.fallback()
+    return route.fulfill({json:{
+      status:'verified_live', verified_at:retrieved, available_cash:'100.00', portfolio_value:'20.00', total_equity:'120.00',
+      open_positions_count:positions.length, positions_complete:true, total_cost_basis:cost, total_open_risk:cost,
+      positions, orders:[], resting_orders:[], recent_fills:[],
+    }})
+  })
+  await page.goto('/?tab=portfolio')
+  const cards = page.getByRole('region',{name:'Current bets',exact:true}).getByRole('article')
+  await expect(cards).toHaveCount(positions.length)
+  return (bracket:string)=>cards.filter({hasText:chicagoEvent+bracket}).getByRole('region',{name:'Weather position estimate'})
+}
+
+test('My Bets prices the held side through settlement, including a partial sale, an opposing lean and a PASS', async ({page})=>{
+  const {posts,owner,retrieved} = await board(page,{chicago:true})
+  const estimate = await myBets(page,retrieved,[
+    holding('B43.5','NO','6.50','0.14','0.25'),
+    holding('B45.5','NO','8.20','0.12'),
+    holding('B47.5','YES','1.70','0.10'),
+    holding('B41.5','YES','1.50',null),
+  ])
+  // The first position has a prior sale. $7.59 expected payout - $6.50 still open + $0.25 realized - $0.14 fees.
+  for (const [bracket,side,chance,result] of [
+    ['B43.5','NO','75.9%','+$1.20'],
+    ['B45.5','NO','78.5%','−$0.47'], // Find bets leans YES on this bracket.
+    ['B47.5','YES','12.8%','−$0.52'], // PASS applies to a new purchase.
+    ['B41.5','YES','18.5%','Fees unavailable'],
+  ]) {
+    const region = estimate(bracket)
+    await expect(region).toBeVisible()
+    for (const text of ['MinuteTemp', side, chance, result]) await expect(region).toContainText(text)
+    if (bracket!=='B41.5') await expect(region).toContainText('Expected P&L after fees')
+  }
+  await expect(estimate('B41.5')).not.toContainText('+$0.35')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+  await page.clock.setFixedTime(new Date(Date.parse(retrieved)+91000))
+  await expect(page.getByRole('region',{name:'Weather position estimate'})).toHaveCount(0)
+  await expect(page.getByRole('region',{name:'Current bets'})).not.toContainText('+$1.20')
+  expect(posts).toEqual([])
+  expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
+})
+
+test('My Bets labels a day-ahead estimate with MinuteTemp history and excludes today’s station high', async ({page})=>{
+  const {posts,owner,retrieved} = await board(page,{chicago:true,dayAhead:true})
+  const estimate = await myBets(page,retrieved,[holding('B43.5','NO','6.50','0.14')])
+  const region = estimate('B43.5')
+  for (const text of ['Day-ahead','MinuteTemp','NO','75.9%','Expected P&L after fees','+$0.95'])
+    await expect(region).toContainText(text)
+  await expect(region).not.toContainText(/35\.6°F|high so far/i)
+  expect(posts).toEqual([])
+  expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
+})
+
+test('My Bets refreshes untracked holdings, then withdraws the estimate on a conflicting sibling', async ({page})=>{
+  const {posts,owner,retrieved,contracts} = await board(page,{chicago:true,skipTracked:true,polling:true})
+  const estimate = await myBets(page,retrieved,[holding('B43.5','NO','6.50','0.14')])
+  const region = estimate('B43.5')
+  for (const text of ['43° to 44°','Trading closes','75.9%','+$0.95']) await expect(region).toContainText(text)
+  // Shift five points to another bracket without changing the book.
+  contracts[2].model_yes -= .05
+  contracts[2].gap -= .05
+  contracts[3].model_yes += .05
+  contracts[3].gap += .05
+  await page.clock.fastForward(16000)
+  await expect(region).toContainText('80.9%')
+  await expect(region).toContainText('+$1.45')
+  contracts[1].conflict = true
+  await page.clock.fastForward(16000)
+  await expect(region).toHaveCount(0)
+  await expect(page.getByRole('region',{name:'Current bets'})).toContainText('held for review')
+  expect(posts).toEqual([])
+  expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
+})
+
+test('My Bets keeps public day-ahead forecasts distinct from MinuteTemp and suppresses stale dollar totals', async ({page})=>{
+  const {posts,retrieved} = await board(page,{chicago:true,dayAhead:true,measuredHistory:false})
+  const earlier = new Date(Date.parse(retrieved)-91000).toISOString()
+  const estimate = await myBets(page,earlier,[holding('B43.5','NO','6.50','0.14')])
+  const region = estimate('B43.5')
+  for (const text of ['Day-ahead','Public forecast','75.9%','Refresh My Bets']) await expect(region).toContainText(text)
+  await expect(region).not.toContainText(/MinuteTemp|0\.95/)
+  expect(posts).toEqual([])
+})
 
 async function neutralReview(page: Page, ticker: string) {
   const contract = page.getByRole('region', { name: 'Contract review', exact: true })
