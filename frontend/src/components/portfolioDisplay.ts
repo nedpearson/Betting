@@ -69,7 +69,7 @@ export function holdingDisplay(position: HoldingInput, markets: Market[] = []) {
   const market = markets.find(item => item.ticker === position.ticker);
   const count = portfolioNumber(position.contracts);
   const rawSide = position.side?.toLowerCase();
-  const holdingSide = count !== null && count < 0 ? 'No' : rawSide === 'yes' ? 'Yes' : rawSide === 'no' ? 'No' : null;
+  const holdingSide: 'Yes' | 'No' | null = count !== null && count < 0 ? 'No' : rawSide === 'yes' ? 'Yes' : rawSide === 'no' ? 'No' : null;
   const contracts = count === null ? null : Math.abs(count);
   const currentValue = portfolioNumber(position.current_value);
   const sourcePayout = portfolioNumber(position.max_payout);
@@ -99,4 +99,14 @@ export function transactionLabel(row: { side?: string | null; action?: string | 
   if (action && leg) return `${action} ${leg}`;
   const direction = row.outcome_side === 'yes' ? 'Yes' : row.outcome_side === 'no' ? 'No' : null;
   return direction ? `Trade toward ${direction}` : 'Trade details unavailable';
+}
+
+// Match the sign and the highlight to the displayed cent, including rounded zero.
+export function resultCents(n: number) {
+  return Math.sign(n) * Math.round((Math.abs(n) + 1e-10) * 100);
+}
+
+export function settlementResult(n: number) {
+  const value = resultCents(n);
+  return (value === 0 ? '' : value > 0 ? '+' : '−') + '$' + (Math.abs(value) / 100).toFixed(2);
 }

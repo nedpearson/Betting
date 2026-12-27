@@ -111,6 +111,7 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
 }
 
 const chicagoEvent = 'KXHIGHCHI-26DEC26-'
+const liveTable = (page:Page) => page.getByRole('table',{name:'Your live weather positions'})
 function holding(bracket:string, side:'YES'|'NO', cost:string, fee:string|null, realized='0.00') {
   return {
     ticker: chicagoEvent+bracket, side, contracts:'10.00', max_payout:'10.00',
@@ -118,13 +119,13 @@ function holding(bracket:string, side:'YES'|'NO', cost:string, fee:string|null, 
   }
 }
 
-async function myBets(page:Page, retrieved:string, positions:ReturnType<typeof holding>[]) {
+async function myBets(page:Page, retrieved:string, positions:ReturnType<typeof holding>[], complete = true) {
   const cost = positions.reduce((sum,p)=>sum+Number(p.cost_basis),0).toFixed(2)
   await page.route('**/api/portfolio**', route=>{
     if (route.request().method()!=='GET') return route.fallback()
     return route.fulfill({json:{
       status:'verified_live', verified_at:retrieved, available_cash:'100.00', portfolio_value:'20.00', total_equity:'120.00',
-      open_positions_count:positions.length, positions_complete:true, total_cost_basis:cost, total_open_risk:cost,
+      open_positions_count:positions.length, positions_complete:complete, total_cost_basis:cost, total_open_risk:cost,
       positions, orders:[], resting_orders:[], recent_fills:[],
     }})
   })
@@ -142,6 +143,9 @@ test('My Bets prices the held side through settlement, including a partial sale,
     holding('B47.5','YES','1.70','0.10'),
     holding('B41.5','YES','1.50',null),
   ])
+  const table = liveTable(page)
+  await expect(table.locator('thead').getByRole('columnheader')).toHaveText(['Weather bet','Your side','Win probability','Est. P&L after fees'])
+  await expect(table.locator('tbody tr')).toHaveCount(4)
   // The first position has a prior sale. $7.59 expected payout - $6.50 still open + $0.25 realized - $0.14 fees.
   for (const [bracket,side,chance,result] of [
     ['B43.5','NO','75.9%','+$1.20'],
@@ -152,15 +156,43 @@ test('My Bets prices the held side through settlement, including a partial sale,
     const region = estimate(bracket)
     await expect(region).toBeVisible()
     for (const text of ['MinuteTemp', side, chance, result]) await expect(region).toContainText(text)
-    if (bracket!=='B41.5') await expect(region).toContainText('Expected P&L after fees')
+    const row = table.locator('tbody tr').filter({hasText:chance})
+    await expect(row.locator('td:nth-child(2)')).toContainText(side)
+    if (bracket!=='B41.5') {
+      await expect(region).toContainText('Expected P&L after fees')
+      await expect(row.locator('td:last-child')).toContainText(result)
+    } else await expect(row.locator('td:last-child')).not.toContainText('$')
   }
+  await expect(table.locator('tfoot')).not.toContainText('$')
   await expect(estimate('B41.5')).not.toContainText('+$0.35')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
+  expect(await table.evaluate(el=>el.scrollWidth<=document.documentElement.clientWidth+1)).toBe(true)
   await page.clock.setFixedTime(new Date(Date.parse(retrieved)+91000))
   await expect(page.getByRole('region',{name:'Weather position estimate'})).toHaveCount(0)
   await expect(page.getByRole('region',{name:'Current bets'})).not.toContainText('+$1.20')
+  await expect(table).not.toContainText(/75\.9%|\$/)
   expect(posts).toEqual([])
   expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
+})
+
+test('My Bets sums unrounded weather amounts, skips unrelated bets and flags a partial account', async ({page})=>{
+  const {retrieved}=await board(page,{chicago:true,dayAhead:true})
+  const positions=[
+    holding('B43.5','NO','6.50','0.1360'),
+    holding('B47.5','YES','1.70','0.0960'),
+    {...holding('B45.5','YES','3.00','0.20'),ticker:'FIXTURE-OWNER-HOLDING'},
+  ]
+  await myBets(page,retrieved,positions)
+  const table=liveTable(page)
+  await expect(table.locator('tbody tr')).toHaveCount(2)
+  await expect(table.locator('tbody')).toContainText('Chicago 43–44°F')
+  await expect(table.locator('tbody')).toContainText('MinuteTemp history')
+  await expect(table.locator('tbody td:last-child')).toHaveText(['+$0.95','−$0.52'])
+  // +0.954 and -0.516 sum to +0.438 before rounding.
+  await expect(table.locator('tfoot')).toContainText('+$0.44')
+  await myBets(page,retrieved,positions,false)
+  await expect(table.locator('tbody')).toContainText('+$0.95')
+  await expect(table.locator('tfoot')).not.toContainText('$')
 })
 
 test('My Bets shows the held NO forecast and after-fee result without a sell bid, until conflict or close', async ({page})=>{
@@ -173,6 +205,10 @@ test('My Bets shows the held NO forecast and after-fee result without a sell bid
   await expect(region.getByText('Model estimate NO',{exact:true}).locator('..').locator('dd').first()).toHaveText('5%')
   await expect(region).toContainText('YES 95%')
   await expect(region.getByText('Expected P&L after fees',{exact:true}).locator('..').locator('dd').first()).toHaveText('−$1.20')
+  const table = liveTable(page)
+  await expect(table.locator('tbody td:nth-child(3)')).toHaveText('5%')
+  await expect(table.locator('tbody td:last-child')).toContainText('−$1.20')
+  await expect(table.locator('tfoot')).toContainText('−$1.20')
   await expect(live).toContainText('No verified sell quote')
   await expect(live).not.toContainText(/Live values unavailable|Quoted sell price|Value at quoted bid|Quoted value vs paid|\b0¢/)
 
@@ -186,6 +222,7 @@ test('My Bets shows the held NO forecast and after-fee result without a sell bid
   await page.clock.fastForward(16000)
   await expect(region).toHaveCount(0)
   await expect(live).toContainText('Awaiting Kalshi settlement')
+  await expect(table).not.toContainText('−$1.20')
   expect(posts).toEqual([])
   expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
 })
@@ -203,9 +240,12 @@ test('My Bets labels a day-ahead estimate with MinuteTemp history and excludes t
 
 test('My Bets refreshes untracked holdings, then withdraws the estimate on a conflicting sibling', async ({page})=>{
   const {posts,owner,retrieved,contracts} = await board(page,{chicago:true,skipTracked:true,polling:true})
-  const estimate = await myBets(page,retrieved,[holding('B43.5','NO','6.50','0.14')])
+  const estimate = await myBets(page,retrieved,[holding('B43.5','NO','6.50','0.14'),holding('B47.5','YES','1.70','0.10')])
   const region = estimate('B43.5')
   for (const text of ['43° to 44°','Trading closes','75.9%','+$0.95']) await expect(region).toContainText(text)
+  const table = liveTable(page), total = table.locator('tfoot')
+  await expect(total).toContainText('Combined expected P&L')
+  await expect(total).toContainText('+$0.43') // +$0.95 on NO and −$0.52 on YES
   // Shift five points to another bracket without changing the book.
   contracts[2].model_yes -= .05
   contracts[2].gap -= .05
@@ -214,10 +254,13 @@ test('My Bets refreshes untracked holdings, then withdraws the estimate on a con
   await page.clock.fastForward(16000)
   await expect(region).toContainText('80.9%')
   await expect(region).toContainText('+$1.45')
+  await expect(table.locator('tbody tr').filter({hasText:'80.9%'})).toContainText('+$1.45')
+  await expect(total).toContainText('+$0.93')
   contracts[1].conflict = true
   await page.clock.fastForward(16000)
   await expect(region).toHaveCount(0)
   await expect(page.getByRole('region',{name:'Current bets'})).toContainText('held for review')
+  await expect(table).not.toContainText(/80\.9%|\$/)
   expect(posts).toEqual([])
   expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
 })
@@ -229,6 +272,8 @@ test('My Bets keeps public day-ahead forecasts distinct from MinuteTemp and supp
   const region = estimate('B43.5')
   for (const text of ['Day-ahead','Public forecast','75.9%','Refresh My Bets']) await expect(region).toContainText(text)
   await expect(region).not.toContainText(/MinuteTemp|0\.95/)
+  await expect(liveTable(page).locator('tbody')).toContainText('75.9%')
+  await expect(liveTable(page)).not.toContainText('$')
   expect(posts).toEqual([])
 })
 

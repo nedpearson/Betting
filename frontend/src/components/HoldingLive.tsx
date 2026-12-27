@@ -1,41 +1,25 @@
 import React from 'react';
-import type { Market } from '../types';
-import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
-import { heldSettlement, holdingLive, holdingSnapshot, type SettlementInput } from '../holdingMath';
-import { heldWeather, minuteHistoryCount, weatherResearch } from '../weatherBoard';
+import type { PortfolioHolding } from './usePortfolioHoldings';
+import { agoLabel } from '../weatherOddsStore';
+import { holdingLive } from '../holdingMath';
+import { weatherResearch } from '../weatherBoard';
 import { isWeatherTicker } from '../weatheredge';
-import { portfolioMoney, portfolioTimestamp } from './portfolioDisplay';
+import { portfolioMoney, portfolioTimestamp, settlementResult as result, resultCents } from './portfolioDisplay';
 import { pct } from '../oddsReasoning';
 
 const money = (n: number | null, signed = false) => n === null ? 'Unavailable' : (signed ? (n >= 0 ? '+' : '−') : '') + '$' + Math.abs(n).toFixed(2);
 const cents = (n: number | null, signed = false) => n === null ? 'Unavailable' : (signed ? (n >= 0 ? '+' : '−') : '') + Math.abs(Math.round(n * 1000) / 10) + '¢';
-const tone = (n: number | null) => n === null ? 'text-zinc-300' : n > 0.005 ? 'text-emerald-300' : n < -0.005 ? 'text-rose-300' : 'text-zinc-300';
+const tone = (n: number | null) => n === null ? 'text-zinc-300' : resultCents(n) > 0 ? 'text-emerald-300' : resultCents(n) < 0 ? 'text-rose-300' : 'text-zinc-300';
 
-// Display signed estimates to the cent without implying a gain on a rounded zero.
-function result(n: number) {
-  const value = Math.round((Math.abs(n) + 1e-10) * 100);
-  return (value === 0 ? '' : n > 0 ? '+' : '−') + '$' + (value / 100).toFixed(2);
-}
-
-type Props = SettlementInput & { ticker: string; market?: Market };
-
-export function HoldingLive(props: Props) {
-  const { ticker, side, contracts, cost, payout, market } = props;
-  const odds = useWeatherOdds(ticker, market);
-  useTick(5000);
-  const now = Date.now();
+export function HoldingLive({ holding }: { holding: PortfolioHolding }) {
+  const { bet, odds, now, market, snapshot, forecast, settlement, row } = holding;
+  const { ticker, side, contracts, cost, payout } = bet;
   const data = odds?.data;
-  const snapshot = holdingSnapshot({ ticker, weather: odds !== null, data, error: odds?.error, market, now });
   const live = holdingLive({ side, contracts, cost, payout, ...snapshot });
   const s = side ? side.toUpperCase() : 'your side';
-  // An existing holding pays out at settlement even when nobody is bidding.
-  const forecast = data && (snapshot.state === 'quoted' || snapshot.state === 'unavailable')
-    ? heldWeather(ticker, data, now) : null;
-  const settlement = odds ? heldSettlement(props, forecast?.yes ?? snapshot.modelYes, now) : null;
   const research = !settlement && data ? weatherResearch(ticker, data, now) : null;
-  const row = settlement && data.contracts.find((c: {ticker:string}) => c.ticker === ticker);
   const source = forecast?.source === 'MinuteTemp' ? 'MinuteTemp · High so far '+data.minute_board.high_f.toFixed(1)+'°F'
-    : forecast?.source === 'Day-ahead' ? 'Day-ahead · '+(minuteHistoryCount(data) ? 'MinuteTemp history' : 'Public forecast')
+    : forecast?.source === 'Day-ahead' ? 'Day-ahead · '+holding.source
     : forecast?.source === 'NWS' ? 'NWS observations · Public forecast' : 'Validated forecast';
   const observation = forecast?.source === 'MinuteTemp' || forecast?.source === 'NWS'
     ? ' · Reading '+agoLabel(Date.parse(data.model.current.time), now) : '';
@@ -88,7 +72,7 @@ export function HoldingLive(props: Props) {
           <p>If {s} wins <strong className={tone(settlement.win)}>{result(settlement.win)}</strong></p>
           <p>If {s} loses <strong className={tone(settlement.loss)}>{result(settlement.loss)}</strong></p>
         </div>
-        <p className="text-xs leading-relaxed text-slate-400">Includes {portfolioMoney(props.fees)} in fees and {portfolioMoney(props.realizedPnl)} realized before fees on this market. Assumes you hold to settlement.</p>
+        <p className="text-xs leading-relaxed text-slate-400">Includes {portfolioMoney(bet.fees)} in fees and {portfolioMoney(bet.realizedPnl)} realized before fees on this market. Assumes you hold to settlement.</p>
       </>}
     </section> : explanation && <p role="status" className="mb-3 text-xs leading-relaxed text-zinc-400">{explanation}</p>}
     <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 ${settlement ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
