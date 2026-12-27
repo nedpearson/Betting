@@ -204,22 +204,29 @@ export function screenWeather<T extends WeatherSnapshot>(data: T, error: string 
   // A missing bid changes liquidation value, not the station's distribution.
   // Preserve it separately for settlement only. Never repopulate a screened
   // quote, gap or entry recommendation from this value.
-  const canProject = !common && !conflict && partition === 'clear' && data.terms_verified === true &&
+  const validDay = !common && !high && !data.model.public_high_conflict && data.terms_verified === true &&
     data.model.over === false && data.contracts.length === 6;
+  const canProject = validDay && partition === 'clear';
+  // A price disagreement can be stress-tested in a paid what-if review.
+  // Never use the scenario as a pick, live forecast or portfolio valuation.
+  const scenario = validDay && partition === 'conflict' && timestamp(data.climate_day.start) > now &&
+    data.contracts.some(c => c.conflict && !contractWarning(data, c, now) && Math.abs(c.gap!) >= .25 - 1e-10);
   const contracts = data.contracts.map(row => {
-    const heldModelYes = canProject && !row.conflict && (!market || (
+    const matches = !market || (
       market.ticker === row.ticker && (!market.event_ticker || market.event_ticker === data.event) &&
       open(market.status, market.close_time, now) && timestamp(market.close_time) === timestamp(row.close_time)
-    )) ? row.model_yes : null;
+    );
+    const heldModelYes = canProject && !row.conflict && matches ? row.model_yes : null;
+    const scenarioYes = scenario && matches && !contractWarning(data, row, now) ? row.model_yes : null;
     const unavailable = common || contractWarning(data, row, now, market);
-    if (unavailable) return { ...row, heldModelYes, pick: null, holdReason: unavailable, researchUsable: false,
+    if (unavailable) return { ...row, heldModelYes, scenarioYes, pick: null, holdReason: unavailable, researchUsable: false,
       model_yes: null, market_yes: null, gap: null, yes_ask: null, no_ask: null, yes_bid: null, no_bid: null, edge: null };
     const warning = row.conflict
       ? 'The forecast and Kalshi midpoint differ by ' + Math.abs(row.gap! * 100).toFixed(1) + ' percentage points.' +
         (partition === 'conflict' ? ' All brackets are held for review.' : '')
       : conflict;
     const holdReason = warning || validation || edgeWarning(row);
-    return holdReason ? { ...row, heldModelYes, pick: null, holdReason, researchUsable: true } : { ...row, heldModelYes, researchUsable: true };
+    return holdReason ? { ...row, heldModelYes, scenarioYes, pick: null, holdReason, researchUsable: true } : { ...row, heldModelYes, scenarioYes, researchUsable: true };
   });
   return { ...data, contracts, partition };
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
-import { weatherItem, weatherLeaders, temperatureLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch, heldWeather } from './src/weatherBoard.ts';
+import { disputedDayAhead, weatherItem, weatherLeaders, temperatureLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch, heldWeather } from './src/weatherBoard.ts';
 import { holdingSnapshot } from './src/holdingMath.ts';
 
 const now = Date.parse('2026-12-21T17:06Z');
@@ -296,4 +296,23 @@ test('live and day-ahead Top 5 rank independently by net gap with no duplicates,
   assert.deepEqual(ranked.live,[live.gap]);
   assert.deepEqual(ranked.ahead.map(r=>r.net),[.105,.09,.08,.07,.06]);
   assert.deepEqual(temperatureLeaders([pass,stale]),{live:[],ahead:[]});
+});
+
+test('price-only scenarios require a complete day-ahead model with verified history',()=>{
+  const {input,markets}=fixture({ahead:true,probability:.19});
+  input.contracts[3].conflict=true;
+  input.model.minute_adjusted_models=2;
+  const m=markets[3];
+  const read=(d,err=null,at=now)=>disputedDayAhead(m.ticker,screenWeather(d,err,m,at),at);
+  assert.equal(read(input),.19);
+  assert.equal(heldWeather(m.ticker,screenWeather(input,null,m,now),now),null);
+  assert.equal(read(input,'offline'),null);
+  assert.equal(read(input,null,now+90000),null);
+  for (const edit of [d=>d.model.public_high_conflict=true,d=>d.model.minute_high_conflict={},
+    d=>d.model.minute_adjusted_models=0,d=>d.terms_verified=false,d=>d.city.station='KLAX',
+    d=>d.contracts.pop(),d=>d.contracts[3].gap=.95,d=>d.contracts[3].status='closed']) {
+    const d=structuredClone(input);
+    edit(d);
+    assert.equal(read(d),null,String(edit));
+  }
 });
