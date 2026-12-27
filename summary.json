@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "6dcd84907ddb68ba72668b2824447dd86810eb69d5c86f852ff12e695a4bd8e7",
+  "head": "6284b630587471fc8b4df2518430d916a5a4d7c50f64309e443ddb2d7503ab5a",
   "missed": [],
   "gaps": [
     {
@@ -933,10 +933,39 @@
         "KXHIGHAUS-26DEC27-B67.5",
         "KXHIGHAUS-26DEC27-T68"
       ]
+    },
+    {
+      "id": "2026-12-27T16:17:00.000Z/nyc",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-27T16:17:00.000Z/chi",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-27T16:17:00.000Z/mia",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-27T16:17:00.000Z/lax",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-27T16:17:00.000Z/den",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-27T16:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
     }
   ],
   "pending": [
-    "2026-12-26T03:17:00.000Z/nyc",
     "2026-12-27T03:17:00.000Z/nyc",
     "2026-12-27T03:17:00.000Z/chi",
     "2026-12-27T03:17:00.000Z/mia",
@@ -1086,8 +1115,8 @@
       "midpointBrier": null
     },
     "e57fef4075608900522f5887cfdbae922480cf2cc62942da117846959cb7f3cf/3UTC/nyc": {
-      "settled": 2,
-      "allForecastBrier": 0.12587540505445283,
+      "settled": 3,
+      "allForecastBrier": 0.13046828748314918,
       "paired": 0,
       "modelBrier": null,
       "midpointBrier": null
@@ -3001,6 +3030,48 @@
           "ticker": "KXHIGHAUS-26DEC25-T68",
           "y": 0,
           "modelError": 0.004401281912911115,
+          "midpointError": null
+        }
+      ]
+    },
+    {
+      "id": "2026-12-26T03:17:00.000Z/nyc",
+      "high": 47,
+      "scores": [
+        {
+          "ticker": "KXHIGHNY-26DEC26-T44",
+          "y": 0,
+          "modelError": 0.3665396209577121,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHNY-26DEC26-B44.5",
+          "y": 0,
+          "modelError": 0.2606415281340011,
+          "midpointError": 0.09500000000000003
+        },
+        {
+          "ticker": "KXHIGHNY-26DEC26-B46.5",
+          "y": 1,
+          "modelError": -0.7883182801462582,
+          "midpointError": -0.395
+        },
+        {
+          "ticker": "KXHIGHNY-26DEC26-B48.5",
+          "y": 0,
+          "modelError": 0.11218493338114544,
+          "midpointError": 0.28500000000000003
+        },
+        {
+          "ticker": "KXHIGHNY-26DEC26-B50.5",
+          "y": 0,
+          "modelError": 0.03878842227467838,
+          "midpointError": 0.015000000000000013
+        },
+        {
+          "ticker": "KXHIGHNY-26DEC26-T51",
+          "y": 0,
+          "modelError": 0.010163775398721153,
           "midpointError": null
         }
       ]
