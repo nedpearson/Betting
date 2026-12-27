@@ -90,7 +90,9 @@ async function save(watch: 'subscribe'|'unsubscribe', sub: PushSubscription) {
 
 function BrowserPush({ publicKey }: {publicKey:string|null}) {
   const [sub,setSub] = useState<PushSubscription|null>(null);
-  const [busy,setBusy] = useState(false);
+  const [changing,setChanging] = useState(false);
+  const [test,setTest] = useState<{endpoint:string;nonce:string}|null>(null);
+  const busy = changing || !!test;
   const [notice,setNotice] = useState('');
   useEffect(() => {
     if (!supported()) return;
@@ -100,9 +102,46 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
     }).catch(() => {});
     return () => { active = false; };
   },[]);
+  useEffect(() => {
+    if (!test) return;
+    const run = new AbortController();
+    let accepted = false, delivered = false;
+    function finish(message:string) {
+      if (run.signal.aborted) return;
+      run.abort();
+      setNotice(message);
+      setTest(null);
+    }
+    const success = 'Test alert delivered to this browser.';
+    // A receipt can arrive before the server finishes replying.
+    navigator.serviceWorker.addEventListener('message', event => {
+      if (event.origin !== location.origin || !event.source || event.source !== navigator.serviceWorker.controller ||
+          event.data?.type !== 'my-bets-test-delivered' || event.data.nonce !== test.nonce) return;
+      delivered = true;
+      if (accepted) finish(success);
+    }, {signal:run.signal});
+    const failure = 'Could not confirm the test request. Refresh browser alerts and try again later.';
+    const timer = setTimeout(() => finish(accepted
+      ? 'Test accepted. This browser did not confirm delivery in time.' : failure),35000);
+    setNotice('Sending test alert…');
+    void (async () => {
+      try {
+        const res = await fetch(endpoint + 'test-alert', {
+          method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store', credentials:'same-origin',
+          body:JSON.stringify(test), signal:AbortSignal.any([run.signal,AbortSignal.timeout(12000)]),
+        });
+        if (!res.ok || (await res.json())?.ok !== true) throw Error();
+        if (run.signal.aborted) return;
+        accepted = true;
+        if (delivered) finish(success);
+        else setNotice('Test accepted. Waiting for this browser…');
+      } catch { finish(failure); }
+    })();
+    return () => { clearTimeout(timer); run.abort(); };
+  },[test]);
   if (!supported()) return <p>Web Push is unavailable here. Open this link in your regular browser or the installed app.</p>;
   async function change(enable: boolean) {
-    setBusy(true);
+    setChanging(true);
     setNotice('');
     try {
       if (!enable && sub) {
@@ -127,7 +166,7 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
       }
     } catch {
       setNotice('Could not confirm your notification settings. Check this browser’s permissions and try again.');
-    } finally { setBusy(false); }
+    } finally { setChanging(false); }
   }
   return <div className="space-y-2">
     <p className="text-sm font-semibold text-zinc-100">Browser alerts</p>
@@ -137,6 +176,8 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
       {publicKey && <button type="button" className={button} disabled={busy} onClick={() => void change(true)}>
         {sub ? 'Refresh browser alerts' : 'Enable browser alerts'}
       </button>}
+      {sub && publicKey && <button type="button" className={button} disabled={busy || Notification.permission !== 'granted'}
+        onClick={() => setTest({endpoint:sub.endpoint,nonce:crypto.randomUUID()})}>Send test alert</button>}
       {sub && <button type="button" className={button} disabled={busy} onClick={() => void change(false)}>Disable browser alerts</button>}
       {!publicKey && <span>Push service unavailable.</span>}
     </div>

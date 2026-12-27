@@ -1,4 +1,5 @@
 import { reviewExits, reviewPlan } from './_exit_review.mjs';
+import { recordPaper } from './_paper_watch.js';
 import { liveSignals } from './_watch_feed.js';
 import { changes, reviewRows, reviewBody } from './_watch_rules.js';
 import { storeWatch } from './_watch_store.js';
@@ -19,11 +20,17 @@ export default async function watch(req:any, res:any) {
   catch { return res.status(403).json({ok:false}); }
 
   try {
-    const update = changes(run.previous,await liveSignals(req),Date.now());
+    const source = await liveSignals(req);
+    const observed = Date.now();
+    const update = changes(run.previous,source,observed);
     const key = process.env.BOI_AI_REVIEW_ENABLED === 'true' && process.env.OPENAI_API_KEY?.trim();
     const saved = await storeWatch('save', {
       runId:run.runId, ...update, canReview:!!key && reviewRows(update.notices).length > 0,
       ...(run.needKeys ? {keys:createKeys()} : {}),
+    });
+    // Failure or slow settlement in the simulator must never suppress alerts.
+    const paper = source.paper && recordPaper(source.paper, observed).catch(() => {
+      console.warn('Paper exit check unavailable');
     });
     // Publish rule alerts before spending any time on a confirmation.
     await Promise.allSettled(saved.events.filter((e:any) => e.kind !== 'REVIEW').map((event:any) => notify(event, saved.devices, saved.keys,
@@ -41,6 +48,7 @@ export default async function watch(req:any, res:any) {
         return storeWatch('confirm',{id,confirmation});
       }));
     }
+    await paper;
     return res.status(200).json({ok:true});
   } catch {
     return res.status(503).json({ok:false});

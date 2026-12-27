@@ -36,8 +36,40 @@ function worker() {
     clients:{matchAll:async()=>[],openWindow:async url=>opened.push(url)}};
   vm.runInNewContext(fs.readFileSync(new URL('./public/sw.js',import.meta.url),'utf8'),{self,URL,Response,Date:{now:()=>now}});
   async function dispatch(name,evt) {let p;listeners[name]({...evt,waitUntil:v=>p=v});await p;}
-  return {sent,opened,dispatch};
+  return {self,sent,opened,dispatch};
 }
+
+test('fresh test pushes display static copy and acknowledge only after notification success to same-origin windows',async()=>{
+  const {self,sent,opened,dispatch}=worker();
+  const nonce='277cc6ad-48de-49b5-97ed-76d1153017ed';
+  const data={type:'my-bets-test',nonce,expires:now+30000,title:'private',body:'private',ticker:signal.ticker};
+  const received=[];
+  self.clients.matchAll=async ({type})=>{
+    assert.equal(type,'window');
+    return [
+      {url:'https://betting.bridgebox.ai.invalid/',postMessage:()=>assert.fail('origin mismatch')},
+      {url:'https://betting.bridgebox.ai/?tab=portfolio',postMessage:msg=>received.push({...msg})},
+    ];
+  };
+  const push=(patch={})=>dispatch('push',{data:{json:()=>({...data,...patch})}});
+  for (const patch of [{expires:now},{expires:now+36000},{expires:null},{nonce:null},{nonce:[nonce]},
+    {nonce:nonce+'x'},{nonce:nonce.replace('-49','-19')}]) await push(patch);
+  assert.deepEqual(sent,[]);
+  assert.deepEqual(received,[]);
+  const show=self.registration.showNotification;
+  self.registration.showNotification=async()=>{throw Error('blocked')};
+  await assert.rejects(push(),/blocked/);
+  assert.deepEqual(received,[]);
+  self.registration.showNotification=show;
+  await push();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].title,'Test alert');
+  assert.equal(sent[0].options.body,'This browser received your test notification.');
+  assert.equal(sent[0].options.tag,'my-bets-test');
+  assert.deepEqual(received,[{type:'my-bets-test-delivered',nonce}]);
+  assert.deepEqual(opened,[]);
+});
+
 test('push handlers skip stale snapshots, do not navigate on delivery, and always open My Bets on tap',async()=>{
   const {sent,opened,dispatch}=worker();
   const data={title:'Exit',body:'Review now',id:1,ticker:signal.ticker,expires:now+15000,url:'https://example.org'};

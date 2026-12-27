@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import webPush from 'web-push';
-import { createKeys, notify, subscription, validEndpoint } from './api/_watch_push.ts';
+import { createKeys, notify, sendTestAlert, subscription, validEndpoint } from './api/_watch_push.ts';
 
 const keys = createKeys();
 const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123:APA91b-example';
@@ -46,6 +46,31 @@ function harness(t) {
   const send=(patch={},devices=[device])=>notify({...signal,...patch},devices,keys,async url=>removed.push(url));
   return {sent,removed,send};
 }
+
+test('test alerts validate one device, send only a receipt token and expiry, and fail closed',async t=>{
+  const {sent}=harness(t);
+  const nonce='277cc6ad-48de-49b5-97ed-76d1153017ed';
+  for (const bad of [null,{endpoint},[device],{...device,endpoint:'https://example.org'}])
+    assert.equal(await sendTestAlert(bad,keys,nonce),false);
+  for (const bad of ['',nonce+'x',nonce.replace('-49','-19'),[nonce],null])
+    assert.equal(await sendTestAlert(device,keys,bad),false);
+  for (const bad of [null,{}, {...keys,privateKey:'bad'}, {...keys,publicKey:'bad'}])
+    assert.equal(await sendTestAlert(device,bad,nonce),false);
+  assert.equal(sent.length,0);
+  assert.equal(await sendTestAlert({...device,extra:signal},keys,nonce),true);
+  assert.equal(sent.length,1);
+  const {sub,payload,opts}=sent[0];
+  assert.deepEqual(sub,device);
+  assert.deepEqual(payload,{type:'my-bets-test',nonce,expires:now+30000});
+  assert.equal(opts.TTL,30);
+  assert.equal(opts.timeout,4000);
+  assert.equal(opts.urgency,'high');
+  const request=webPush.generateRequestDetails(sub,JSON.stringify(payload),opts);
+  assert.equal(request.headers['Content-Encoding'],'aes128gcm');
+  assert.equal(request.body.includes(nonce),false);
+  assert.equal(await sendTestAlert({...device,endpoint:endpoint+'-410'},keys,nonce),false);
+  assert.equal(sent.length,2);
+});
 
 test('fresh SELL sends only the time, size, side and marginal limit with a short TTL', async t=>{
   const {sent,send}=harness(t);

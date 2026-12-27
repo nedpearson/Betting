@@ -144,3 +144,22 @@ test('the live HOLD flip prices only the protective trim and defers every alert 
   assert.equal(clean.signals[0].limit,.67);
   assert.deepEqual((await check(clean.previous)).notices,[]);
 });
+
+test('paper snapshot carries only the protected slice, net fees and original basis, separate from alerts',async t=>{
+  const f=setup(t);
+  const sample=await liveSignals({});
+  assert.equal(sample.paper.length,1);
+  const [{rows,at,closes}]=sample.paper;
+  assert.equal(at,now);
+  assert.equal(closes,Date.parse(close_time));
+  assert.deepEqual(rows[0],{ticker:first,side:'NO',contracts:8.1,basis:-1.54,
+    sold:3.85,fees:.0673,proceeds:1.9347,limit:.52});
+  assert.deepEqual(rows[1],{ticker:second,side:'NO',contracts:4.25,basis:-1.54,
+    sold:0,fees:0,proceeds:0,limit:null});
+  assert.doesNotMatch(JSON.stringify(changes({},sample,now)),/"basis"|"paper"/);
+  f.orders.push({ticker:second});
+  assert.deepEqual((await liveSignals({})).paper,[]);
+  f.orders=[];
+  f.books[first].fetched_at=stamp(-25000);
+  assert.deepEqual((await liveSignals({})).paper,[]);
+});
