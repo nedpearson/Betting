@@ -4,6 +4,7 @@ import type { Market, Opportunity } from '../types';
 import { CardOdds } from './CardOdds';
 import { weatherLocationLabel, closeLabel, eligibleModelReview, kalshiEventUrl, kalshiTapHint, marketCategory, marketStatus, quoteCents, weatherCityLabel } from '../marketPresentation';
 import { useWeatherOdds } from '../weatherOddsStore';
+import { weatherResearch } from '../weatherBoard';
 import { modelValue } from '../pickQuality';
 import { pct, weatherView } from '../oddsReasoning';
 
@@ -58,10 +59,16 @@ export function MarketCard({ market, weatherRank, opportunity, saved, saving, on
   const side = view?.pick;
   const modelSide = model ? model.action === 'BUY_YES' ? 'YES' : 'NO' : null;
   const highlighted = side ?? modelSide;
+  // A research lean highlights the quote without setting the Kalshi order side.
+  const research = !highlighted && status === 'Open' && !market.is_stale && odds?.data
+    ? weatherResearch(market.ticker, odds.data) : null;
+  const lean = research?.estimate && !research.estimate.pass ? research.estimate.lean : null;
+  const ranked = !!weatherRank && !!lean;
+  const accent = lean === 'YES' ? 'border-teal-300/70 ring-1 ring-teal-300/30' : 'border-orange-300/70 ring-1 ring-orange-300/30';
   const destination = kalshiEventUrl(market.ticker, { eventTicker: market.event_ticker, side: highlighted });
   const hint = kalshiTapHint(market.yes_sub_title || row?.label, highlighted);
   const value = model && modelValue(market, model);
-  return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : weatherRank ? 'border-sky-400/60 ring-1 ring-sky-400/25' : 'border-zinc-800 hover:border-zinc-600'}`}>
+  return <article aria-label={market.title} className={`flex min-w-0 flex-col rounded-2xl border bg-[#10171a] p-4 sm:p-5 transition-colors ${highlighted ? 'border-emerald-400/60 ring-1 ring-emerald-400/30 hover:border-emerald-300' : ranked ? accent : 'border-zinc-800 hover:border-zinc-600'}`}>
     <div className="mb-3 flex items-center justify-between gap-2">
       <span className="min-w-0 text-xs font-medium text-zinc-400">{city ? <><span className="font-semibold text-sky-200">📍 {weatherLocationLabel(market.ticker) || city}</span> · </> : ''}{marketCategory(market)}</span>
       <button type="button" aria-label={`${saved ? 'Remove' : 'Add'} ${market.ticker} ${saved ? 'from' : 'to'} watchlist`} aria-pressed={saved} disabled={saving} onClick={onToggle}
@@ -69,15 +76,20 @@ export function MarketCard({ market, weatherRank, opportunity, saved, saving, on
         <Bookmark className={`h-5 w-5 ${saved ? 'fill-current' : ''}`} />
       </button>
     </div>
-    {!!weatherRank && <strong className="mb-2 self-start rounded-full bg-sky-300 px-2.5 py-1 text-xs text-slate-950">#{weatherRank} · Top 5 MinuteTemp</strong>}
+    {ranked && <strong className={'mb-2 self-start rounded-full px-2.5 py-1 text-xs text-slate-950 '+(lean==='YES'?'bg-teal-300':'bg-orange-300')}>
+      #{weatherRank} · Top 5 {research?.source==='Day-ahead' ? 'day-ahead' : 'MinuteTemp'}
+    </strong>}
     <h3 className="text-lg font-semibold leading-snug text-white">{market.title}</h3>
     {market.yes_sub_title && <p className="mt-1 text-sm text-zinc-400">{market.yes_sub_title}</p>}
     <div className="mt-4 grid grid-cols-2 gap-2" aria-label="Quoted cost per contract">
       {(['YES', 'NO'] as const).map(label => {
         const chosen = highlighted === label;
-        return <div key={label} aria-label={chosen ? label + ' quote, model pick' : label + ' quote'}
-          className={`rounded-xl px-3 py-3 ${chosen ? 'bg-emerald-400/10 text-emerald-200' : 'bg-zinc-800/80 text-zinc-100'}`}>
-          <span className={`text-xs font-semibold ${chosen ? 'text-emerald-300' : 'text-zinc-300'}`}>{label}{chosen && ' · Pick'}</span>
+        const favored = lean === label;
+        const tone = favored ? label === 'YES' ? 'bg-teal-300 text-slate-950' : 'bg-orange-300 text-slate-950'
+          : chosen ? 'bg-emerald-400/10 text-emerald-200' : 'bg-zinc-800/80 text-zinc-100';
+        return <div key={label} data-lean={favored ? label : undefined} aria-label={chosen ? label + ' quote, model pick' : label + ' quote'}
+          className={`rounded-xl px-3 py-3 ${tone}`}>
+          <span className={`text-xs font-semibold ${favored ? 'text-slate-900' : chosen ? 'text-emerald-300' : 'text-zinc-300'}`}>{label}{chosen ? ' · Pick' : favored && ' · Lean'}</span>
           <strong className="mt-1 block text-2xl font-semibold tabular-nums">{quoteCents(label === 'YES' ? market.yes_ask : market.no_ask)}</strong>
         </div>;
       })}

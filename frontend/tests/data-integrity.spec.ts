@@ -94,6 +94,8 @@ test('Astra reviews only the dated public comparison and cannot change the decis
   await expect(scores).toContainText('0.2896');
   await expect(page.getByText(/won 5 of 14 paper trades/)).toContainText('-$1.66');
   const replay = page.getByRole('region', {name: '15-minute replay'});
+  await expect(replay).toBeHidden();
+  await page.getByText('Archived 15-minute studies', { exact: true }).click();
   await expect(replay).toContainText('8,578 of 10,492');
   await expect(replay).toContainText('-$277.453');
   await expect(replay).toContainText('222 apparent gaps');

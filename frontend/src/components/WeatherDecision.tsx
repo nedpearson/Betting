@@ -6,6 +6,7 @@ import type { AstraWeatherReview } from './WeatherSweep';
 
 export type WeatherHighlights = {
   leaders: GapRow[];
+  ahead?: boolean;
   review: (market: Market) => void;
   astra?: AstraWeatherReview;
   openScans?: () => void;
@@ -58,7 +59,7 @@ export function WeatherDecision({value,source,label,high,rank,why}: {
 export function WeatherShortlist({highlights,ticker}: {highlights:WeatherHighlights; ticker:string}) {
   const {leaders,review} = highlights;
   return <section aria-label="Top 5 in bet details" className="space-y-2 border-t border-slate-700 pt-3">
-    <h4 className="text-sm font-bold text-sky-200">Top 5 MinuteTemp gaps · Live</h4>
+    <h4 className="text-sm font-bold text-sky-200">{highlights.ahead ? 'Top 5 day-ahead gaps' : 'Top 5 MinuteTemp gaps · Live'}</h4>
     {leaders.length ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
       {leaders.map((g,i) => {
         if (!('market' in g.evidence)) return null;
@@ -66,11 +67,11 @@ export function WeatherShortlist({highlights,ticker}: {highlights:WeatherHighlig
         return <button type="button" key={g.ticker} aria-current={active ? 'true' : undefined} onClick={()=>review(market)}
           className={'flex min-h-12 min-w-0 flex-wrap items-center justify-between gap-1 rounded-xl border p-2.5 text-left text-xs xl:block '+(active
             ? 'border-sky-300 bg-sky-400/15' : 'border-slate-700 bg-slate-950/50 hover:border-sky-300')}>
-          <span className="block font-semibold text-white">#{i+1} {weatherCityLabel(g.ticker)} · {g.label}</span>
+          <span className="block font-semibold text-white">#{i+1} {weatherCityLabel(g.ticker)} · {g.label}{'date' in g.evidence && ' · '+g.evidence.date}</span>
           <span className="block tabular-nums xl:mt-1"><b className={sideColor(g.lean)}>{g.lean}</b> · {signedNet(g.net)} net</span>
         </button>;
       })}
-    </div> : <p className="text-xs text-slate-300">No current MinuteTemp brackets meet the price and evidence checks.</p>}
+    </div> : <p className="text-xs text-slate-300">No {highlights.ahead?'day-ahead':'current MinuteTemp'} brackets meet the price and evidence checks.</p>}
     <p className="text-xs text-slate-400">Ranked by estimated net edge of at least 3¢. Brackets for the same station and day share one outcome.</p>
   </section>;
 }

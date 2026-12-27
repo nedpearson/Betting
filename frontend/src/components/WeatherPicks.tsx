@@ -2,7 +2,7 @@ import { WeatherGaps } from './WeatherGaps';
 import { CloudSun } from 'lucide-react';
 import { pct, points } from '../oddsReasoning';
 import { weatherCityLabel } from '../marketPresentation';
-import { weatherLeaders, type WeatherItem, type WeatherLine } from '../weatherBoard';
+import { weatherLeaders, type WeatherItem, type WeatherLine, type WeatherWindow, type GapRow } from '../weatherBoard';
 import type { Market } from '../types';
 
 type Review = (market: Market) => void;
@@ -33,10 +33,13 @@ function Comparison({line, review}: {line: WeatherLine; review: Review}) {
   </div>;
 }
 
-export function WeatherPicks({items, review, stations}: {items: WeatherItem[]; review: Review; stations: {event:string; status:string}[]}) {
+export function WeatherPicks({items, review, stations, horizon, onHorizon, boards}: {
+  items: WeatherItem[]; review: Review; stations: {event:string; status:string}[];
+  boards: Record<WeatherWindow, GapRow[]>; horizon: WeatherWindow; onHorizon: (next:WeatherWindow)=>void;
+}) {
   const owner = stations.length > 0;
   if (!items.length && !owner) return null;
-  const gaps = items.flatMap(i => i.gap ? [i.gap] : []);
+  const gaps = boards[horizon], ahead = horizon === 'ahead';
   const { picks, watch } = weatherLeaders(items);
   const count = (status: WeatherItem['status']) => items.filter(i => i.status === status).length;
   const waiting = count('waiting'), conflict = count('conflict'), missing = count('missing');
@@ -45,30 +48,40 @@ export function WeatherPicks({items, review, stations}: {items: WeatherItem[]; r
     missing && missing+' missing a usable estimate or price', waiting && waiting+' loading'].filter(Boolean);
   return <section aria-label="Weather picks" className="space-y-3 rounded-2xl border border-slate-700 bg-[#10171a] p-4 text-slate-200 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-lg font-semibold text-white"><CloudSun className="h-5 w-5 text-sky-300"/>Weather picks</h3>
-      <p className="text-xs text-slate-400">{items.length} open daily high {items.length === 1 ? 'contract' : 'contracts'}</p>
+      <h3 className="flex items-center gap-2 text-lg font-semibold text-white"><CloudSun className="h-5 w-5 text-sky-300"/>Temperature gaps</h3>
+      <div role="group" aria-label="Temperature forecast window" className="flex flex-wrap gap-1 rounded-xl bg-slate-950/70 p-1">
+        {(['live','ahead'] as const).map(key=><button type="button" key={key} aria-pressed={horizon===key}
+          className={'min-h-11 rounded-lg px-2 text-xs font-bold sm:px-4 sm:text-sm '+(horizon===key
+            ? 'bg-sky-200 text-slate-950' : 'text-slate-300 hover:bg-slate-800')}
+          onClick={()=>onHorizon(key)}>{key==='live'?'MinuteTemp today':'Day-ahead'} · {boards[key].length}</button>)}
+      </div>
     </div>
-    <WeatherGaps rows={gaps} review={review}/>
-    {picks.length ? <>
+    <WeatherGaps rows={gaps} review={review} ahead={ahead}/>
+    {!gaps.length && <p className="text-sm text-sky-200">{waiting && !count('checked') ? 'Checking forecasts and prices…'
+      : ahead ? 'No day-ahead gap meets the price and forecast checks.' : 'No qualifying MinuteTemp gap yet.'}
+      {' '}{boards[ahead?'live':'ahead'].length ? 'Switch to '+(ahead?'MinuteTemp today':'Day-ahead')+' to see current gaps.' : 'Prices refresh every 15 seconds while visible.'}</p>}
+    {held.length > 0 && <p className="text-xs leading-relaxed text-amber-200">On hold for conflicting data · {held.join(' · ')}</p>}
+    {picks.length > 0 && <>
       <strong className="block text-sm text-emerald-300">Verified picks · {picks.length}</strong>
       <div className="grid gap-2">{picks.slice(0,3).map(line =>
         <Comparison key={line.market.ticker} line={line} review={review}/>)}</div>
-    </> : <p className="text-xs text-slate-400">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks. Research leans still need validation against settled contracts.'}</p>}
-    {owner && <p className="text-xs leading-relaxed text-slate-300">MinuteTemp today · {stations.map(s => weatherCityLabel(s.event)+' '+s.status).join(' · ')}</p>}
-    {owner && !gaps.length && <p className="text-sm text-sky-200">No qualifying MinuteTemp gap yet. Check Bet details for both prices and the reason for a pass. Prices refresh every 15 seconds while this view is open.</p>}
-    {watch.length > 0 && <>
-      <div>
-        <h4 className="font-semibold text-sky-200">Other forecasts · Research only</h4>
-        <p className="mt-1 text-xs leading-relaxed text-slate-300">One per city, today first. Compare the model’s YES estimate with the Kalshi midpoint before costs.</p>
-      </div>
-      <div className="grid gap-2">{watch.map(line =>
-        <Comparison key={line.market.ticker} line={line} review={review}/>)}</div>
     </>}
-    {held.length > 0 && <p className="text-xs leading-relaxed text-amber-200">On hold for conflicting data · {held.join(' · ')}</p>}
-    <p className="text-xs leading-relaxed text-slate-400">{stats.join(' · ')}</p>
-    {!picks.length && (!items.length || waiting !== items.length) && <details className="text-xs text-slate-300">
-      <summary className="cursor-pointer py-2 font-medium text-sky-200">{gaps.length || watch.length ? 'How the gaps are ranked' : 'Why the list is empty'}</summary>
-      <p className="mt-1 leading-relaxed">We compare YES and NO separately, subtracting the ask, a one-contract fee allowance and 0.5¢ for slippage from the estimated chance of a $1 payout. Only current MinuteTemp station readings with verified settlement terms enter the top five. Each comparison requires all six brackets and matching prices. To appear here, the spread must be at most 3¢ and the model must differ from the price by at least 3¢ after a fee allowance and 0.5¢ slippage. We skip bets against a 90% favorite. Conflicting highs or a sharp disagreement can hold an entire city’s day for review.</p>
-    </details>}
+    <details className="text-xs text-slate-300">
+      <summary className="cursor-pointer py-2 font-medium text-sky-200">{items.length} open daily high {items.length === 1 ? 'contract' : 'contracts'} · Coverage and ranking rules</summary>
+      <div className="mt-2 space-y-2 leading-relaxed">
+        <p>{stats.join(' · ')}</p>
+        <p>Today requires a current MinuteTemp high. Day-ahead uses forecast peaks and measured station errors where available. Each comparison requires six matching brackets and fresh prices. We subtract the quoted ask, an estimated one-contract fee rounded up to the cent and 0.5¢ for slippage. We require at least 3¢ net, a spread no wider than 3¢ and no position against a 90% favorite.</p>
+        {!picks.length && <p className="text-xs text-slate-400">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks. Research leans still need validation against settled contracts.'}</p>}
+        {owner && <p className="text-xs leading-relaxed text-slate-300">MinuteTemp today · {stations.map(s => weatherCityLabel(s.event)+' '+s.status).join(' · ')}</p>}
+        {watch.length > 0 && <>
+          <div>
+            <h4 className="font-semibold text-sky-200">Other forecasts · Research only</h4>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">One per city, today first. Compare the model’s YES estimate with the Kalshi midpoint before costs.</p>
+          </div>
+          <div className="grid gap-2">{watch.map(line =>
+            <Comparison key={line.market.ticker} line={line} review={review}/>)}</div>
+        </>}
+      </div>
+    </details>
   </section>;
 }

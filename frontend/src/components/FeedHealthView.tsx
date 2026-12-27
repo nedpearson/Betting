@@ -1,13 +1,12 @@
 import React from 'react';
 import type { FeedHealth } from '../types';
 import { Database, RefreshCw } from 'lucide-react';
-import { featured } from '../quarterHighlights';
 import { AstraReview } from './AstraReview';
 
 // Keep this fixed sample separate from telemetry, private observations and account data.
 const accessSample = {
   domain: 'market' as const,
-  evidence: ['Synthetic 15-minute market. The only input is a price midpoint. No settlement rule or independent forecast is supplied.'],
+  evidence: ['Synthetic daily high temperature market. The only input is a price midpoint. No settlement rule or independent forecast is supplied.'],
 };
 
 function ResearchCoverage({ minuteTemp }: { minuteTemp?: string }) {
@@ -15,12 +14,12 @@ function ResearchCoverage({ minuteTemp }: { minuteTemp?: string }) {
     <h3 className="text-lg font-semibold text-white">Research coverage</h3>
     <dl className="grid gap-3 sm:grid-cols-3">
       <div>
-        <dt className="font-semibold text-cyan-200">15-minute highlights</dt>
-        <dd>{featured.map(id => id.slice(2, -3)).join(', ')} · Kalshi order books and rules. The star ranks spread and depth. The favorite comes from prices.</dd>
+        <dt className="font-semibold text-cyan-200">Temperature gaps</dt>
+        <dd>Find bets compares YES and NO asks with the daily high forecast. The top five MinuteTemp gaps are ranked by estimated edge after fees and slippage.</dd>
       </div>
       <div>
         <dt className="font-semibold text-white">Research models</dt>
-        <dd>Daily high temperatures and Bitcoin price ranges (KXBTC). These estimates do not qualify 15-minute picks.</dd>
+        <dd>Daily high temperatures and hourly Bitcoin price ranges (KXBTC). Estimates are for research and do not place trades.</dd>
       </div>
       <div>
         <dt className="font-semibold text-white">Other categories</dt>

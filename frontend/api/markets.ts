@@ -160,6 +160,7 @@ export async function fetchLiveKalshiMarkets(): Promise<any[]> {
       yes_sub_title: m.yes_sub_title || null,
       category: cat,
       status: m.status || 'unknown',
+      open_time: m.open_time || null,
       close_time: m.close_time || null,
       yes_bid: yesBid,
       yes_ask: yesAsk,
