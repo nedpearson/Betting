@@ -11,6 +11,7 @@ import { compareExit, priceExit, type ExitBook } from '../src/weatherExit.js';
 export type WatchSignal = {
   ticker: string; side: 'YES' | 'NO'; contracts: number; action: 'HOLD' | 'SELL' | null;
   plan?: 'HOLD' | 'PARTIAL' | 'FULL';
+  trim?: { quantity:number; limit:number; avg:number };
   win: number | null; netBid: number | null; quantity: number; limit: number | null;
   avg: number | null; exitFee: number | null; proceeds: number | null;
   sell: number | null; hold: number | null; at: number; closes: number; reason: string; source: string | null;

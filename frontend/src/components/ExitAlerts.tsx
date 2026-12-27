@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
+import { exitAlertQuote, type AlertSignal } from '../exitAlertQuote';
+import { positionPlan } from '../positionPlan';
+import { positionRisk } from '../portfolioRisk';
+import type { PortfolioHolding } from './usePortfolioHoldings';
+import type { PortfolioSummary } from '../types';
 import type { ReviewInput } from '../weatherExit';
 import { portfolioCount } from './portfolioDisplay';
 
 type ExitAlert = {
-  id: number; at: string; kind: 'SELL' | 'EXIT' | 'FULL' | 'REVIEW'; ticker: string;
+  id: number; at: string; kind: 'SELL' | 'TRIM' | 'EXIT' | 'FULL' | 'REVIEW'; ticker: string;
   plan?: string; contracts?: number; side: 'YES' | 'NO'; confirmed?: string; win?: number; netBid?: number | null;
 };
-type Signal = {
-  plan?: string;
-  ticker: string; side: 'YES' | 'NO'; at: number; closes: number; action: string | null;
+type Signal = AlertSignal & {
   source: string | null; win: number | null; netBid: number | null; exitFee: number | null;
-  quantity: number; contracts: number; limit: number | null; avg: number | null;
 };
 export type Monitor = {
   signals: Signal[];
@@ -23,34 +25,54 @@ const supported = () => 'Notification' in window && 'serviceWorker' in navigator
 const cents = (usd: number) => Number((usd * 100).toFixed(2)) + '¢';
 const timestamp = (iso: string) => new Date(iso).toLocaleTimeString('en-US',{ timeZoneName:'short' });
 const valid = (a: ExitAlert) => a && typeof a.ticker === 'string' && ['YES','NO'].includes(a.side) &&
-  ['SELL','EXIT','FULL','REVIEW'].includes(a.kind) && Number.isFinite(Date.parse(a.at));
+  ['SELL','TRIM','EXIT','FULL','REVIEW'].includes(a.kind) && Number.isFinite(Date.parse(a.at));
 
 // A trigger is a historical event. Only a matching, current snapshot can
 // provide a quantity and limit. Never reuse order instructions from an alert.
 export function actionableExit(s: Signal, now: number) {
-  if (!s || typeof s.ticker !== 'string' || !['YES','NO'].includes(s.side)) return false;
-  const ny = s.ticker === 'KXHIGHNY-26DEC26-B46.5' && s.side === 'NO';
-  const age = now - s.at;
-  return (ny || (s.action === 'SELL' && s.quantity === s.contracts)) &&
-    [s.at,s.closes,s.quantity,s.contracts,s.limit,s.avg].every(Number.isFinite) &&
-    age >= 0 && age < 34000 && s.closes > now + 1000 &&
-    s.quantity > 0 && s.quantity <= s.contracts && Math.abs(s.quantity * 100 - Math.round(s.quantity * 100)) < 1e-6 &&
-    s.limit > 0 && s.limit <= s.avg + 1e-9 && s.avg < 1;
+  return !!exitAlertQuote(s,now);
 }
 
 export function currentAlerts(monitor: Monitor, now: number) {
-  const fresh = (monitor.signals || []).filter(s => actionableExit(s, now));
-  return fresh.filter(s => monitor.alerts.some(a => valid(a) && a.ticker === s.ticker && a.side === s.side &&
-    a.kind !== 'REVIEW' && (a.kind !== 'SELL' || s.action === 'SELL') &&
-    Date.parse(a.at) <= now && now - Date.parse(a.at) < 34000));
+  return monitor.signals.filter(s => {
+    const q = exitAlertQuote(s,now);
+    return q && monitor.alerts.some(a => valid(a) && a.ticker === s.ticker && a.side === s.side &&
+      a.kind === q.kind && Date.parse(a.at) <= now && now - Date.parse(a.at) < 34000);
+  });
 }
 
-function Offer({s}: {s:Signal}) {
+// The account or local bids can change between independent polls. Withhold
+// instructions until both snapshots agree on the live risk plan.
+export function matchingOffers(signals:Signal[], holdings:PortfolioHolding[], account:PortfolioSummary|null, now:number) {
+  if (!signals.some(s=>actionableExit(s,now)) || !account ||
+      holdings.length !== account.open_positions_count || !positionRisk(account,now)) return [];
+  const plan = positionPlan(holdings,now,'protect');
+  return signals.filter(s => {
+    const q = exitAlertQuote(s,now);
+    if (!q) return false;
+    const i = holdings.findIndex(h => h.bet.ticker === s.ticker);
+    const h = holdings[i];
+    if (!h || h.closed || h.resting || h.bet.side?.toUpperCase() !== s.side || h.bet.contracts !== s.contracts) return false;
+    const liquidity = q.kind === 'EXIT' || q.kind === 'FULL';
+    const sale = liquidity ? h.offset : plan?.steps[i]?.sale;
+    if (!liquidity && (h.settlement?.chance == null || h.exit.pnl == null ||
+        !('proceeds' in h.exit) || h.exit.proceeds <= s.contracts*h.settlement.chance)) return false;
+    return sale?.type === 'offer' && sale.quantity === q.quantity && sale.sellLimit === q.limit &&
+      Math.abs(sale.avgSell-q.avg)<1e-9 && sale.at <= now && now-sale.at < 25000;
+  });
+}
+
+function Offer({s,now}: {s:Signal;now:number}) {
+  const q = exitAlertQuote(s,now);
+  if (!q) return null;
+  const label = q.kind === 'TRIM' ? 'Partial exit plan' : q.kind === 'SELL' ? 'Full exit plan'
+    : q.kind === 'FULL' ? 'Full exit available' : 'Partial exit available';
   return <>
-    <strong>{s.action === 'SELL' ? 'SELL' : s.quantity === s.contracts ? 'Full exit available' : 'Partial exit available'} · {s.ticker}</strong>
-    <p>Sell up to {portfolioCount(s.quantity)} {s.side} contracts at a limit of {cents(s.limit)} or higher.
-      Estimated average {cents(s.avg)} before fees.</p>
-    {s.action === 'SELL' && s.netBid != null && s.win != null && <p>
+    <strong>{label} · {s.ticker}</strong>
+    <p>Sell up to {portfolioCount(q.quantity)} {s.side} contracts at a limit of {cents(q.limit)} or higher.
+      Estimated average {cents(q.avg)} before fees.</p>
+    {q.kind === 'TRIM' && <p>Keep {portfolioCount(s.contracts-q.quantity)} {s.side} contracts.</p>}
+    {q.kind === 'SELL' && s.netBid != null && s.win != null && <p>
       Net bid {cents(s.netBid)} vs. {cents(s.win)} expected at settlement ({s.source}). Estimated fee ${s.exitFee?.toFixed(4)}.
     </p>}
     <p>Checked {timestamp(new Date(s.at).toISOString())}. Verify bids, fees and remaining contracts on Kalshi. Fills can change.</p>
@@ -63,7 +85,7 @@ async function save(watch: 'subscribe'|'unsubscribe', sub: PushSubscription) {
     credentials:'same-origin', signal:AbortSignal.timeout(12000),
     body: JSON.stringify(watch === 'subscribe' ? {subscription: sub.toJSON()} : {endpoint: sub.endpoint}),
   });
-  if (!res.ok) throw Error();
+  if (!res.ok || (await res.json())?.ok !== true) throw Error();
 }
 
 function BrowserPush({ publicKey }: {publicKey:string|null}) {
@@ -78,7 +100,7 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
     }).catch(() => {});
     return () => { active = false; };
   },[]);
-  if (!supported()) return <p>Web Push is unavailable here. Try a supported browser or the installed app.</p>;
+  if (!supported()) return <p>Web Push is unavailable here. Open this link in your regular browser or the installed app.</p>;
   async function change(enable: boolean) {
     setBusy(true);
     setNotice('');
@@ -90,7 +112,7 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
         setNotice('Browser alerts disabled on this device.');
       } else if (enable && publicKey) {
         // Never prompt during a poll, reload or background refresh.
-        if (await Notification.requestPermission() !== 'granted') {
+        if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
           setNotice('Allow notifications for this site in your browser settings to receive alerts.');
           return;
         }
@@ -108,7 +130,9 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
     } finally { setBusy(false); }
   }
   return <div className="space-y-2">
-    <p>Browser alerts may show contract and price details on your lock screen. Enable them only on a private device.</p>
+    <p className="text-sm font-semibold text-zinc-100">Browser alerts</p>
+    <p>Use a private device. Notifications may show the contract, quantity and price on your lock screen.</p>
+    {Notification.permission === 'denied' && <p className="text-amber-200">Notifications are blocked. Open site settings next to the address bar, allow notifications and reload.</p>}
     <div className="flex flex-wrap gap-2">
       {publicKey && <button type="button" className={button} disabled={busy} onClick={() => void change(true)}>
         {sub ? 'Refresh browser alerts' : 'Enable browser alerts'}
@@ -150,7 +174,10 @@ export function confirmedReview(monitor:Monitor|null, input:ReviewInput, now:num
   return message ? { action, at:Date.parse(message.at), why:withoutRule(message.confirmed.slice(prefix.length)) } : null;
 }
 
-export function ExitAlerts({monitor,setMonitor}:{monitor:Monitor|null;setMonitor:(m:Monitor|null)=>void}) {
+export function ExitAlerts({monitor,setMonitor,holdings,account}:{
+  monitor:Monitor|null;setMonitor:(m:Monitor|null)=>void;holdings:PortfolioHolding[];account:PortfolioSummary|null;
+}) {
+  const [expanded,setExpanded] = useState(() => new URLSearchParams(location.search).get('alerts') === '1');
   const [now,setNow] = useState(Date.now);
   const [failed,setFailed] = useState(false);
   useEffect(() => {
@@ -189,24 +216,25 @@ export function ExitAlerts({monitor,setMonitor}:{monitor:Monitor|null;setMonitor
   const age = now - Date.parse(monitor.checkedAt || '');
   const alerts = monitor.alerts.filter(valid).sort((a,b) => Date.parse(b.at)-Date.parse(a.at));
   const active = monitor.enabled && age >= -5000 && age < 45000;
-  const checked = monitor.signals.filter(s => s.action && now - s.at < 34000 && s.closes > now).length;
-  const fresh = active ? currentAlerts(monitor,now) : [];
-  const ongoing = monitor.signals.filter(s => active && actionableExit(s,now) && !fresh.includes(s));
-  return <div className="space-y-2 px-3 pb-3 text-xs leading-relaxed text-zinc-300 sm:px-5">
+  const checked = monitor.signals.filter(s => s.plan && s.at <= now && now - s.at < 34000 && s.closes > now).length;
+  const matching = active ? matchingOffers(monitor.signals,holdings,account,now) : [];
+  const fresh = currentAlerts({...monitor,signals:matching},now);
+  const ongoing = matching.filter(s => !fresh.includes(s));
+  return <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-xs leading-relaxed text-zinc-300 [overflow-wrap:anywhere] sm:px-5">
     <div aria-live="polite">
       {fresh.map(s => <div key={s.ticker} className="rounded-lg border border-amber-300/40 bg-amber-300/10 p-2 text-amber-100">
-        <Offer s={s} />
+        <Offer s={s} now={now} />
       </div>)}
     </div>
-    <details>
-      <summary className="cursor-pointer font-medium text-sky-200">Exit alerts · {!monitor.enabled ? 'Paused' : active
+    <details open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm font-medium text-sky-200">Exit alerts · {!monitor.enabled ? 'Paused' : active
         ? checked + ' of ' + monitor.positions + ' evaluated at ' + timestamp(monitor.checkedAt) : 'Waiting for a recent check'} · Browser settings</summary>
       <div className="mt-2 space-y-2 rounded-lg border border-zinc-800 p-3">
-        <p>Checks run every 15 seconds. A HOLD changes to SELL when bids for the entire position beat its modeled payout after fees. Orders are manual.</p>
+        <BrowserPush publicKey={monitor.publicKey} />
+        <p>Checked every 15 seconds. When the full sale starts to beat holding after fees, alerts use the quantity and limit from Reduce risk. A HOLD plan sends no sale alert. All orders are manual.</p>
         {active && checked < monitor.positions && <p className="text-amber-200">Some positions are waiting for verified data or have an open order. No SELL alert until verified.</p>}
         <p>Automatic Astra reviews today · {monitor.reviews} of 3 (Central time). The first eligible plan and changes between hold, partial and full exit share this cap with exit alerts.</p>
-        {ongoing.map(s => <div key={s.ticker} className="rounded-md bg-zinc-900 p-2"><Offer s={s} /></div>)}
-        <BrowserPush publicKey={monitor.publicKey} />
+        {ongoing.map(s => <div key={s.ticker} className="rounded-md bg-zinc-900 p-2"><Offer s={s} now={now} /></div>)}
         {alerts.length > 0 && <div className="border-t border-zinc-800 pt-2">
           <p className="font-medium text-zinc-200">Recent activity · Historical alerts require a fresh quote</p>
           {alerts.slice(0,10).map(a => <p key={a.id}>{new Date(a.at).toLocaleString()} · {a.ticker} · {a.kind}

@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 const code = await build({entryPoints:['src/components/ExitAlerts.tsx'],bundle:true,write:false,jsx:'automatic',platform:'node',format:'esm'});
 const {actionableExit,currentAlerts,confirmedReview,policyReview} = await import('data:text/javascript;base64,'+Buffer.from(code.outputFiles[0].text).toString('base64'));
 const now = Date.parse('2026-12-27T04:01:00Z');
-const signal = {at:now-1000,closes:now+60000,ticker:'KXHIGHCHI-26DEC27-B12.5',side:'YES',action:'SELL',
+const signal = {at:now-1000,closes:now+60000,ticker:'KXHIGHCHI-26DEC27-B12.5',side:'YES',action:'SELL',plan:'FULL',
   contracts:6.12,quantity:6.12,avg:.62,limit:.57};
 const alert = {at:new Date(now-20000).toISOString(),kind:'SELL',ticker:signal.ticker,side:signal.side,quantity:8,limit:.61};
 test('a fresh alert always takes quantity and limit from a current, executable matching signal',()=>{
@@ -20,7 +20,7 @@ test('a fresh alert always takes quantity and limit from a current, executable m
     assert.deepEqual(display({},patch),[]);
 });
 test('partial bids are actionable only for the specific New York NO holding',()=>{
-  const ny={...signal,ticker:'KXHIGHNY-26DEC26-B46.5',side:'NO',quantity:2.51,action:'HOLD'};
+  const ny={...signal,ticker:'KXHIGHNY-26DEC26-B46.5',side:'NO',quantity:2.51,action:'HOLD',plan:undefined};
   assert.equal(actionableExit(ny,now),true);
   assert.equal(actionableExit({...ny,ticker:'KXHIGHNY-26DEC27-B46.5'},now),false);
   assert.equal(actionableExit({...ny,side:'YES'},now),false);
@@ -74,4 +74,14 @@ test('a dated strategy review survives a price tick but not a stale signal, new 
     assert.equal(reviewed(patch),null);
   for (const change of [{at:new Date(now-86400000).toISOString()},{side:'YES'},{contracts:1},{plan:'FULL'},
     {confirmed:'Confirmation unavailable.'},{confirmed:'SELL · Wrong. · VALUE'}]) assert.equal(reviewed({},change),null);
+});
+
+test('an old full-sale alert never becomes a fresh trim, and a protected hold is silent',()=>{
+  const partial={...signal,plan:'PARTIAL',trim:{quantity:2,limit:.68,avg:.70}};
+  const display=(s,kind='TRIM')=>currentAlerts({signals:[s],alerts:[{...alert,kind}]},now);
+  assert.deepEqual(display(partial),[partial]);
+  assert.deepEqual(display(partial,'SELL'),[]);
+  assert.deepEqual(display(signal),[]);
+  for (const patch of [{plan:'HOLD'},{plan:undefined},{trim:null},{action:'HOLD'}])
+    assert.deepEqual(display({...partial,...patch}),[]);
 });

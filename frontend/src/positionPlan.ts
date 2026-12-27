@@ -1,6 +1,6 @@
 import { scenarioRange, type ScenarioRow } from './portfolioScenarios.ts';
 import { protectedTrim, priceReduction } from './reductionPlan.ts';
-import type { PositionOffset } from './positionOffset.ts';
+import { positionOffset, type PositionOffset } from './positionOffset.ts';
 import type { ExitBook } from './weatherExit.ts';
 
 export type PlanMode = 'protect' | 'value' | 'exit';
@@ -94,5 +94,24 @@ export function positionPlan(input: PlanInput[], now: number, mode:PlanMode = 'p
   const withFills = scenarios.map((row,i) => ({ ...row, sale:steps[i].sale }));
   const after = scenarioRange(withFills,now);
   if (!after || (mode === 'protect' && after.worst < before.worst)) return null;
-  return {before, after, steps, boundsOnly};
+
+  // A limit protects the marginal price, not the quoted average. Reprice the
+  // same quantities as one fill per limit, including fees and balance rounding.
+  let limitRows: typeof withFills | undefined;
+  for (const [i, { sale }] of withFills.entries()) {
+    if (!sale) continue;
+    const { position, book, closed, resting } = input[i];
+    const side = sale.side === 'YES' ? 'yes' : 'no';
+    if (!book?.[side]?.length) return null;
+    if (book[side][0][0] === sale.sellLimit) continue;
+    const atLimit = positionOffset(position, {
+      ...book, [side]: [[sale.sellLimit, sale.quantity]],
+    }, now, closed, resting);
+    if (atLimit.type !== 'offer' || atLimit.quantity !== sale.quantity) return null;
+    limitRows ??= [...withFills];
+    limitRows[i] = { ...withFills[i], sale: atLimit };
+  }
+  const atLimits = limitRows ? scenarioRange(limitRows,now) : after;
+  if (!atLimits || (mode === 'protect' && atLimits.worst < before.worst)) return null;
+  return {before, after, atLimits, steps, boundsOnly};
 }

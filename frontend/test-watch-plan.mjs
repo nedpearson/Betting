@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { changes } from './api/_watch_rules.ts';
 import { build } from 'esbuild';
 import { priceWeatherContract } from './src/weatherOdds.ts';
 
@@ -110,9 +111,9 @@ test('a stale, missing, mixed, incompletely priced or resting sibling cannot cre
   await blocked();
   f.positions[1].position_fp='-4.25';
   f.orders=[{ticker:second}];
-  await blocked();
+  assert.deepEqual(await run(),[]);
   f.orders=[{ticker:event+'-T42'}];
-  await blocked();
+  assert.deepEqual(await run(),[]);
   f.orders=[{ticker:'KXHIGHNY-28JAN16-T42'}];
   assert.equal((await run())[0].plan,'PARTIAL');
 });
@@ -123,4 +124,23 @@ test('disputed forecasts keep liquidity signals with no plan classification',asy
   const rows=await run();
   assert.equal(rows.length,2);
   assert.ok(rows.every(s=>s.action===null && s.limit===.52 && !('plan' in s)));
+});
+
+test('the live HOLD flip prices only the protective trim and defers every alert while a sibling order rests',async t=>{
+  const f=setup(t);
+  const check=async prev=>changes(prev,await liveSignals({}),now);
+  const start=await check({});
+  f.books[first].no=[[.73,4],[.67,6]];
+  f.orders=[{ticker:event+'-T42'}];
+  const pending=await check(start.previous);
+  assert.deepEqual(pending.notices,[]);
+  assert.deepEqual(pending.signals,[]);
+  f.orders=[];
+  const clean=await check(pending.previous);
+  assert.deepEqual(clean.notices.map(n=>n.kind),['TRIM','REVIEW']);
+  const {quantity,limit,avg} = clean.notices[0].trim;
+  assert.deepEqual([quantity,limit],[3.85,.73]);
+  assert.ok(Math.abs(avg-.73)<1e-12);
+  assert.equal(clean.signals[0].limit,.67);
+  assert.deepEqual((await check(clean.previous)).notices,[]);
 });

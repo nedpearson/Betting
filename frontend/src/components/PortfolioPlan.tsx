@@ -41,8 +41,10 @@ export function PortfolioPlan({holdings,account,labels,monitor}:Props) {
   if (!plan) return <div role="status" className="rounded-xl border border-amber-200/25 p-4 text-sm text-amber-100">
     Portfolio plan paused. Refresh My Bets for a complete, recent account snapshot with matching sizes, costs and fees.
   </div>;
-  const {before,after,steps,boundsOnly} = plan;
+  const {before,after,atLimits,steps,boundsOnly} = plan;
   const exits = steps.filter(s => s.sale).length;
+  const showLimits = (['worst','best','bestIfPendingLose'] as const).some(key =>
+    after[key] != null && resultCents(after[key]) !== resultCents(atLimits[key]));
   const policies = steps.map(({sale,action},i) => {
     const {bet,book} = holdings[i];
     if (mode !== 'protect' || !monitor || !bet.side) return null;
@@ -69,12 +71,17 @@ export function PortfolioPlan({holdings,account,labels,monitor}:Props) {
         <div className="grid grid-cols-[1.3fr_1fr_1fr] gap-1 px-2 text-xs text-zinc-400 sm:px-3">
           <span>P&amp;L after fees</span><span className="text-right">Worst case</span><span className="text-right">Best case</span>
         </div>
-        <Range title="Hold all" range={before}/>
-        <Range title={partial ? 'Shown fills only' : 'After fills'} range={after} highlight/>
+        <Range title="Hold all · no fills" range={before}/>
+        {!!exits && <Range title="At quoted bids" range={after} highlight/>}
+        {showLimits && <Range title="At sell limits" range={atLimits}/>}
+        {!!exits && <p className="px-2 pt-1 text-xs text-zinc-400 sm:px-3">
+          {showLimits ? 'Both sale rows assume the full shown quantities fill, at current bids or at each minimum price.'
+            : 'The estimate assumes all shown quantities fill at current bids.'} Partial fills change the range.
+        </p>}
       </div>
       <div className="space-y-1 text-sm text-zinc-300">
         <p className="font-semibold text-zinc-100">{exits ? <>
-          {money(after.proceeds)} cash back after {money(after.fees)} in estimated sale fees
+          At quoted bids · {money(after.proceeds)} cash back after {money(after.fees)} in estimated sale fees
         </> : 'No sale in this plan right now'}</p>
         {!!exits && <p>Change in worst case <Result n={after.worst-before.worst}/> · Best case <Result n={after.best-before.best}/></p>}
         <p className="text-xs leading-relaxed text-zinc-400">{mode==='protect'
@@ -105,7 +112,7 @@ export function PortfolioPlan({holdings,account,labels,monitor}:Props) {
             </> : <strong className={action==='HOLD'?'text-sky-200':'text-zinc-300'}>{action==='HOLD' ? 'HOLD '+count(bet.contracts)+' '+bet.side?.toUpperCase() : action} · No order</strong>}
           </div>
           <div className="space-y-1 text-xs leading-relaxed text-zinc-300">
-            <p>{reason}{change != null && <> Modeled P&amp;L change <Result n={change}/>.</>}</p>
+            <p>{reason}{change != null && <> Modeled P&amp;L change at quoted bids <Result n={change}/>.</>}</p>
             {sale && <p className="text-zinc-400">Instead, <strong className="text-zinc-200">BUY {count(sale.quantity)} {sale.opposite} at {cents(sale.buyLimit)} or lower</strong> only if Kalshi confirms the offset. Never do both.</p>}
             {policies[i] && <p className="text-sky-200">Astra reviewed this strategy at {policies[i]} · Size and limit updated locally.</p>}
           </div>
@@ -115,7 +122,7 @@ export function PortfolioPlan({holdings,account,labels,monitor}:Props) {
     <details className="text-xs leading-relaxed text-zinc-400">
       <summary className="cursor-pointer font-medium text-sky-200">How to use these limits and read the totals</summary>
       <p className="mt-2">Open the exact bracket. Select contracts, check open orders and enter the displayed quantity and limit. Confirm the remaining size and fees in Kalshi. If using the opposite side, verify available cash and that the preview reduces this position. Never round up. Refresh after any fill.</p>
-      <p className="mt-1">Cash back includes returned stake. P&amp;L covers the positions listed, including their realized results and paid fees once, with one winning bracket per verified city and day. It assumes normal $1 settlement, no other trades and fills at the displayed bids. A limit can fill at a different average or only partly.</p>
+      <p className="mt-1">Cash back includes returned stake. P&amp;L covers the positions listed, including their realized results and paid fees once, with one winning bracket per verified city and day. It assumes normal $1 settlement and no other trades. The sell-limit estimate uses one fill per order at its minimum price. Actual fills and fees can change.</p>
       <p className="mt-1">Astra reviews the first eligible risk plan and changes between hold, partial and full exits, up to three automatic requests per Central day. Position sizes stay private. My Bets recalculates quantities, limit prices and scenarios from current bids. No new exposure is added.</p>
     </details>
   </section>;

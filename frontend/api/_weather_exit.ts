@@ -128,6 +128,7 @@ export async function weatherExit(req: any, res: any) {
       throw Error('Unverified active market');
 
     const book = exitBook(ticker, m.close_time, depth, event, standard);
+    if (uncertainWaiver(m, now)) book.feeRate = null;
     const group = weatherGroup(plan, event, now);
     return res.status(200).json(group ? { ...book, group } : book);
   } catch {
@@ -144,6 +145,11 @@ function timestamp(value: unknown) {
     return NaN;
   const day = value.slice(0, 10), parsed = Date.parse(day);
   return Number.isFinite(parsed) && new Date(parsed).toISOString().startsWith(day) ? Date.parse(value) : NaN;
+}
+
+// Do not substitute standard fees during a waiver of unknown scope.
+function uncertainWaiver(m: any, now: number) {
+  return m.fee_waiver_expiration_time != null && !(timestamp(m.fee_waiver_expiration_time) <= now);
 }
 
 function binaryTerms(m: any, ticker: string) {
@@ -195,9 +201,7 @@ export async function positionExit(req: any, res: any) {
     if (now >= closes) return res.status(409).json({ error: 'Market closed' });
     if (now - Math.min(listing.at, parent.at, depth.at) >= 5000) throw Error('Stale market');
     const book = exitBook(ticker, m.close_time, depth, event, standard);
-    // Do not substitute standard fees during a waiver of unknown scope.
-    if ([m, nested].some(row => row.fee_waiver_expiration_time != null &&
-        !(timestamp(row.fee_waiver_expiration_time) <= now))) book.feeRate = null;
+    if ([m, nested].some(row => uncertainWaiver(row, now))) book.feeRate = null;
     return res.status(200).json(book);
   } catch {
     return res.status(502).json({ error: 'Could not verify an active market and fresh Kalshi bids.' });

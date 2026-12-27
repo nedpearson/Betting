@@ -98,7 +98,7 @@ export async function liveSignals(req: any): Promise<{
   const forecasts = new Map<string, Promise<any>>();
   const holdings = active.map(({ position: p }) => ({ ticker: p.ticker, side: p.side.toUpperCase() }));
   const reads = await Promise.all(active.map(async ({ position, event }) => {
-    if (resting.has(position.ticker)) return null;
+    if (blocked.has(event)) return null;
     if (!forecasts.has(event)) forecasts.set(event, forecastFor(event, token));
     const [weather, book] = await Promise.all([forecasts.get(event), collect(position.ticker, token, false)]);
     return { weather, book };
@@ -130,7 +130,11 @@ export async function liveSignals(req: any): Promise<{
     const plan = positionPlan(siblings.map(row => row.input), now, 'protect');
     if (!plan || plan.boundsOnly || plan.steps.some(s => s.action !== 'HOLD' && !s.sale)) continue;
     for (const [i, step] of plan.steps.entries()) {
-      siblings[i].signal.plan = !step.sale ? 'HOLD' : step.sale.remaining > 0 ? 'PARTIAL' : 'FULL';
+      const { signal } = siblings[i];
+      signal.plan = !step.sale ? 'HOLD' : step.sale.remaining > 0 ? 'PARTIAL' : 'FULL';
+      if (step.sale?.remaining > 0) {
+        signal.trim = { quantity:step.sale.quantity, limit:step.sale.sellLimit, avg:step.sale.avgSell };
+      }
     }
   }
   return { holdings, signals };

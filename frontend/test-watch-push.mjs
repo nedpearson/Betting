@@ -9,7 +9,7 @@ const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123:APA91b-example';
 const device = { endpoint, keys: { auth:randomBytes(16).toString('base64url'), p256dh:createKeys().publicKey } };
 const now = Date.parse('2026-12-27T04:01:02.250Z');
 const signal = { id:5, ticker:'KXHIGHCHI-26DEC27-B45.5', side:'YES', quantity:5.21, contracts:5.21,
-  kind:'SELL', action:'SELL', at:now-2000, closes:now+90000, limit:.3925, avg:.46,
+  kind:'SELL', plan:'FULL', action:'SELL', at:now-2000, closes:now+90000, limit:.3925, avg:.46,
   hold:22, sell:24, reason:'private', win:.4, netBid:.45 };
 
 test('accept browser push services only and retain just the subscription keys', () => {
@@ -65,7 +65,7 @@ test('fresh SELL sends only the time, size, side and marginal limit with a short
 
 test('NY partial and full liquidity are separate from an actual SELL and expire by close', async t=>{
   const {sent,send}=harness(t);
-  const ny={ticker:'KXHIGHNY-26DEC26-B46.5',side:'NO',action:'HOLD',kind:'EXIT',quantity:1.5,closes:now+2700};
+  const ny={ticker:'KXHIGHNY-26DEC26-B46.5',side:'NO',action:'HOLD',plan:undefined,kind:'EXIT',quantity:1.5,closes:now+2700};
   await send(ny);
   await send({...ny,kind:'FULL',quantity:signal.contracts});
   await send({...ny,kind:'FULL'});
@@ -93,4 +93,19 @@ test('purge only 404 and 410 and isolate transient delivery failures', async t=>
   await send({},[404,410,429,503,0].map(code=>({...device,endpoint:endpoint+'-'+code})));
   assert.equal(sent.length,5);
   assert.deepEqual(removed.sort(),[endpoint+'-404',endpoint+'-410']);
+});
+
+test('push only publishes the protected size and repriced limit on a partial plan',async t=>{
+  const {sent,send}=harness(t);
+  const trim={quantity:1.11,limit:.50,avg:.52};
+  const partial={plan:'PARTIAL',kind:'TRIM',trim};
+  for (const patch of [{plan:'HOLD'},{plan:undefined},{plan:'PARTIAL',trim},{...partial,trim:undefined},
+    {...partial,trim:{...trim,quantity:signal.contracts}},{...partial,trim:{...trim,limit:.3}},
+    {...partial,trim:{...trim,avg:.40}},{...partial,trim:{...trim,quantity:1.111}}]) await send(patch);
+  assert.equal(sent.length,0);
+  await send(partial);
+  assert.equal(sent.length,1);
+  assert.match(sent[0].payload.title,/Partial exit plan/);
+  assert.match(sent[0].payload.body,/1.11 YES.*50¢/);
+  assert.doesNotMatch(sent[0].payload.body,/5\.21|39\.25/);
 });
