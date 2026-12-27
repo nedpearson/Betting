@@ -3,6 +3,7 @@ import { holdingBasis, type SettlementInput } from './holdingMath.ts';
 export type ExitBook = {
   ticker: string; fetched_at: string; close_time: string; feeRate: number | null;
   yes: [number, number][]; no: [number, number][];
+  group?: { event: string; outcomes: string[] };
 };
 
 export type ReviewInput = { ticker: string; side: 'YES' | 'NO'; win: number; netBid: number | null };

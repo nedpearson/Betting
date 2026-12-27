@@ -1,6 +1,8 @@
 import { cityForTicker, climateDay, localDay } from '../weatherOdds';
 import { OffsetOption } from './OffsetOption';
-import { ExitAlerts } from './ExitAlerts';
+import { useState } from 'react';
+import { ExitAlerts, confirmedReview, type Monitor } from './ExitAlerts';
+import { PortfolioPlan } from './PortfolioPlan';
 import type { PortfolioSummary } from '../types';
 import { weatherCityLabel } from '../marketPresentation';
 import { pct } from '../oddsReasoning';
@@ -82,6 +84,9 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
     return input ? [{ input, conditional: !!h.scenario, label: [h.label.name, h.label.date].filter(Boolean).join(' · ') }] : [];
   });
   const astra = useExitReviews(inputs);
+  const [monitor,setMonitor] = useState<Monitor|null>(null);
+  const labels = new Map(rows.map(h => [h.bet.ticker, { ...h.label,
+    review: h.choice && (confirmedReview(monitor,h.choice.input,h.now) ?? astra.get(h.choice.input)) }]));
   if (!rows.length) return null;
   const complete = account.status === 'verified_live' && account.positions_complete === true &&
     account.positions.length === account.open_positions_count &&
@@ -95,7 +100,9 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
   const priced = rows.filter(h => h.exit.pnl !== null).length;
   const comparable = rows.filter(h => h.exit.pnl !== null && h.settlement?.expected != null);
   const estimated = rows.filter(h => h.settlement?.expected != null).length;
-  return <section className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900/50 [overflow-wrap:anywhere]">
+  return <>
+    <PortfolioPlan holdings={holdings} account={account} labels={labels} monitor={monitor}/>
+    <section className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900/50 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5 sm:py-4">
       <div>
         <h3 className="text-base font-semibold tracking-tight sm:text-lg">Your live weather positions</h3>
@@ -109,7 +116,8 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
         <span className="text-xs text-zinc-400">Paid · 90s apart<br/>Up to 12 requests</span>
       </div>
     </div>
-    <ExitAlerts />
+    <ExitAlerts monitor={monitor} setMonitor={setMonitor} />
+    <p className="px-3 pb-3 text-xs text-zinc-400 sm:px-5">The table below compares holding with a full sale. A partial exit in the plan above can reduce downside even when holding has a higher modeled value.</p>
     {inputs.some(c => c.conditional) && <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">
       The day-ahead model and market disagree by at least 25 points on a bracket. Astra can compare that city as a what-if only.
       See scan history for those results. They stay out of live recommendations and totals.
@@ -130,7 +138,7 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
         {rows.map((h, i) => {
           const { link, label } = h;
           const { settlement, bet, exit, choice } = h;
-          const review = choice && astra.get(choice.input);
+          const review = labels.get(bet.ticker)?.review;
           const partial = 'available' in exit && exit.available > 0;
           return <tr key={bet.ticker + '-' + i} className={grid + (link ? ' cursor-pointer hover:bg-sky-300/5' : '')}
             onClick={e => {
@@ -212,5 +220,6 @@ export function WeatherPositionsTable({ holdings, account }: { holdings: Portfol
       <p className="mt-1">Astra reviews up to 48 eligible positions per scan. It receives only the ticker, side, modeled win probability and net bid per contract.
         When inputs change or the review expires, the live model takes over. Hiding this page stops future scans.</p>
     </details>
-  </section>;
+  </section>
+  </>;
 }

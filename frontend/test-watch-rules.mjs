@@ -37,3 +37,21 @@ test('batch exports exactly four approved fields and never more than 12 contract
   assert.equal(rows.length,12);
   assert.deepEqual(reviewBody(rows).positions[0],{ticker:'KXHIGHCHI-26DEC26-T30',side:'NO',win:.40,netBid:.39});
 });
+
+test('first plan and direction changes use one complete group without charging for bid ticks or outages',()=>{
+  const a={...s,plan:'PARTIAL'}, b={...s,plan:'HOLD',ticker:'KXHIGHCHI-26DEC26-B46.5'};
+  const snapshot = (signals) => ({holdings:[a,b],signals});
+  const first=changes({},snapshot([a,b]),now);
+  assert.deepEqual(first.notices.map(n=>n.kind),['REVIEW','REVIEW']);
+  assert.deepEqual(reviewBody(first.notices).positions.map(Object.keys),[a,b].map(()=>['ticker','side','win','netBid']));
+  const outage=changes(first.previous,snapshot([{...a,plan:undefined}]),now);
+  assert.deepEqual(outage.notices,[]);
+  const stable=changes(outage.previous,snapshot([{...a,limit:.38},b]),now);
+  assert.deepEqual(stable.notices,[]);
+  const trim=changes(stable.previous,snapshot([{...a,plan:'HOLD'},b]),now);
+  assert.equal(trim.notices.length,2);
+  const full=changes(trim.previous,snapshot([{...a,action:'SELL',plan:'FULL',win:.3},b]),now);
+  assert.deepEqual(full.notices.map(n=>n.kind),['SELL','REVIEW']);
+  assert.deepEqual(changes({},snapshot([a]),now).notices,[]);
+  assert.deepEqual(changes({},snapshot([a,{...b,win:null}]),now).notices,[]);
+});

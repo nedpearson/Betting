@@ -30,11 +30,16 @@ test('require a fresh production challenge, publish before one authorized confir
   Object.assign(process.env,{BOI_AUTH_URL:'https://test-project.supabase.co',BOI_AUTH_PUBLISHABLE_KEY:'fixture',
     BOI_MEMBER_GATE:randomBytes(32).toString('hex'),BOI_AI_REVIEW_ENABLED:'true',OPENAI_API_KEY:key,VERCEL_ENV:'preview'});
   const calls=[],inputs=[],confirmed=[];
-  let active=true,charge=true;
+  let active=true,charge=true,firstPlan=false;
   global.feed=async()=>{
     calls.push('feed');
     const row={ticker,side:'NO',win:.21,netBid:.44,action:'SELL',at:Date.now(),closes:Date.now()+45000,
       quantity:9,contracts:9,limit:.41,avg:.45,hold:2,sell:3};
+    if (firstPlan) {
+      Object.assign(row,{action:'HOLD',win:.70,plan:'PARTIAL'});
+      const sibling={...row,ticker:'KXHIGHCHI-27JAN01-B32.5',contracts:3,quantity:3,plan:'HOLD'};
+      return {holdings:[row,sibling],signals:[row,sibling]};
+    }
     return {holdings:[row],signals:[row]};
   };
   global.push=async()=>{calls.push('push');};
@@ -43,7 +48,9 @@ test('require a fresh production challenge, publish before one authorized confir
     if (url==='https://api.openai.com/v1/responses'){
       calls.push('astra');inputs.push(JSON.parse(data.input));
       const text=JSON.stringify({reviews:[{index:0,action:'SELL',why:'The net bid exceeds the expected settlement value.'}]});
-      return Response.json({status:'completed',output:[{content:[{text,type:'output_text'}]}]});
+      const response=firstPlan ? JSON.stringify({reviews:[0,1].map(index=>({index,rule:'MATCH_NO',action:'HOLD',
+        why:'The expected settlement value exceeds the net bid.'}))}) : text;
+      return Response.json({status:'completed',output:[{content:[{text:response,type:'output_text'}]}]});
     }
     assert.ok(url.endsWith('/rpc/boi_weather_exit'));
     calls.push(data.op);
@@ -73,4 +80,14 @@ test('require a fresh production challenge, publish before one authorized confir
   active=true;charge=false;calls.length=0;
   assert.equal(await run(),200);
   assert.deepEqual(calls,['begin','feed','save','push']);
+  // An initial plan is a single review, never a spurious SELL push or a second bill.
+  firstPlan=true; active=true; charge=true; calls.length=0;
+  assert.equal(await run(),200);
+  assert.deepEqual(calls,['begin','feed','save','astra','confirm','confirm']);
+  assert.equal(inputs.length,2);
+  assert.deepEqual(inputs[1].positions.map(Object.keys),[0,1].map(()=>['ticker','side','win','netBid']));
+  assert.match(confirmed[1].confirmation,/^HOLD .*MATCH_NO$/);
+  calls.length=0; active=true; charge=false;
+  assert.equal(await run(),200);
+  assert.deepEqual(calls,['begin','feed','save']);
 });

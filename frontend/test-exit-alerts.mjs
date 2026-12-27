@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { build } from 'esbuild';
 
 const code = await build({entryPoints:['src/components/ExitAlerts.tsx'],bundle:true,write:false,jsx:'automatic',platform:'node',format:'esm'});
-const {actionableExit,currentAlerts} = await import('data:text/javascript;base64,'+Buffer.from(code.outputFiles[0].text).toString('base64'));
+const {actionableExit,currentAlerts,confirmedReview,policyReview} = await import('data:text/javascript;base64,'+Buffer.from(code.outputFiles[0].text).toString('base64'));
 const now = Date.parse('2026-12-27T04:01:00Z');
 const signal = {at:now-1000,closes:now+60000,ticker:'KXHIGHCHI-26DEC27-B12.5',side:'YES',action:'SELL',
   contracts:6.12,quantity:6.12,avg:.62,limit:.57};
@@ -51,4 +51,27 @@ test('push handlers skip stale snapshots, do not navigate on delivery, and alway
   assert.deepEqual(opened,[]);
   await dispatch('notificationclick',{notification:{close(){},data}});
   assert.deepEqual(opened,['https://betting.bridgebox.ai/?tab=portfolio']);
+});
+
+test('only an exact, fresh Astra confirmation follows the live full-position comparison',()=>{
+  const input={ticker:signal.ticker,side:signal.side,win:.44,netBid:.5};
+  const event={...alert,...input,confirmed:'SELL · Higher net bid.'};
+  const recent=(patch={},enabled=true)=>confirmedReview({alerts:[{...event,...patch}],enabled},input,now);
+  assert.deepEqual(recent(),{action:'SELL',at:now-20000,why:'Higher net bid.'});
+  for(const patch of [{at:new Date(now-150000).toISOString()},{at:new Date(now+1).toISOString()},
+    {side:'NO'},{win:.441},{netBid:.51},{ticker:'OTHER'},{confirmed:'HOLD · stale'},{confirmed:'Confirmation unavailable.'}])
+    assert.equal(recent(patch),null);
+  assert.equal(recent({},false),null);
+});
+
+test('a dated strategy review survives a price tick but not a stale signal, new size or direction',()=>{
+  const s={...signal,side:'NO',plan:'PARTIAL'};
+  const a={...alert,side:s.side,plan:s.plan,contracts:s.contracts,kind:'REVIEW',confirmed:'HOLD · Example. · MATCH_NO'};
+  const reviewed=(patch={},change={})=>policyReview({enabled:true,signals:[{...s,...patch}],alerts:[{...a,...change}]},
+    s.ticker,s.side,s.contracts,'PARTIAL','MATCH_NO',now);
+  assert.ok(reviewed({limit:.42}));
+  for (const patch of [{at:now-40000},{closes:now},{side:'YES'},{contracts:1},{plan:'FULL'}])
+    assert.equal(reviewed(patch),null);
+  for (const change of [{at:new Date(now-86400000).toISOString()},{side:'YES'},{contracts:1},{plan:'FULL'},
+    {confirmed:'Confirmation unavailable.'},{confirmed:'SELL · Wrong. · VALUE'}]) assert.equal(reviewed({},change),null);
 });

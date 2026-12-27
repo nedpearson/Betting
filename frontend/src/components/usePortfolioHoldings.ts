@@ -41,11 +41,13 @@ export function usePortfolioHoldings(account: PortfolioSummary | null, markets: 
     const uncertain = !Array.isArray(account.resting_orders) || account.resting_orders_complete === false ||
       (account.orders_complete === false && !account.resting_orders_complete) ||
       positions.filter(p => p.bet.ticker === ticker).length !== 1;
-    const resting = uncertain || account.resting_orders.some(o => o.ticker === ticker);
+    const event = /^(KXHIGH[A-Z]+-\d{2}[A-Z]{3}\d{2})-/.exec(ticker)?.[0];
+    const resting = uncertain || account.resting_orders.some(o => !o?.ticker || o.ticker === ticker ||
+      (event && o.ticker.startsWith(event)));
     const position = { ...bet, verifiedAt:account.verified_at };
     const exit = priceExit(position, book, now, ended, resting);
     const offset = positionOffset(position, book, now, ended, resting);
-    return { bet, market, closed:ended, weather, odds, now, snapshot, forecast, settlement, row, source, exit, offset };
+    return { bet, market, position, book, resting, closed:ended, weather, odds, now, snapshot, forecast, settlement, row, source, exit, offset };
   });
 }
 
