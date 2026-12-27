@@ -21,6 +21,7 @@ type WeatherSnapshot = {
   model: {
     over: boolean;
     readings?: string;
+    minute_adjusted_models?: number;
     public_high_conflict?: boolean;
     minute_high_conflict?: { source: string; rounded: number; report: number };
     forecast?: { models: number; mu: number; sigma: number } | null;

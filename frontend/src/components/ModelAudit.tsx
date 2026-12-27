@@ -64,24 +64,6 @@ function QuarterResults() {
 export function ModelAudit({owner}: {owner: boolean}) {
   return <details className="min-w-0 rounded-xl border border-zinc-800 px-4 pb-1 text-sm text-zinc-300">
     <summary className="cursor-pointer py-3">See model results · Dec 20 audit</summary>
-    <QuarterResults/>
-    <section aria-label="Coinbase price study" className="mb-4 space-y-2 rounded-lg border border-zinc-800 p-3 text-xs leading-relaxed">
-      <h3 className="text-base font-semibold text-white">Did Coinbase prices help?</h3>
-      <p className="font-semibold text-amber-200">{cleared} of {count(checked)} eligible 15-minute contracts cleared 3¢ after estimated costs. Best modeled margin was {best}¢.</p>
-      <p>With five minutes left, we compared the market with two forecasts trained on the prior 21 days. One adjusts market prices alone. The other also uses Coinbase price changes and volatility through the previous minute.</p>
-      <details>
-        <summary className="min-h-11 cursor-pointer py-3 text-cyan-200">Compare both test weeks</summary>
-        <p>Lower Brier scores are better. Each week includes all matched quotes, before the 3¢ spread limit.</p>
-        {spot.map(r=><div key={r.split} className="mt-2 border-t border-zinc-800 pt-2">
-          <p>{r.split} to {r.through} UTC · {count(r.matched)} matched</p>
-          <dl className="mt-1 grid grid-cols-3 gap-1 tabular-nums">
-            {([['Market',r.market],['Adjusted',r.calibrated],['With spot',r.spot]] as const).map(([name,value])=>
-              <div key={name}><dt className="text-zinc-400">{name}</dt><dd>{value.toFixed(6)}</dd></div>)}
-          </dl>
-        </div>)}
-        {unstable&&<p className="mt-2">Dropping one date could reverse the advantage over the market in both weeks. Coinbase is only a proxy for the settlement index.</p>}
-      </details>
-    </section>
     <h3 className="font-semibold text-white">Hourly Bitcoin and daily weather</h3>
     <p className="mt-1">Winner + Value earned {money.format(prior.netUsd)} in replay. In the forward test it won {paper.wins} of {paper.trades} paper trades for {money.format(paper.netUsd)} on {money.format(paper.costUsd)}. Only {paper.supported} had a later book supporting the price.</p>
     <p className="mt-2 text-xs">Lower Brier scores mean better probability estimates. The midpoint beat all three models on these samples.</p>
@@ -95,6 +77,27 @@ export function ModelAudit({owner}: {owner: boolean}) {
       </table>
     </div>
     <p className="mb-2 text-xs">Matched through <time dateTime={audit.journal.lastRecordedAt}>{audit.journal.lastRecordedAt.slice(0,16).replace('T',' ')} UTC</time> · {forward.settled} settled · {forward.pending} pending · {forward.missed} missed. Three decision dates are too few to establish a reliable advantage.</p>
+    <details className="my-3 rounded-lg border border-zinc-800 px-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-slate-300">Archived 15-minute studies</summary>
+      <QuarterResults/>
+      <section aria-label="Coinbase price study" className="mb-4 space-y-2 rounded-lg border border-zinc-800 p-3 text-xs leading-relaxed">
+        <h3 className="text-base font-semibold text-white">Did Coinbase prices help?</h3>
+        <p className="font-semibold text-amber-200">{cleared} of {count(checked)} eligible 15-minute contracts cleared 3¢ after estimated costs. Best modeled margin was {best}¢.</p>
+        <p>With five minutes left, we compared the market with two forecasts trained on the prior 21 days. One adjusts market prices alone. The other also uses Coinbase price changes and volatility through the previous minute.</p>
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-cyan-200">Compare both test weeks</summary>
+          <p>Lower Brier scores are better. Each week includes all matched quotes, before the 3¢ spread limit.</p>
+          {spot.map(r=><div key={r.split} className="mt-2 border-t border-zinc-800 pt-2">
+            <p>{r.split} to {r.through} UTC · {count(r.matched)} matched</p>
+            <dl className="mt-1 grid grid-cols-3 gap-1 tabular-nums">
+              {([['Market',r.market],['Adjusted',r.calibrated],['With spot',r.spot]] as const).map(([name,value])=>
+                <div key={name}><dt className="text-zinc-400">{name}</dt><dd>{value.toFixed(6)}</dd></div>)}
+            </dl>
+          </div>)}
+          {unstable&&<p className="mt-2">Dropping one date could reverse the advantage over the market in both weeks. Coinbase is only a proxy for the settlement index.</p>}
+        </details>
+      </section>
+    </details>
     {owner && <AstraReview title="Model audit" input={{domain: 'calibration', evidence}} />}
   </details>;
 }

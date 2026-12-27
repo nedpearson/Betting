@@ -1,6 +1,6 @@
 import React from 'react';
 import { weatherValidationReason, weatherValue } from '../pickQuality';
-import { weatherResearch } from '../weatherBoard';
+import { minuteHistoryCount, weatherResearch } from '../weatherBoard';
 import { minuteCities } from '../weatherOdds';
 import { AstraComparison, WeatherDecision, WeatherShortlist, signedNet, type WeatherHighlights } from './WeatherDecision';
 import type { Market } from '../types';
@@ -53,8 +53,11 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
   const {estimate,source,hold} = weatherResearch(ticker,data);
   const privateStation = minuteCities.some(key=>key===data.city.key);
   const future = Date.now() < Date.parse(data.climate_day.start);
+  const history = future ? minuteHistoryCount(data) : 0;
+  const publicYes = row?.without_minutetemp_yes;
+  const publicChance = history && estimate && probability(publicYes) ? (estimate.lean==='YES' ? publicYes : 1-publicYes) : null;
   const leaders = (highlights?.leaders || []).filter(g=>g.ticker !== ticker || (
-    estimate && !estimate.pass && source==='MinuteTemp' && g.lean===estimate.lean && g.net===estimate.net && g.ask===estimate.ask));
+    estimate && !estimate.pass && source===(highlights?.ahead?'Day-ahead':'MinuteTemp') && g.lean===estimate.lean && g.net===estimate.net && g.ask===estimate.ask));
   const rankOf = (key:string) => leaders.findIndex(g=>g.ticker===key)+1;
   const why = reasonsFor(ticker,data);
 
@@ -69,6 +72,10 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
       : !privateStation ? <p className="text-xs text-slate-300">MinuteTemp does not cover this station. This estimate uses public observations and forecasts.</p>
       : m.readings === 'NWS' ? <p className="text-xs text-slate-300">Using NWS observations. A current MinuteTemp high is unavailable for this station day.</p> : null}
 
+    {future && estimate && <p className="text-sm text-sky-200">
+      {history ? 'MinuteTemp history adjusted '+history+(history===1?' model':' models')+' for this station.' : 'Public forecast only.'}
+      {publicChance !== null && ' '+estimate.lean+' moved from '+pct(publicChance)+' to '+pct(estimate.chance)+' ('+points(estimate.chance-publicChance)+').'}
+    </p>}
     {estimate ? <WeatherDecision value={estimate} source={source!} label={row.label}
       high={source==='MinuteTemp' ? data.minute_board?.high_f : undefined} rank={rankOf(ticker)} why={why}/>
     : hold && (data.terms_verified !== undefined || data.minute_board) ?

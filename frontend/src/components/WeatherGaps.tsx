@@ -16,41 +16,47 @@ function reason(row: GapRow) {
   const adjustment = typeof baseline === 'number' && baseline >= 0 && baseline <= 1
     ? ' With MinuteTemp, '+row.lean+' moves '+points(row.chance-chance(baseline))+' from the public estimate of '+pct(chance(baseline))+'.'
     : ' Public comparison unavailable.';
+  if ('date' in e) return 'Forecast high '+e.forecast.toFixed(1)+'°F. '+(e.adjusted
+    ? 'MinuteTemp history adjusted '+e.adjusted+(e.adjusted===1?' model.':' models.')+adjustment : 'Public forecast only.');
   return 'MinuteTemp high so far '+e.high.toFixed(1)+'°F. Forecast peak for the remaining hours '+e.forecast.toFixed(1)+'°F.'+adjustment;
 }
 
-export function WeatherGaps({rows, review}: {rows: GapRow[]; review?: (market:Market)=>void}) {
+export function WeatherGaps({rows, review, ahead = false}: {rows: GapRow[]; review?: (market:Market)=>void; ahead?:boolean}) {
   const leaders = topGaps(rows);
   if (!leaders.length) return null;
   const events = leaders.map(r => r.ticker.split('-').slice(0,2).join('-'));
-  return <section aria-label={review ? 'Top MinuteTemp gaps' : 'Astra-reviewed gaps'} className="min-w-0 space-y-2">
-    <h4 className="font-bold text-sky-200">{review ? 'Top 5 MinuteTemp gaps' : 'Top 5 Astra-reviewed gaps'} · Research only</h4>
-    <p className="text-xs leading-relaxed text-slate-300">
-      {review ? 'Live model, refreshed every 15 seconds while visible.' : 'Fixed snapshots from this scan. Astra checked the public inputs.'}
-      {' '}YES means the high lands in the bracket. NO means it finishes outside it. Ranked by estimated value after costs, with a 3¢ minimum.
-    </p>
-    {new Set(events).size < leaders.length && <p className="text-xs text-amber-200">Brackets in the same city depend on one high. Their outcomes are linked.</p>}
-    <ol className="space-y-2">
+  const name = ahead ? 'day-ahead' : 'MinuteTemp';
+  return <section aria-label={review ? 'Top '+name+' gaps' : 'Astra-reviewed gaps'} className="min-w-0 space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h4 className="font-bold text-sky-200">Top 5 {review ? name : 'Astra-reviewed'} gaps · Research only</h4>
+      <p className="text-xs text-slate-300">{review ? 'Prices refresh every 15 seconds while visible.' : 'Fixed snapshots from this scan. Astra checked the public inputs.'}</p>
+    </div>
+    <ol className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
       {leaders.map((row,i) => {
         const city = weatherCityLabel(row.ticker);
         const market = 'market' in row.evidence ? row.evidence.market : null;
-        return <li key={row.ticker} className="grid min-w-0 gap-2 rounded-xl border border-sky-400/25 bg-sky-400/5 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-          <div className="min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-white">
-              <span className="text-slate-400">#{i+1}</span>
-              <span>{city} · {row.label}</span>
-              <strong className={row.lean === 'YES' ? 'text-teal-200' : 'text-orange-200'}>Lean {row.lean}</strong>
-              <span className="tabular-nums text-sky-200">+{cents(row.net)} net</span>
-            </div>
-            <p className="text-xs tabular-nums text-slate-100">{pct(row.chance)} model chance for {row.lean} vs {cents(row.ask)} ask + {cents(row.cost-row.ask)} estimated costs.</p>
-            <p className="text-xs leading-relaxed text-slate-300">{reason(row)}</p>
-            <p className="text-xs text-slate-400">{cityForTicker(row.ticker)?.station} · Observed {clock(row.observed)} · Quote checked {clock(row.quoted)}</p>
-            {!market && <p className="text-xs text-slate-400">{row.ticker}</p>}
+        const date = 'date' in row.evidence ? new Date(row.evidence.date+'T12:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}) : null;
+        const yes = row.lean==='YES';
+        return <li key={row.ticker} className={'flex min-w-0 flex-col gap-2 rounded-xl border p-3 text-sm [overflow-wrap:anywhere] '+(yes
+          ? 'border-teal-300/50 bg-teal-400/5' : 'border-orange-300/50 bg-orange-400/5')}>
+          <div className="flex items-baseline gap-2 font-semibold text-white">
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-black text-slate-950">#{i+1}</span>
+            <span>{city} · {row.label}{date && ' · '+date}</span>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <strong className={'rounded-md px-2 py-1 text-slate-950 '+(yes?'bg-teal-300':'bg-orange-300')}>Lean {row.lean}</strong>
+            <strong className="text-xl tabular-nums text-white">+{cents(row.net)} net</strong>
+          </div>
+          <p className="text-xs tabular-nums text-slate-100">{pct(row.chance)} model chance for {row.lean} vs {cents(row.ask)} ask + {cents(row.cost-row.ask)} estimated costs.</p>
+          <p className="text-xs leading-relaxed text-slate-300">{reason(row)}</p>
+          <p className="mt-auto text-xs text-slate-400">{cityForTicker(row.ticker)?.station}{row.observed && ' · Observed '+clock(row.observed)} · Quote checked {clock(row.quoted)}</p>
+          {!market && <p className="text-xs text-slate-400">{row.ticker}</p>}
           {review && market && <button type="button" aria-label={'Review '+city+' '+row.label+' '+row.ticker}
-            className="min-h-11 rounded-lg border border-slate-600 px-3 font-semibold text-white hover:bg-slate-800" onClick={()=>review(market)}>Review contract</button>}
+            className="min-h-11 rounded-lg border border-slate-500 font-semibold text-white hover:bg-slate-800" onClick={()=>review(market)}>Review contract</button>}
         </li>;
       })}
     </ol>
+    <p className="text-xs leading-relaxed text-slate-300">Ranked by estimated value after fees and slippage, with a 3¢ minimum. YES means inside the bracket. NO means outside.
+      {new Set(events).size < leaders.length && <span className="text-amber-200"> Same-city brackets share one high. Their outcomes are linked.</span>}</p>
   </section>;
 }

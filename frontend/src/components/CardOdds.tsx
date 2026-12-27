@@ -1,5 +1,5 @@
 import React from 'react';
-import { weatherResearch } from '../weatherBoard';
+import { minuteHistoryCount, weatherResearch } from '../weatherBoard';
 import type { Market } from '../types';
 import { weatherValidationReason, weatherValue } from '../pickQuality';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
@@ -26,6 +26,7 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
   const {estimate,source} = weatherResearch(ticker,odds.data);
   if (estimate) {
     const e = estimate;
+    const history = minuteHistoryCount(odds.data);
     const title = e.pass ? 'PASS' : 'Lean '+e.lean;
     if (compact) return <span className="text-sky-200">{title} · {pct(e.chance)} {e.lean} · {cents(e.net)} net · Research only</span>;
     return <div aria-label="Live odds" className="mt-3 space-y-1.5 rounded-xl border border-slate-700 bg-slate-900/60 px-3 py-3 text-xs text-slate-300">
@@ -35,6 +36,7 @@ export function CardOdds({ ticker, compact = false, snapshot }: { ticker: string
       </div>
       <p>{e.lean} · {pct(e.chance)} model estimate vs {Number((100*e.ask).toFixed(2))}¢ ask + {Number((100*(e.cost-e.ask)).toFixed(2))}¢ estimated costs</p>
       {e.pass && <p className="text-amber-200">{e.pass}</p>}
+      {source==='Day-ahead' && <p>{history ? 'MinuteTemp history · '+history+(history===1?' model adjusted':' models adjusted') : 'Public forecast'} · Forecast high {odds.data.model.forecast.mu.toFixed(1)}°F</p>}
       <p>{source}{source==='MinuteTemp' ? ' high '+odds.data.minute_board.high_f.toFixed(1)+'°F' : ''} · Research only · {updated}</p>
     </div>;
   }

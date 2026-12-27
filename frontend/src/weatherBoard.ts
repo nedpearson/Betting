@@ -39,6 +39,12 @@ export function weatherGap(p: number, bid: number, ask: number, noAsk: number) {
 export type WeatherEstimate = NonNullable<ReturnType<typeof weatherEstimate>>;
 type WeatherResearch = {estimate?: WeatherEstimate; hold?: string; source?: 'MinuteTemp' | 'NWS' | 'Day-ahead'};
 
+export function minuteHistoryCount(data:Screen) {
+  const count = data.model.minute_adjusted_models ?? 0;
+  return minuteCities.some(key=>key===data.city.key) && Number.isInteger(count) && count > 0 &&
+    count <= (data.model.forecast?.models ?? 0) ? count : 0;
+}
+
 // Called after screenWeather checks freshness, contract status, price consistency
 // and the whole event distribution. The optional public replay is independent.
 export function weatherResearch(ticker:string, data:Screen, now=Date.now()): WeatherResearch {
@@ -54,6 +60,8 @@ export function weatherResearch(ticker:string, data:Screen, now=Date.now()): Wea
       !data.contracts.every(c => Date.parse(c.close_time || '') === day.end - 60000))
     return {hold:data.terms_hold || 'Waiting for six matching brackets, settlement terms and closing times.'};
   const today = now >= day.start && now < day.end;
+  if (now < day.start && (data.model.running_high || data.model.readings || data.model.current))
+    return {hold:'Waiting for a forecast for the correct station day.'};
   const source = data.model.readings === 'minuteTemp' ? 'MinuteTemp' : today ? 'NWS' : 'Day-ahead';
   if (source === 'MinuteTemp') {
     const board = data.minute_board, current = data.model.current;
@@ -71,8 +79,9 @@ export function weatherResearch(ticker:string, data:Screen, now=Date.now()): Wea
 }
 
 export type GapRow = NonNullable<ReturnType<typeof weatherGap>> & {
-  ticker: string; label: string; quoted: string; observed: string;
+  ticker: string; label: string; quoted: string; observed?: string;
   evidence: { high: number; forecast: number; publicYes?: number; market: Market }
+          | { date:string; forecast:number; adjusted:number; publicYes?:number; market:Market }
           | { holdsYes: number; method: 'Multi-model' | 'NWS hybrid' };
 };
 
@@ -87,7 +96,7 @@ export function topGaps(rows: GapRow[]) {
 }
 
 export type WeatherStatus = 'waiting' | 'missing' | 'conflict' | 'checked';
-export type WeatherItem = { status: WeatherStatus; rank: number; line?: WeatherLine; gap?: GapRow; held?: string };
+export type WeatherItem = { status: WeatherStatus; rank: number; line?: WeatherLine; gap?: GapRow; forecastGap?: GapRow; held?: string };
 
 // Work only from the screened row for this exact market. Never promote a
 // difference into a pick or assign a trade side to a research comparison.
@@ -120,6 +129,15 @@ export function weatherItem(market: Market, data?: Screen | null, loading = fals
   const gap = {lean,chance,ask,cost,net};
   const rank = (summary.today ? 4 : 3) + gap.net;
   const line = {...summary,kind:'watch' as const,difference:gap.net};
+  // Tomorrow has no observed high. Its separate forecast can use the
+  // station's measured historical errors, never today's observed maximum.
+  if (now < day.start && day.start - now <= 86400000 && Date.parse(data.quotes_fetched_at) <= now) {
+    const forecast = data.model.forecast!;
+    const adjusted = minuteHistoryCount(data);
+    return {status:'checked',rank,line,forecastGap:{...gap,ticker:market.ticker,label:row.label,
+      quoted:data.quotes_fetched_at,evidence:{market,date:day.date,forecast:forecast.mu,adjusted,
+        publicYes:adjusted ? row.without_minutetemp_yes : undefined}}};
+  }
   if (!summary.minuteTemp) return {status:'checked',rank,line};
   const board = data.minute_board!, current = data.model.current!, fc = data.model.forecast!;
   return {status:'checked',rank,line,gap:{...gap,ticker:market.ticker,label:row.label,
@@ -127,9 +145,18 @@ export function weatherItem(market: Market, data?: Screen | null, loading = fals
       forecast:fc.mu,publicYes:row.without_minutetemp_yes}}};
 }
 
-// Keep the original one-per-city watchlist for public forecasts only.
+export type WeatherWindow = 'live' | 'ahead';
+
+export function temperatureLeaders(items:WeatherItem[]) {
+  return {
+    live:topGaps(items.flatMap(item=>item.gap ? [item.gap] : [])),
+    ahead:topGaps(items.flatMap(item=>item.forecastGap ? [item.forecastGap] : [])),
+  };
+}
+
+// Keep public station comparisons separate from both ranked boards.
 export function weatherLeaders(items: WeatherItem[]) {
-  const lines = items.flatMap(i => i.line ? [i.line] : []);
+  const lines = items.flatMap(i => i.line && !i.forecastGap ? [i.line] : []);
   const picks = lines.filter(l => l.kind === 'pick').sort((a,b) => b.net - a.net);
   const watch = lines.filter(l => l.kind === 'watch').filter(l => !l.minuteTemp).sort((a,b) =>
     Number(b.today) - Number(a.today) || b.difference - a.difference || a.market.ticker.localeCompare(b.market.ticker));

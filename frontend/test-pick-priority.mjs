@@ -1,26 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {prioritizePicks} from './src/pickPriority.ts';
-const now = Date.parse('2026-12-21T02:00:00Z');
-const row = (name, edge, duration = 60, remaining = 6) => ({
-  name, value: edge == null ? null : {net:edge + .03, conservativeNet:edge},
-  m: {open_time:new Date(now+(remaining-duration)*60000).toISOString(),
-      close_time:new Date(now+remaining*60000).toISOString()}
+import {isQuarterMarket,prioritizePicks} from './src/pickPriority.ts';
+const row = (ticker, edge, duration=60) => ({
+  value:edge==null ? null : {net:edge+.03,conservativeNet:edge},
+  m:{ticker,open_time:'2026-12-26T20:00Z',close_time:new Date(Date.parse('2026-12-26T20:00Z')+duration*60000).toISOString()}
 });
-const order = (...rows) => prioritizePicks(rows,now).map(r=>r.name);
 
-test('prefer all qualifying 15-minute contracts within one cent of the best remaining conservative edge', () => {
-  const h=row('long',.07), a=row('BTC',.060,15), b=row('ETH',.069,15), c=row('XRP',.059,15);
-  const original=structuredClone(a);
-  assert.deepEqual(order(h,c,a,b,row('major',.15)),['major','ETH','BTC','long','XRP']);
-  assert.deepEqual(a,original);
+test('identify 15-minute series or duration, never a longer market nearing its close',()=>{
+  assert.equal(isQuarterMarket({ticker:'KXETH15M-EVENT-X'}),true);
+  assert.equal(isQuarterMarket(row('CUSTOM',.15,15).m),true);
+  assert.equal(isQuarterMarket(row('KXHIGHCHI-26DEC26-T47',.13,1440).m),false);
+  assert.equal(isQuarterMarket({ticker:'OTHER',close_time:'2026-12-26T20:15Z'}),false);
 });
-test('no preference for a near-close hourly contract, sub-3 cent edge, final 30s, future, missing clock or a watch row', () => {
-  const leader=row('long',.036), near=row('near',.035,60,10), weak=row('weak',.0299,15),
-    late=row('late',.033,15,.5), future=row('future',.032,15,16), missing=row('unknown',.031,15),
-    watch=row('watch',null,15), favorite=row('favorite',null,15);
-  delete missing.m.open_time;
-  assert.deepEqual(order(watch,weak,late,leader,near,future,missing,favorite),
-    ['long','near','late','future','unknown','weak','watch','favorite']);
-  assert.deepEqual(order(leader,row('boundary',.03,15)), ['boundary','long']);
+
+test('temperature highlights lead the cards and remaining qualified values keep their exact order',()=>{
+  const rows=[row('generic',.2),row('watch',null),row('later',.19),row('mia',null),row('chi',null)];
+  const original=structuredClone(rows);
+  const sorted=prioritizePicks(rows,[{ticker:'chi'},{ticker:'mia'}]);
+  assert.deepEqual(sorted.map(r=>r.m.ticker),['chi','mia','generic','later','watch']);
+  assert.deepEqual(rows,original);
+  assert.equal(sorted[0].value,null);
+  assert.equal(prioritizePicks([row('hour',.07),row('brief',.069,15)],[])[0].m.ticker,'hour');
 });

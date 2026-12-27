@@ -201,6 +201,82 @@ test('day-ahead forecasts need no station data and an ended day cannot produce n
   assert.equal(state.urls.length,0);
 });
 
+const stationScore = {model:'NWS Gridpoint Forecast',days:20,high_mae:2,high_bias:1};
+test('a day-ahead private replay adjusts only matching forecasts, never copying the previous high or publicizing scores',async t=>{
+  const state = await fixture(t,[],{day:'2026-12-19',time:iso(-4),temperature_f:85,high_f:97});
+  state.now = start - minute;
+  state.snapshot = {retrieved:iso(-2), scores:[stationScore,{...stationScore,model:'GFS Global'}],
+    reports:[{type:'cli',station:'KMDW',date:'2026-12-19',issued:iso(-5),max_f:99}]};
+  const {body,code} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.model.minute_adjusted_models,1);
+  assert.equal(body.model.models[0].biasSource,'measured');
+  assert.equal(body.model.models[0].max,45);
+  assert.equal(body.model.current,null);
+  assert.equal(body.model.running_high,null);
+  assert.equal(body.model.readings,null);
+  assert.equal(body.model.dist.obsHi,null);
+  assert.ok(!body.minute_board);
+  assert.equal(body.contracts[0].pick,null);
+  assert.ok(Number.isFinite(body.contracts[0].without_minutetemp_yes));
+  assert.notEqual(body.contracts[0].model_yes,body.contracts[0].without_minutetemp_yes);
+  for (const args of [[false,true],[true,false]]) {
+    const pub=(await state.run(...args)).body;
+    assert.equal(pub.sources.minutetemp,false);
+    assert.equal(pub.model.models[0].biasSource,'default');
+    assert.equal(pub.contracts[0].model_yes,body.contracts[0].without_minutetemp_yes);
+    assert.doesNotMatch(JSON.stringify(pub),/minute_adjusted_models|without_minutetemp_yes/);
+  }
+  assert.equal(state.privateReads,1);
+  assert.equal(state.urls.length,0);
+});
+
+test('day-ahead comparison excludes stale, future, foreign, duplicate and unusable station scores', async t=>{
+  const state=await fixture(t);
+  state.now=start-30*minute;
+  for (const change of [
+    {station:'KORD'}, {retrieved:iso(-60)}, {retrieved:iso(-1)}, {retrieved:'2026-12-20T05:30:00'},
+    {scores:[{...stationScore,station:'KORD'}]}, {scores:[stationScore,stationScore]},
+    {scores:[{...stationScore,days:9}]}, {scores:[{...stationScore,high_bias:3}]},
+    {scores:[{...stationScore,model:'GFS Global'}]}, {scores:[]},
+  ]) {
+    state.now+=16000;
+    state.snapshot={retrieved:new Date(state.now).toISOString(),scores:[stationScore],...change};
+    const {body,code}=await state.run(true,true);
+    assert.equal(code,200);
+    assert.equal(body.model.models[0].biasSource,'default');
+    assert.equal(body.model.minute_adjusted_models,undefined);
+    assert.equal(body.contracts[0].without_minutetemp_yes,undefined);
+  }
+});
+
+test('day-ahead scores need no live observation and do not override conflicting or invalid prices', async t=>{
+  const state=await fixture(t);
+  state.now=start-10*minute;
+  state.snapshot={retrieved:iso(-10),scores:[stationScore]};
+  for (const patch of [{yes_bid_dollars:null},{no_ask_dollars:'0.5'},
+    {yes_bid_dollars:'0.8',yes_ask_dollars:'0.81',no_bid_dollars:'0.19',no_ask_dollars:'0.2'}]) {
+    state.now+=16000;
+    state.brackets=[patch];
+    const {body}=await state.run(true,true);
+    assert.equal(body.model.minute_adjusted_models,1);
+    assert.equal(body.contracts[0].without_minutetemp_yes,undefined);
+  }
+});
+
+test('crossing station midnight drops the day-ahead adjustments until same-day evidence arrives',async t=>{
+  const state=await fixture(t,[],{day:'2026-12-19',time:iso(-1),temperature_f:46,high_f:50});
+  state.now=start-5000;
+  state.snapshot={retrieved:iso(-1),scores:[stationScore]};
+  assert.equal((await state.run(true,true)).body.model.minute_adjusted_models,1);
+  state.now=start+1000;
+  const {body,code}=await state.run(true,true);
+  assert.equal(state.privateReads,1);
+  assert.equal(code,502);
+  assert.equal(body.model,null);
+  assert.equal(body.minute_board,undefined);
+});
+
 test('only the latest verified station report may set the high in the private pricing model', async t => {
   const state = await fixture(t,readings(),high);
   const report = {type:'cli',station:'KMDW',date:high.day,issued:iso(170),max_f:48};

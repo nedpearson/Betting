@@ -73,6 +73,18 @@ export function openMeteoUrl(city: City) {
 
 type Day = NonNullable<ReturnType<typeof climateDay>>;
 
+// A future contract can use station error history, never today's observations.
+// Match the private evidence timestamp window without requiring a live high.
+function dayAheadScores(snapshot: any, city: City, now: number) {
+  const stamp = snapshot?.retrieved;
+  const fetched = typeof stamp === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(stamp) ? Date.parse(stamp) : NaN;
+  if (snapshot?.station !== city.station || !(fetched >= localDay(city, now).day.start &&
+      fetched <= now && now - fetched <= 10 * 60000) || !Array.isArray(snapshot.scores) ||
+      snapshot.scores.some((row: any) => row?.station != null && row.station !== city.station)) return null;
+  // modelMaxes checks each model's identity, sample size, bias and error.
+  return { scores: snapshot.scores };
+}
+
 export async function readStationDay(city: City, day: Day) {
   // One budget for the whole chain. Do not follow redirects beyond the verified station URL.
   const signal = AbortSignal.timeout(8000);
@@ -140,7 +152,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       ? { source: high.source, report: high.report, rounded: high.rounded } : null;
     // Use exactly the station report checked above. An older or foreign report
     // must never override it, even if that other report contains a higher value.
-    const minuteTemp = !inProgress ? mt.v : evidence
+    const minuteTemp = privateFeed && now < day.start ? dayAheadScores(mt.v, city, now) : evidence
       ? { ...mt.v, reports: evidence.latest ? [evidence.latest] : [] } : null;
     const publicInputs = { ticker, now, nwsObservations: sources.nws_observations ? obs.v?.body : null,
       nwsHourly: hourly.v?.feed, openMeteo: om.v?.feed };
@@ -161,8 +173,11 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // Replay the same station, forecast vintage and cutoff without any private
     // readings, reports or bias scores. Missing observations are never a baseline.
     const quotedAt = Date.parse(k.v?.fetchedAt ?? '');
-    const baseline = high && !evidence.wrongStation && !disagreement && sources.nws_observations && model?.readings === 'minuteTemp' &&
-      model.running?.report === high.report && quotedAt <= now && now - quotedAt < 15000
+    const adjustedModels = now < day.start && minuteTemp && model
+      ? model.models.filter(m => m.biasSource === 'measured').length : 0;
+    const pairedHigh = high && !evidence.wrongStation && !disagreement && sources.nws_observations &&
+      model?.readings === 'minuteTemp' && model.running?.report === high.report;
+    const baseline = (pairedHigh || adjustedModels > 0) && quotedAt <= now && now - quotedAt < 15000
       ? highDistribution(publicInputs) : null;
     // Only promote a same-day MinuteTemp comparison after verifying all six
     // Kalshi settlement rules. Expose enough to cover holes in the tracked list.
@@ -209,6 +224,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       city: { key: city.key, name: city.name, station: city.station },
       climate_day: { date: day.date, start: new Date(day.start).toISOString(), end: new Date(day.end).toISOString() },
       model: model && {
+        ...(adjustedModels > 0 && { minute_adjusted_models: adjustedModels }),
         ...(disagreement && { minute_high_conflict: disagreement }),
         ...(publicHighConflict && { public_high_conflict: true }),
         hours_left: model.hoursLeft, over: model.over, dist: model.dist, current: model.current, readings: model.readings,
@@ -219,7 +235,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
         const source = byTicker.get(row.ticker);
         // Compare this exact YES bracket only. The client rechecks book freshness
         // and agreement with the selected market before showing a change.
-        const paired = !publicHighConflict && baseline?.running && baseline.blend && source && row.ticker.startsWith(event + '-') &&
+        const paired = !publicHighConflict && baseline?.blend && (adjustedModels > 0 || baseline.running) && source && row.ticker.startsWith(event + '-') &&
           row.model_yes !== null && !row.conflict &&
           (source.status === 'active' || source.status === 'open') && source.close_time && Date.parse(source.close_time) > now &&
           row.yes_bid !== null && row.yes_ask !== null && row.yes_bid > 0 && row.yes_bid < row.yes_ask && row.yes_ask < 1 &&

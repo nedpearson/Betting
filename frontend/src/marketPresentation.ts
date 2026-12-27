@@ -1,4 +1,5 @@
 import type { Market, Opportunity } from './types';
+import { isQuarterMarket } from './pickPriority.ts';
 import { modelValue } from './pickQuality';
 import { quoteNumber } from './quoteMath';
 import { isUncertifiedWeather } from './weatheredge';
@@ -76,7 +77,7 @@ export function kalshiTapHint(label: string | null | undefined, side?: 'YES' | '
 }
 
 export function eligibleModelReview(market: Market, opportunity?: Opportunity): Opportunity | null {
-  if (!opportunity || opportunity.ticker !== market.ticker || market.is_stale || marketStatus(market) !== 'Open'
+  if (!opportunity || isQuarterMarket(market) || opportunity.ticker !== market.ticker || market.is_stale || marketStatus(market) !== 'Open'
       || !market.close_time || !Number.isFinite(Date.parse(market.close_time)) || Date.parse(market.close_time) <= Date.now()
       || isUncertifiedWeather(market) || isUncertifiedWeather(opportunity)
       || typeof opportunity.model !== 'string' || !opportunity.model.trim()

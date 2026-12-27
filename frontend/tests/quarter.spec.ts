@@ -1,48 +1,43 @@
-import { isOwnerSession, ownerSession } from './private-owner-fixture';
-import {test,expect} from '@playwright/test';
-import {openMoreSection} from './navigation';
-import {seedPrivateWatchlist} from './private-owner-fixture';
-test.use({serviceWorkers:'block'});
-test('15 minute watch clears expired quotes before rollover and hides failed requests',async({page,isMobile})=>{
-  await seedPrivateWatchlist(page)
-  let stage=0, close=0
-  await page.route('**/api/**',async route=>{
-    if(isOwnerSession(route)) return route.fulfill({json:ownerSession})
-    const url=new URL(route.request().url())
-    if(route.request().method()!=='GET') throw Error('Unexpected write')
-    if(url.pathname==='/api/markets' && url.searchParams.get('view')==='quarter'){
-      const fetched_at=new Date().toISOString()
-      if(!url.searchParams.has('series')) return route.fulfill({json:{entries:[['TEST15M','Fixture']],fetched_at}})
-      if(stage===2) return route.fulfill({status:502,json:{}})
-      if(!close) close=Date.now()+1600
-      const end=close+stage*900000, event_ticker='TEST15M-'+stage
-      const market={event_ticker,ticker:event_ticker+'-00',title:'Fixture window',status:'active',
-        open_time:new Date(end-900000).toISOString(),close_time:new Date(end).toISOString(),
-        floor_strike:100+stage,rules_primary:'Fixture rule',yes_ask:stage?'0.32':'0.72'}
-      return route.fulfill({json:{series:'TEST15M',market,fetched_at}})
-    }
-    const data:Record<string,unknown>={
-      '/api/best_trade':{available:false,status:'NO QUALIFIED TRADE AVAILABLE'},'/api/opportunities':{opportunities:[]},'/api/markets':{markets:[{ticker:'FIXTURE-MARKET',title:'Fixture overview market',category:'Climate and Weather',status:'active',yes_bid:'0.40',yes_ask:'0.44',is_stale:false}]},
-      '/api/agents':{agents:[]},'/api/portfolio':null,'/api/health':{feeds:[]},'/api/calibration':null,'/api/kill_switch':{is_halted:true},'/api/settings/kalshi':{connected:false}
-    };
-    if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
-    return route.fulfill({json:data[url.pathname]??{}});
-  });
-  await page.route('https://weatheredge.bridgebox.ai/**',route=>route.abort());
-  await page.goto('/');
+import { expect, test } from '@playwright/test';
+import { openMoreSection, openPrimary } from './navigation';
+import { asOf, expectNoShortPredictions, setupBoard, short } from './quarter-fixture';
 
-  await openMoreSection(page,isMobile,'Browse all markets')
-  const panel=page.getByRole('region',{name:'BridgeBox Discover'})
-  await panel.getByRole('button',{name:/Watch recurring markets/}).click()
-  await panel.getByLabel('15 minute series').selectOption('TEST15M')
-  await expect(panel.getByText(/\$0\.72/)).toBeVisible()
-  await expect(panel.getByText(/Waiting for a single active/)).toBeVisible()
-  await expect(panel.getByText(/\$0\.72/)).toHaveCount(0)
-  stage=1
-  await expect(panel.getByText(/\$0\.32/)).toBeVisible()
-  await expect(panel.getByText(/Floor strike 101/)).toBeVisible()
-  await expect(panel.getByText(/TEST15M-0-00/)).toHaveCount(0)
-  stage=2
-  await expect(panel.getByText(/Feed unavailable/)).toBeVisible()
-  await expect(panel.getByText(/\$0\.32/)).toHaveCount(0)
-})
+test.use({ serviceWorkers: 'block' });
+
+test('Discover loads a short quote only on request and leaves side selection to the user', async ({ page, isMobile }) => {
+  const { weather, calls } = await setupBoard(page);
+  const event = { title: 'Bitcoin exchange example', category: 'Crypto', event_ticker: short.event_ticker, series_ticker: 'KXBTC15M' };
+  await page.route('**/api/markets**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('view') === 'catalog') return route.fulfill({ json: { events: [event], cursor: '', retrieved: asOf } });
+    if (params.get('view') === 'contracts' && params.get('event') === event.event_ticker)
+      return route.fulfill({ json: { contracts: [short], cursor: '' } });
+    return route.fallback();
+  });
+
+  await openMoreSection(page, isMobile, 'Browse all markets');
+  const panel = page.getByRole('region', { name: 'BridgeBox Discover' });
+  await expect(panel).toBeVisible();
+  await expectNoShortPredictions(page);
+  expect(calls.catalog).toEqual([]);
+  await panel.getByRole('button', { name: 'Load exchange event catalog' }).click();
+  await panel.getByRole('button', { name: /Bitcoin exchange example/ }).click();
+  const summary = panel.locator('summary').filter({ hasText: short.title });
+  await expect(summary).toContainText('YES midpoint 64.5%');
+  await expect(summary).toContainText('NO midpoint 35.5%');
+  await summary.click();
+  await expect(panel.getByText(short.rules_primary, { exact: true })).toBeVisible();
+  const review = panel.getByRole('region', { name: 'Contract review', exact: true });
+  await expect(review.getByRole('button', { pressed: true })).toHaveCount(0);
+  const link = review.getByRole('link', { name: 'Continue on Kalshi' });
+  const target = 'https://kalshi.com/markets/kxbtc15m/btc-15-min/kxbtc15m-26dec261300?op_market_ticker=' + short.ticker;
+  await expect(link).toHaveAttribute('href', target);
+  await review.getByRole('button', { name: /Review YES/ }).click();
+  await expect(link).toHaveAttribute('href', target + '&op_order_side=yes');
+  await expectNoShortPredictions(page);
+  await openPrimary(page, isMobile, 'Find bets');
+  await expect(weather).toBeVisible();
+  await expect(page.getByText(short.title)).toHaveCount(0);
+  expect(calls.catalog).toEqual(['catalog', 'contracts']);
+  expect(calls.forbidden).toEqual([]);
+});

@@ -1,36 +1,21 @@
 import type { Market } from './types';
 
-type PickRow = {
-  m: Market;
-  value: { net: number; conservativeNet?: number } | null;
-};
+// Identify the original contract window, never just the time left on the clock.
+export function isQuarterMarket(market: Market) {
+  return /^[A-Z0-9_]+15M(?:-|$)/i.test(market.ticker) ||
+    Date.parse(market.close_time || '') - Date.parse(market.open_time || '') === 900_000;
+}
 
-// Order already-qualified rows only. Never add a bonus to expected return.
-// Anchor each band to its strongest remaining edge. Comparing pairs with
-// a tolerance directly would let a sequence of near-ties invert the order.
-export function prioritizePicks<T extends PickRow>(ordered: T[], now: number): T[] {
-  const scored: {row: T; edge: number; quick: boolean}[] = [];
-  const rest: T[] = [];
-  for (const row of ordered) {
-    const edge = row.value?.conservativeNet;
-    if (edge === undefined || !Number.isFinite(edge) || edge <= 0) {
-      rest.push(row);
-      continue;
-    }
-    const start = Date.parse(row.m.open_time || ''), end = Date.parse(row.m.close_time || '');
-    const quick = edge >= 0.03 - 1e-8 && end - start === 900000 && start <= now && end - now > 30000;
-    scored.push({row, edge, quick});
-  }
-  scored.sort((a, b) => b.edge - a.edge);
-  const result: T[] = [];
-  for (let i = 0; i < scored.length;) {
-    const best = scored[i].edge;
-    const normal: T[] = [];
-    while (i < scored.length && best - scored[i].edge <= 0.01 + 1e-8) {
-      const {row, quick} = scored[i++];
-      (quick ? result : normal).push(row);
-    }
-    result.push(...normal);
-  }
-  return [...result, ...rest];
+// The board and cards use the same ranked tickers. Keep ties stable and do not
+// transform a research lean into a validated opportunity or change its value.
+export function prioritizePicks<T extends {m:Market; value:{net:number; conservativeNet?:number} | null}>(
+  ordered:T[], leaders:ReadonlyArray<{ticker:string}>,
+) {
+  const ranks = new Map(leaders.map((row,i)=>[row.ticker,i]));
+  const rank = (row:T) => ranks.get(row.m.ticker) ?? ranks.size;
+  const edge = (row:T) => {
+    const n = row.value?.conservativeNet;
+    return n !== undefined && Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  return [...ordered].sort((a,b)=>rank(a)-rank(b) || edge(b)-edge(a));
 }

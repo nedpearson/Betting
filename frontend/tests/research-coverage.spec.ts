@@ -4,7 +4,7 @@ import { isOwnerSession, ownerSession, privateOwnerFixture } from './private-own
 
 test.use({ serviceWorkers: 'block' });
 
-test('owner coverage separates station scope, quote highlights and on-demand Astra access', async ({ page, isMobile }) => {
+test('owner coverage separates station scope, temperature gaps and on-demand Astra access', async ({ page, isMobile }) => {
   const owner = await privateOwnerFixture(page);
   const now = Date.parse('2026-12-20T20:30:00Z');
   await page.clock.setFixedTime(now);
@@ -27,7 +27,9 @@ test('owner coverage separates station scope, quote highlights and on-demand Ast
   await page.goto('/');
   await openMoreSection(page, isMobile, 'Data status');
   const coverage = page.getByRole('region', { name: 'Research coverage' });
-  await expect(coverage).toContainText('BTC, ETH, SOL, XRP');
+  await expect(coverage).toContainText('Temperature gaps');
+  await expect(coverage).toContainText('estimated edge after fees and slippage');
+  await expect(coverage).not.toContainText('15-minute');
   await expect(coverage).toContainText('quotes and rules only');
   await expect(coverage).toContainText('KNYC, KMDW, KMIA, KLAX');
   await expect(coverage).toContainText('NWS observations only · KDEN, KAUS');
@@ -46,7 +48,7 @@ test('owner coverage separates station scope, quote highlights and on-demand Ast
   expect(calls).toHaveLength(2);
   for (const payload of calls) expect(payload).toEqual({
     domain: 'market',
-    evidence: ['Synthetic 15-minute market. The only input is a price midpoint. No settlement rule or independent forecast is supplied.'],
+    evidence: ['Synthetic daily high temperature market. The only input is a price midpoint. No settlement rule or independent forecast is supplied.'],
   });
   expect(owner.requests.filter(req => req.method !== 'GET')).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

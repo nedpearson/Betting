@@ -22,11 +22,11 @@ const chicagoBrackets = [
   ['T48', '49° or above', 'greater', 48, null],
 ] as const
 
-async function board(page: Page, { conflict = false, skipTracked = false, chicago = false, drift = false } = {}) {
+async function board(page: Page, { conflict = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false } = {}) {
   const owner = await privateOwnerFixture(page)
   const event = chicago ? 'KXHIGHCHI-26DEC26' : 'KXHIGHMIA-26DEC21'
   const brackets = chicago ? chicagoBrackets : miamiBrackets
-  const retrieved = chicago ? '2026-12-26T06:12:00.000Z' : asOf
+  const retrieved = dayAhead ? '2026-12-26T02:52:00.000Z' : chicago ? '2026-12-26T06:12:00.000Z' : asOf
   const close = chicago ? '2026-12-27T05:59:00.000Z' : '2026-12-22T04:59:00.000Z'
   await page.clock.setFixedTime(new Date(retrieved))
   await page.route('https://weatheredge.bridgebox.ai/**', route => route.abort())
@@ -44,7 +44,8 @@ async function board(page: Page, { conflict = false, skipTracked = false, chicag
       ticker: event + '-' + suffix, label, strike_type, floor_strike, cap_strike, status: 'active', close_time: close,
       yes_bid: bid / 100, yes_ask: ask / 100, no_bid: (100 - ask) / 100, no_ask: (100 - bid) / 100,
       model_yes, market_yes, gap: model_yes - market_yes, conflict: conflict && i === 4,
-      without_minutetemp_yes: !chicago && i===3 ? .5 : undefined, pick: null, holdReason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.',
+      without_minutetemp_yes: dayAhead && measuredHistory && i === 2 ? .29 : !chicago && i === 3 ? .5 : undefined,
+      pick: null, holdReason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.',
     }
   })
   const markets = contracts.map(c => ({
@@ -57,7 +58,7 @@ async function board(page: Page, { conflict = false, skipTracked = false, chicag
     yes_bid_size: c.yes_bid ? '12.00' : '0.00', yes_ask_size: '20.00', spread: (c.yes_ask - c.yes_bid).toFixed(4),
   }))
   const models = ['ncep_nbm_conus', 'ecmwf_ifs025', 'icon_global'].map((id, i) =>
-    ({ id, label: id, max: (chicago ? 43 : 77) + i, bias: 0, mae: 1.5, biasSource: 'measured' }))
+    ({ id, label: id, max: (chicago ? 43 : 77) + i, bias: 0, mae: 1.5, biasSource: measuredHistory ? 'measured' : 'default' }))
   await page.route('**/api/markets**', route => {
     const request = route.request(), params = new URL(request.url()).searchParams
     const view = params.get('view')
@@ -66,13 +67,18 @@ async function board(page: Page, { conflict = false, skipTracked = false, chicag
       return route.fulfill({ status: 403, json: {} })
     }
     if (view === 'weather_odds' && params.get('ticker') === event) return route.fulfill({ json: {
-      minute_board:{high_f:chicago ? 35.6 : 75.5,markets},event, retrieved, quotes_fetched_at: retrieved, contracts, validation: { status: 'research_only', reason: contracts[0].holdReason },
+      ...(dayAhead ? { terms_verified: true } : { minute_board: { high_f: chicago ? 35.6 : 75.5, markets } }),
+      event, retrieved, quotes_fetched_at: retrieved, contracts, validation: { status: 'research_only', reason: contracts[0].holdReason },
       city: chicago ? { key: 'chi', name: 'Chicago (Midway)', station: 'KMDW' } : { key: 'mia', name: 'Miami', station: 'KMIA' },
       climate_day: chicago ? { date: '2026-12-26', start: '2026-12-26T06:00:00.000Z', end: '2026-12-27T06:00:00.000Z' }
         : { date: '2026-12-21', start: '2026-12-21T05:00:00.000Z', end: '2026-12-22T05:00:00.000Z' },
-      sources: { kalshi: true, minutetemp: true, nws_observations: !chicago, nws_hourly: true, open_meteo: true },
+      sources: { kalshi: true, minutetemp: measuredHistory, nws_observations: !chicago, nws_hourly: true, open_meteo: true },
       nws_coverage: { status: chicago ? 'unavailable' : 'complete' },
-      model: chicago ? {
+      model: dayAhead ? {
+        over: false, hours_left: 27.13, models,
+        ...(measuredHistory && { minute_adjusted_models: models.length }),
+        forecast: { models: models.length, mu: 43.9, sigma: 3.2, spread: 1.9 },
+      } : chicago ? {
         over: false, hours_left: 23.8, readings: 'minuteTemp', models,
         current: { source: 'minuteTemp', time: '2026-12-26T06:10:00.000Z', f: 35.6 },
         running_high: { lo: 34.7, hi: 37.4, point: 36.05 },
@@ -131,6 +137,8 @@ test('a clean weather bracket leads research, stays available in Weather and ope
   const cards = page.getByRole('article', { name: /^Miami high / })
   await expect(cards).toHaveCount(6)
   await expect(cards.first()).toHaveAttribute('aria-label', 'Miami high 78° to 79°')
+  await expect(cards.first().locator('[data-lean="YES"]')).toContainText('46¢')
+  await expect(cards.nth(1).locator('[data-lean="NO"]')).toContainText('70¢')
   await expect(page.getByRole('button', { name: /Likely winners only/ })).toContainText('0')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   await review.click()
@@ -146,6 +154,7 @@ test('a 41.2-point Miami conflict explains the hold and suppresses every watch c
   await expect(card.getByLabel('Live odds')).toContainText('41.2')
   await expect(picks.getByRole('button', { name: /Review|Watch/i })).toHaveCount(0)
   await expect(page.locator('[aria-label$="quote, model pick"]')).toHaveCount(0)
+  await expect(page.locator('[data-lean]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Likely winners only/ })).toContainText('0')
   await page.getByRole('article', { name: 'Miami high 78° to 79°' }).getByRole('button', { name: 'Review bet' }).click()
   await neutralReview(page, middle)
@@ -162,6 +171,7 @@ test('a missing tracked station still has all six contracts and expiring researc
   await expect(picks).toContainText('6 open daily high contracts')
   await page.clock.setFixedTime(new Date(Date.parse(asOf)+91000))
   await expect(gaps).toBeHidden()
+  await expect(page.locator('[data-lean]')).toHaveCount(0)
   expect(posts).toEqual([])
 })
 
@@ -193,6 +203,51 @@ test('Chicago after midnight shows the live NO gap without an NWS baseline and s
   expect(posts).toEqual([])
   expect(owner.requests.filter(r => r.method !== 'GET')).toEqual([])
 })
+
+for (const measuredHistory of [true, false]) {
+  const source = measuredHistory ? 'MinuteTemp history' : 'Public forecast'
+  test('Chicago before midnight ranks day-ahead gaps with ' + source + ' and keeps the order preview neutral', async ({ page }) => {
+    const { picks, posts, owner } = await board(page, { chicago: true, dayAhead: true, measuredHistory })
+    const ahead = picks.getByRole('region', { name: 'Top day-ahead gaps', exact: true })
+    const ranks = ahead.getByRole('listitem')
+    await expect(ranks).toHaveCount(2)
+    for (const text of ['#1', '43° to 44°', 'Lean NO', '+5.4¢', source]) await expect(ranks.first()).toContainText(text)
+    for (const text of ['#2', '45° to 46°', 'Lean YES', '+5¢']) await expect(ranks.last()).toContainText(text)
+    // 29% public YES means 71% public NO, compared with 75.9% after station corrections.
+    if (measuredHistory) {
+      await expect(ranks.first()).toContainText('3 models')
+      await expect(ranks.first()).toContainText('+4.9 pts')
+    } else await expect(ahead).not.toContainText(/MinuteTemp history|\+4\.9 pts/)
+    await expect(ahead).not.toContainText(/MinuteTemp high so far|35\.6°F|Invalid Date/)
+    await picks.getByRole('button', { name: /^MinuteTemp today/ }).click()
+    await expect(ahead).toHaveCount(0)
+    await expect(picks.getByRole('region', { name: 'Top MinuteTemp gaps' })).toHaveCount(0)
+    await picks.getByRole('button', { name: /^Day-ahead/ }).click()
+    await expect(ranks).toHaveCount(2)
+
+    const cards = page.getByRole('article', { name: /^Chicago high / })
+    await expect(cards).toHaveCount(6)
+    await expect(cards.first()).toHaveAttribute('aria-label', 'Chicago high 43° to 44°')
+    await expect(cards.first()).toContainText('#1 · Top 5 day-ahead')
+    await expect(cards.first().locator('[data-lean="NO"]')).toContainText('68¢')
+    await expect(cards.nth(1)).toHaveAttribute('aria-label', 'Chicago high 45° to 46°')
+    await expect(cards.nth(1).locator('[data-lean="YES"]')).toContainText('15¢')
+    const pass = page.getByRole('article', { name: 'Chicago high 47° to 48°', exact: true })
+    await expect(pass).toContainText('PASS')
+    await expect(pass.locator('[data-lean]')).toHaveCount(0)
+    await expect(cards.locator('[data-lean]')).toHaveCount(2)
+    await expect(cards.locator('a[href*="op_order_side"]')).toHaveCount(0)
+    await ranks.first().getByRole('button', { name: /Review/ }).click()
+    await neutralReview(page, 'KXHIGHCHI-26DEC26-B43.5')
+    const details = page.getByRole('region', { name: 'Weather estimates', exact: true })
+    await expect(details.getByRole('heading', { name: /Top 5 day-ahead gaps/ })).toBeVisible()
+    const decision = details.getByRole('region', { name: 'Weather decision' })
+    for (const text of ['#1', 'Lean NO', 'Why NO', '75.9%', '68¢', '+5.4¢']) await expect(decision).toContainText(text)
+    await expect(details.getByRole('region', { name: 'MinuteTemp impact' })).toHaveCount(0)
+    expect(posts).toEqual([])
+    expect(owner.requests.filter(r => r.method !== 'GET')).toEqual([])
+  })
+}
 
 test('a fresh contract price that disagrees with the shortlist withholds the Chicago detail lean', async ({ page }) => {
   const { picks, posts } = await board(page, { chicago: true, drift: true })

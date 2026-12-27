@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
-import { weatherItem, weatherLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch } from './src/weatherBoard.ts';
+import { weatherItem, weatherLeaders, temperatureLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch } from './src/weatherBoard.ts';
 
 const now = Date.parse('2026-12-21T17:06Z');
 const stamp = new Date(now).toISOString();
-const event = 'KXHIGHMIA-26DEC21';
-const close = '2026-12-22T04:59:00Z';
 
-function fixture({bid=.45, ask=.46, probability=.6}={}) {
+function fixture({bid=.45, ask=.46, probability=.6, city=CITIES.mia, ahead=false}={}) {
+  const {event,day} = localDay(city,now+(ahead ? 86400000 : 0));
+  const close = new Date(day.end-60000).toISOString();
   const source = [
     ['T74','less',null,74,0,.01,.001],
     ['B74.5','between',74,75,.01,.02,.004],
@@ -25,9 +25,11 @@ function fixture({bid=.45, ask=.46, probability=.6}={}) {
   }));
   const contracts = markets.map((m,i)=>({...priceWeatherContract(m,source[i][6]),status:'active',close_time:close}));
   const input = {
-    minute_board:{markets,high_f:76.5},validation:{status:'research_only'},event, retrieved:stamp, quotes_fetched_at:stamp,
-    city:{key:'mia',station:'KMIA'}, climate_day:{start:'2026-12-21T05:00Z',end:'2026-12-22T05:00Z'},
-    model:{over:false, readings:'minuteTemp', current:{time:stamp,f:76,source:'minuteTemp'},running_high:{lo:76,hi:77},
+    ...(!ahead && {minute_board:{markets,high_f:76.5}}),
+    terms_verified:true,validation:{status:'research_only'},event, retrieved:stamp, quotes_fetched_at:stamp,
+    city:{key:city.key,station:city.station}, climate_day:{start:new Date(day.start).toISOString(),end:new Date(day.end).toISOString()},
+    model:{over:false, readings:ahead ? null : 'minuteTemp', current:ahead ? null : {time:stamp,f:76,source:'minuteTemp'},
+      running_high:ahead ? null : {lo:76,hi:77},
       forecast:{models:11,mu:78,sigma:2}},contracts,
   };
   function check(m=markets[3],error=null,at=now) {
@@ -155,21 +157,103 @@ test('a public-only replay is optional, while verified terms and a current stati
   input.model.current.source='NWS';
   assert.equal(compare().source,'NWS');
   assert.equal(compare().estimate.net,.115);
-  assert.equal(weatherItem(m,screenWeather(input,null,m,now),false,now).gap,undefined);
+  const nws=weatherItem(m,screenWeather(input,null,m,now),false,now);
+  assert.deepEqual(temperatureLeaders([nws]),{live:[],ahead:[]});
+  assert.deepEqual(weatherLeaders([nws]).watch,[nws.line]);
   input.model.public_high_conflict=true;
   assert.equal(compare().estimate,undefined);
 });
 
-test('a future forecast cannot reuse the current MinuteTemp high or make the live Top 5',()=>{
-  const {markets,input}=fixture();
-  const tomorrow = Date.parse(input.climate_day.start) - 3600000;
-  const m={...markets[3],fetched_at:new Date(tomorrow).toISOString()};
-  input.retrieved=input.quotes_fetched_at=m.fetched_at;
-  input.terms_verified=true;
-  input.model.readings=null;
-  input.model.current.time=m.fetched_at;
-  delete input.minute_board;
-  const screen=screenWeather(input,null,m,tomorrow);
-  assert.equal(weatherResearch(m.ticker,screen,tomorrow).source,'Day-ahead');
-  assert.equal(weatherItem(m,screen,false,tomorrow).gap,undefined);
+test('day-ahead gaps use the correct ask and costs without implying an observed high or a trade',()=>{
+  const {markets,input,check}=fixture({ahead:true,probability:.32});
+  const m=markets[3];
+  assert.equal(weatherResearch(m.ticker,screenWeather(input,null,m,now),now).source,'Day-ahead');
+  const item=check();
+  assert.equal(item.gap,undefined);
+  assert.equal(item.line.kind,'watch');
+  assert.equal(item.line.minuteTemp,false);
+  assert.equal(item.line.today,false);
+  assert.equal('side' in item.line,false);
+  const gap=item.forecastGap;
+  assert.deepEqual([gap.lean,gap.ask,gap.cost,gap.net],['NO',.55,.575,.105]);
+  assert.equal(gap.observed,undefined);
+  assert.equal(gap.evidence.high,undefined);
+  assert.equal(gap.evidence.date,'2026-12-22');
+  assert.equal(gap.evidence.forecast,78);
+  assert.equal(gap.evidence.adjusted,0);
+  assert.equal(gap.evidence.publicYes,undefined);
+  assert.deepEqual(temperatureLeaders([item]),{live:[],ahead:[gap]});
+  assert.deepEqual(weatherLeaders([item]),{watch:[],picks:[]});
+});
+
+test('only a supported station with a plausible adjustment count can report MinuteTemp forecast evidence',()=>{
+  const {input,check}=fixture({ahead:true});
+  input.model.minute_adjusted_models=3;
+  assert.equal(check().forecastGap.evidence.adjusted,3);
+  assert.equal(check().forecastGap.evidence.publicYes,undefined);
+  input.contracts[3].without_minutetemp_yes=0;
+  assert.equal(check().forecastGap.evidence.publicYes,0);
+  assert.equal(check().forecastGap.lean,'YES');
+  assert.equal(check().forecastGap.net,.115);
+  for (const count of [undefined,0,-1,1.5,'3',12]) {
+    input.model.minute_adjusted_models=count;
+    const {evidence}=check().forecastGap;
+    assert.equal(evidence.adjusted,0);
+    assert.equal(evidence.publicYes,undefined);
+  }
+  const publicOnly=fixture({ahead:true,city:CITIES.aus});
+  publicOnly.input.model.minute_adjusted_models=3;
+  publicOnly.input.contracts[3].without_minutetemp_yes=.5;
+  const {evidence}=publicOnly.check().forecastGap;
+  assert.equal(evidence.adjusted,0);
+  assert.equal(evidence.publicYes,undefined);
+});
+
+test('day-ahead forecasts reject current observations, stale data, unverified terms and conflicting prices',()=>{
+  const live=fixture().input;
+  for (const change of [
+    d=>d.model.running_high=live.model.running_high, d=>d.model.readings='minuteTemp', d=>d.model.current=live.model.current,
+    d=>d.terms_verified=false, d=>delete d.terms_verified, d=>d.contracts[1].conflict=true, d=>d.contracts.pop(),
+    d=>d.retrieved=new Date(now-90000).toISOString(), d=>d.quotes_fetched_at=new Date(now-90000).toISOString(),
+    d=>d.quotes_fetched_at=new Date(now+1000).toISOString(),
+  ]) {
+    const t=fixture({ahead:true});
+    t.input.model.minute_adjusted_models=3;
+    change(t.input);
+    assert.deepEqual(temperatureLeaders([t.check()]),{live:[],ahead:[]},String(change));
+  }
+  const {markets,check}=fixture({ahead:true});
+  assert.equal(check({...markets[3],is_stale:true}).forecastGap,undefined);
+  assert.equal(check({...markets[3],yes_ask:'.47',no_bid:'.53'}).forecastGap,undefined);
+  assert.equal(check(markets[3],'offline').forecastGap,undefined);
+  assert.equal(check(markets[3],null,now+90000).forecastGap,undefined);
+});
+
+test('the forecast ranking lasts only until station midnight and never rolls over into an observation',()=>{
+  const {markets,input,check}=fixture({ahead:true});
+  const start=Date.parse(input.climate_day.start);
+  function at(time) {
+    input.retrieved=input.quotes_fetched_at=new Date(time).toISOString();
+    return check({...markets[3],fetched_at:input.retrieved},null,time);
+  }
+  assert.equal(at(start-86400001).forecastGap,undefined);
+  assert.ok(at(start-86400000).forecastGap);
+  assert.ok(at(start-1).forecastGap);
+  assert.deepEqual(temperatureLeaders([at(start)]),{live:[],ahead:[]});
+});
+
+test('live and day-ahead Top 5 rank independently by net gap with no duplicates, PASS or stale filler',()=>{
+  const live=fixture().check(), ahead=fixture({ahead:true,probability:.32}).check();
+  const pass=fixture({ahead:true,probability:.51}).check();
+  const stale=fixture().check(undefined,null,now+90000);
+  assert.equal(live.gap.observed,stamp);
+  assert.equal(live.gap.evidence.high,76.5);
+  assert.equal(live.forecastGap,undefined);
+  const forecasts=[.04,.06,.05,.09,.07,.08].map((net,i)=>({
+    forecastGap:{...ahead.forecastGap,net,ticker:'KXHIGHMIA-26DEC22-'+i},
+  }));
+  const ranked=temperatureLeaders([live,live,ahead,ahead,pass,stale,...forecasts]);
+  assert.deepEqual(ranked.live,[live.gap]);
+  assert.deepEqual(ranked.ahead.map(r=>r.net),[.105,.09,.08,.07,.06]);
+  assert.deepEqual(temperatureLeaders([pass,stale]),{live:[],ahead:[]});
 });
