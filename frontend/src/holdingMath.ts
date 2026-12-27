@@ -12,7 +12,7 @@ const tradablePrice = (n: number | null | undefined): n is number => probability
 type Quote = {
   ticker?: string; status?: unknown; close_time?: unknown; fetched_at?: unknown; is_stale?: unknown;
   yes_bid?: unknown; yes_ask?: unknown; no_bid?: unknown; no_ask?: unknown;
-  model_yes?: unknown; holdReason?: unknown;
+  model_yes?: unknown; holdReason?: unknown; researchUsable?: boolean;
 };
 type WeatherData = {
   event?: string; retrieved?: unknown; quotes_fetched_at?: unknown;
@@ -64,6 +64,9 @@ export function holdingSnapshot({ ticker, weather, data, market, error, now = Da
       : 'Trading has closed. Awaiting Kalshi settlement; live values are unavailable.' };
   if (!matching || (data?.event && !ticker.startsWith(data.event + '-'))) return { ...empty, state: 'unavailable', reason: 'The quote does not match this holding.' };
   if (error) return { ...empty, state: 'unavailable', reason: 'Refresh failed. Waiting for fresh price data.' };
+  // A screened-out book cannot be restored by a different dashboard snapshot.
+  if (row?.researchUsable === false) return { ...empty, state: 'unavailable',
+    reason: typeof row.holdReason === 'string' ? row.holdReason : 'Waiting for matching quotes.' };
 
   const rowBook = recent(data?.retrieved, now) && recent(data?.quotes_fetched_at, now) ? openBook(row, now) : null;
   const marketBook = market?.is_stale === false && recent(market.fetched_at, now) ? openBook(market, now) : null;

@@ -45,15 +45,11 @@ export function minuteHistoryCount(data:Screen) {
     count <= (data.model.forecast?.models ?? 0) ? count : 0;
 }
 
-// Called after screenWeather checks freshness, contract status, price consistency
-// and the whole event distribution. The optional public replay is independent.
-export function weatherResearch(ticker:string, data:Screen, now=Date.now()): WeatherResearch {
+// Entry comparisons and settlement estimates require the same verified
+// weather event. Only an entry comparison also requires a tradable book.
+function weatherSource(ticker:string, data:Screen, now:number): Pick<WeatherResearch,'source'|'hold'> {
   const city = cityForTicker(ticker), day = city && climateDay(ticker,city);
-  const row = data.contracts.find(c=>c.ticker===ticker);
-  if (!city || !day || !row || data.validation?.status !== 'research_only') return {};
-  if (!('researchUsable' in row && row.researchUsable) || row.conflict || data.partition === 'conflict' ||
-      data.model.minute_high_conflict || data.model.public_high_conflict)
-    return {hold:'holdReason' in row && typeof row.holdReason === 'string' ? row.holdReason : 'Weather or quote checks failed.'};
+  if (!city || !day || data.validation?.status !== 'research_only') return {};
   if (data.terms_verified === false || data.partition !== 'clear' || data.contracts.length !== 6 ||
       data.city.key !== city.key || data.city.station !== city.station || data.event !== localDay(city,day.start).event ||
       Date.parse(data.climate_day.start) !== day.start || Date.parse(data.climate_day.end) !== day.end ||
@@ -74,8 +70,26 @@ export function weatherResearch(ticker:string, data:Screen, now=Date.now()): Wea
   } else if (!data.terms_verified || (today && (data.model.readings !== 'NWS' || data.model.current?.source !== 'NWS'))) {
     return {hold:'The station or settlement terms could not be confirmed.'};
   }
+  return {source};
+}
+
+export function heldWeather(ticker:string, data:Screen, now=Date.now()) {
+  const row = data.contracts.find(c=>c.ticker===ticker);
+  if (!row || !('heldModelYes' in row) || typeof row.heldModelYes !== 'number') return null;
+  const {source} = weatherSource(ticker,data,now);
+  return source ? {source, yes:row.heldModelYes} : null;
+}
+
+export function weatherResearch(ticker:string, data:Screen, now=Date.now()): WeatherResearch {
+  const row = data.contracts.find(c=>c.ticker===ticker);
+  if (!row || data.validation?.status !== 'research_only') return {};
+  if (!('researchUsable' in row && row.researchUsable) || row.conflict || data.partition === 'conflict' ||
+      data.model.minute_high_conflict || data.model.public_high_conflict)
+    return {hold:'holdReason' in row && typeof row.holdReason === 'string' ? row.holdReason : 'Weather or quote checks failed.'};
+  const evidence = weatherSource(ticker,data,now);
+  if (!evidence.source) return evidence;
   const estimate = weatherEstimate(row.model_yes!,row.yes_bid!,row.yes_ask!,row.no_ask!);
-  return estimate ? {estimate,source} : {hold:'Waiting for a consistent two-sided quote.'};
+  return estimate ? {estimate,source:evidence.source} : {hold:'Waiting for a consistent two-sided quote.'};
 }
 
 export type GapRow = NonNullable<ReturnType<typeof weatherGap>> & {

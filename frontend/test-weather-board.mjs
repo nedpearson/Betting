@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
-import { weatherItem, weatherLeaders, temperatureLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch } from './src/weatherBoard.ts';
+import { weatherItem, weatherLeaders, temperatureLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch, heldWeather } from './src/weatherBoard.ts';
+import { holdingSnapshot } from './src/holdingMath.ts';
 
 const now = Date.parse('2026-12-21T17:06Z');
 const stamp = new Date(now).toISOString();
@@ -38,6 +39,45 @@ function fixture({bid=.45, ask=.46, probability=.6, city=CITIES.mia, ahead=false
   }
   return {input,markets,check};
 }
+
+test('a held forecast survives a one-sided book or price drift without reviving a quote or pick',()=>{
+  for (const ahead of [true,false]) {
+    const {input,markets}=fixture({ahead});
+    const listed=markets[3];
+    for (const market of [{...listed,is_stale:true},{...listed,yes_ask:'.47',no_bid:'.53'},markets[0]]) {
+      const {ticker}=market;
+      const data=screenWeather(input,null,market,now);
+      assert.deepEqual(heldWeather(ticker,data,now),{
+        source:ahead?'Day-ahead':'MinuteTemp',yes: ticker === listed.ticker ? .6 : .001,
+      });
+      assert.equal(weatherResearch(ticker,data,now).estimate,undefined);
+      assert.equal(weatherItem(market,data,false,now).line,undefined);
+      assert.equal(holdingSnapshot({ticker,weather:true,data,market,now}).state,'unavailable');
+    }
+  }
+});
+
+test('no bid never relaxes the held station, event, forecast, conflict or close checks',()=>{
+  const {input,markets}=fixture();
+  const m=markets[0];
+  const read=(raw,market=m,error=null,at=now)=>heldWeather(m.ticker,screenWeather(raw,error,market,at),at);
+  assert.equal(read(input).yes,.001);
+  assert.equal(read(input,undefined,'offline'),null);
+  assert.equal(read(input,m,null,now+90000),null);
+  for(const patch of [{status:'paused'},{ticker:'OTHER'},{event_ticker:'OTHER'},{close_time:stamp}])
+    assert.equal(read(input,{...m,...patch}),null);
+  for(const change of [
+    d=>delete d.terms_verified,d=>delete d.minute_board,d=>delete d.model.forecast,
+    d=>d.validation.status='unknown',d=>d.city.station='KLAX',d=>d.model.over=true,
+    d=>d.model.current.time='2026-12-21T16:46:00Z',d=>d.model.public_high_conflict=true,
+    d=>d.contracts.pop(),d=>d.contracts[0].conflict=true,d=>d.contracts[3].conflict=true,
+    d=>d.contracts[0].status='closed',d=>d.contracts[0].model_yes=null,d=>d.contracts[1].model_yes=.5,
+  ]) {
+    const copy=structuredClone(input);
+    change(copy);
+    assert.equal(read(copy),null,String(change));
+  }
+});
 
 test('research uses the correct ask and costs for both directions and supplies no order side',()=>{
   const yes=fixture(),no=fixture({probability:.32});

@@ -22,7 +22,7 @@ const chicagoBrackets = [
   ['T48', '49° or above', 'greater', 48, null],
 ] as const
 
-async function board(page: Page, { polling = false, conflict = false, fullBoard = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false } = {}) {
+async function board(page: Page, { polling = false, conflict = false, fullBoard = false, skipTracked = false, dayAhead = false, measuredHistory = true, chicago = false, drift = false, oneSided = false } = {}) {
   const owner = await privateOwnerFixture(page)
   const event = chicago ? 'KXHIGHCHI-26DEC26' : 'KXHIGHMIA-26DEC21'
   const brackets = chicago ? chicagoBrackets : miamiBrackets
@@ -34,9 +34,11 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
   const posts: string[] = []
   // Keep the middle quote identical in both cases. A conflict in a sibling
   // bracket must prevent the whole event from entering the shortlist.
-  const estimates = fullBoard ? [.16, .13, .24, .23, .12, .12] : chicago ? [.148, .185, .241, .215, .128, .083]
+  const estimates = oneSided ? [.005, .005, .95, .03, .005, .005]
+    : fullBoard ? [.16, .13, .24, .23, .12, .12] : chicago ? [.148, .185, .241, .215, .128, .083]
     : conflict ? [.001, .004, .008, .53, .452, .005] : [.001, .004, .22, .60, .17, .005]
-  const bids = fullBoard ? [10, 20, 11, 33, 4, 21] : chicago ? [18, 6, 32, 14, 13, 12]
+  const bids = oneSided ? [0, 0, 99, 1, 0, 0]
+    : fullBoard ? [10, 20, 11, 33, 4, 21] : chicago ? [18, 6, 32, 14, 13, 12]
     : conflict ? [0, 12, 36, 45, 3, 0] : [0, 1, 30, 45, 21, 0]
   const contracts = brackets.map(([suffix, label, strike_type, floor_strike, cap_strike], i) => {
     const bid = bids[i], ask = bid + (conflict && i === 4 ? 2 : 1)
@@ -56,7 +58,7 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
     open_time: chicago ? '2026-12-25T15:00:00.000Z' : '2026-12-20T15:00:00.000Z',
     rules_primary: chicago ? 'Daily high at Chicago Midway (CLIMDW) for Dec 26, 2026.' : 'Daily high at Miami (CLIMIA) for Dec 21, 2026.',
     yes_bid: c.yes_bid.toFixed(4), yes_ask: c.yes_ask.toFixed(4), no_bid: c.no_bid.toFixed(4), no_ask: c.no_ask.toFixed(4),
-    yes_bid_size: c.yes_bid ? '12.00' : '0.00', yes_ask_size: '20.00', spread: (c.yes_ask - c.yes_bid).toFixed(4),
+    yes_bid_size: c.yes_bid ? '12.00' : '0.00', yes_ask_size: c.no_bid ? '20.00' : '0.00', spread: (c.yes_ask - c.yes_bid).toFixed(4),
   }))
   const models = ['ncep_nbm_conus', 'ecmwf_ifs025', 'icon_global'].map((id, i) =>
     ({ id, label: id, max: (chicago ? 43 : 77) + i, bias: 0, mae: 1.5, biasSource: measuredHistory ? 'measured' : 'default' }))
@@ -68,7 +70,8 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
       return route.fulfill({ status: 403, json: {} })
     }
     if (view === 'weather_odds' && params.get('ticker') === event) return route.fulfill({ json: {
-      ...(dayAhead ? { terms_verified: true } : { minute_board: { high_f: chicago ? 35.6 : 75.5, markets } }),
+      terms_verified: true,
+      ...(!dayAhead && { minute_board: { high_f: chicago ? 35.6 : 75.5, markets } }),
       event, retrieved, quotes_fetched_at: retrieved, contracts, validation: { status: 'research_only', reason: contracts[0].holdReason },
       city: chicago ? { key: 'chi', name: 'Chicago (Midway)', station: 'KMDW' } : { key: 'mia', name: 'Miami', station: 'KMIA' },
       climate_day: chicago ? { date: '2026-12-26', start: '2026-12-26T06:00:00.000Z', end: '2026-12-27T06:00:00.000Z' }
@@ -156,6 +159,33 @@ test('My Bets prices the held side through settlement, including a partial sale,
   await page.clock.setFixedTime(new Date(Date.parse(retrieved)+91000))
   await expect(page.getByRole('region',{name:'Weather position estimate'})).toHaveCount(0)
   await expect(page.getByRole('region',{name:'Current bets'})).not.toContainText('+$1.20')
+  expect(posts).toEqual([])
+  expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
+})
+
+test('My Bets shows the held NO forecast and after-fee result without a sell bid, until conflict or close', async ({page})=>{
+  const {posts,owner,retrieved,contracts} = await board(page,{chicago:true,oneSided:true,polling:true})
+  const estimate = await myBets(page,retrieved,[holding('B43.5','NO','1.60','0.10')])
+  const region = estimate('B43.5')
+  const live = page.getByRole('region',{name:'Current bets'}).getByLabel('Live position data')
+  // YES is quoted 99¢/$1, leaving no NO bid. The forecast still gives NO 5% of $10, less $1.60 and $0.10 fees.
+  await expect(region).toContainText('MinuteTemp')
+  await expect(region.getByText('Model estimate NO',{exact:true}).locator('..').locator('dd').first()).toHaveText('5%')
+  await expect(region).toContainText('YES 95%')
+  await expect(region.getByText('Expected P&L after fees',{exact:true}).locator('..').locator('dd').first()).toHaveText('−$1.20')
+  await expect(live).toContainText('No verified sell quote')
+  await expect(live).not.toContainText(/Live values unavailable|Quoted sell price|Value at quoted bid|Quoted value vs paid|\b0¢/)
+
+  contracts[3].conflict = true
+  await page.clock.fastForward(16000)
+  await expect(region).toHaveCount(0)
+  contracts[3].conflict = false
+  await page.clock.fastForward(16000)
+  await expect(region).toBeVisible()
+  contracts[2].status = 'closed'
+  await page.clock.fastForward(16000)
+  await expect(region).toHaveCount(0)
+  await expect(live).toContainText('Awaiting Kalshi settlement')
   expect(posts).toEqual([])
   expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
 })
