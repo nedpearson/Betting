@@ -59,7 +59,7 @@ export function WeatherGaps({rows, review, ahead = false}: {rows: GapRow[]; revi
         </li>;
       })}
     </ol>
-    <p className="text-xs leading-relaxed text-slate-300">Ranked by estimated value after fees and slippage, with a 3¢ minimum. YES means inside the bracket. NO means outside.
+    <p className="text-xs leading-relaxed text-slate-300">Ranked by the model’s probability for the chosen side, then estimated value after fees and slippage. Each lean needs the model to favor that side and at least 3¢ net. YES means inside the bracket. NO means outside.
       {new Set(events).size < leaders.length && <span className="text-amber-200"> Same-city brackets share one high. Their outcomes are linked.</span>}</p>
   </section>;
 }

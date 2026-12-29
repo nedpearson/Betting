@@ -19,10 +19,13 @@ export function weatherEstimate(p: number, bid: number, ask: number, noAsk: numb
   const midpoint = Number(((bid+ask)/2).toFixed(10));
   const yes = pickValue(p,ask), no = pickValue(1-p,noAsk);
   if (!yes || !no) return null;
-  const lean = yes.net >= no.net ? 'YES' as const : 'NO' as const;
+  // Lean the side the model expects to win. A cheaper longshot can show a
+  // larger after-cost gap and still lose most of the time.
+  const lean = yes.chance > 0.5 ? 'YES' as const : 'NO' as const;
   const best = lean === 'YES' ? yes : no;
   const pass = ask-bid > .03000001 ? 'The bid–ask spread exceeds 3¢.'
     : (lean === 'YES' ? midpoint <= .1 : midpoint >= .9) ? 'This side goes against a market favorite priced at 90% or higher.'
+    : best.chance <= 0.5 ? 'The model does not favor this side.'
     : best.net <= 0 ? 'Neither side has a positive estimated edge after costs.'
     : best.net < .03 ? 'The best estimated edge is below the 3¢ minimum after costs.' : null;
   return {lean, chance:best.chance, ask:lean === 'YES' ? ask : noAsk, cost:best.cost, net:best.net,
@@ -110,7 +113,7 @@ export type GapRow = NonNullable<ReturnType<typeof weatherGap>> & {
 
 export function topGaps(rows: GapRow[]) {
   const seen = new Set<string>();
-  return [...rows].sort((a,b) => b.net - a.net || a.ticker.localeCompare(b.ticker))
+  return [...rows].sort((a,b) => b.chance - a.chance || b.net - a.net || a.ticker.localeCompare(b.ticker))
     .filter(row => {
       if (seen.has(row.ticker)) return false;
       seen.add(row.ticker);

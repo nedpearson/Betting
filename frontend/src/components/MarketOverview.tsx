@@ -122,7 +122,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const detailWindow = selectedOdds && Date.now() < Date.parse(selectedOdds.climate_day.start) ? 'ahead' : 'live';
   return <section aria-label="Find bets" className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">{category === 'Weather' || category === 'All' ? 'Daily highs ranked by estimated edge after fees and slippage.' : 'Review live prices and contract details.'}</p></div>
+      <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">{category === 'Weather' || category === 'All' ? 'Daily highs ranked by the model’s probability for the chosen side, then estimated edge after fees and slippage.' : 'Review live prices and contract details.'}</p></div>
       {onWeather && <button type="button" onClick={onWeather} className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-emerald-200 hover:bg-zinc-800"><CloudSun className="h-4 w-4" />Weather research<ArrowRight className="h-4 w-4" /></button>}
     </div>
     {!likelyOnly && <WeatherPicks items={weatherItems} boards={boards} horizon={horizon} onHorizon={next=>{
@@ -139,7 +139,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       </button>
       <p className="max-w-2xl flex-1 basis-64 text-xs leading-relaxed text-zinc-400">
         <strong role="status" className={anyQualified ? 'text-emerald-300' : 'text-zinc-200'}>{anyQualified ? 'VALIDATED OPPORTUNITY' : leaders.length && !likelyOnly ? (horizon==='live' ? 'LIVE WEATHER RESEARCH' : 'DAY-AHEAD RESEARCH') : 'NO QUALIFIED OPPORTUNITY'}</strong>
-        {anyQualified ? ' · The filter also requires a win probability over 50%.' : leaders.length && !likelyOnly ? ' · Weather leans are ranked by estimated edge after costs. Only validated picks enter the likely winners filter.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
+        {anyQualified ? ' · The filter also requires a win probability over 50%.' : leaders.length && !likelyOnly ? ' · Weather leans need the model to favor the chosen side and are ranked by that probability. Only validated picks enter the likely winners filter.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
       </p>
     </div>
     {likelyOnly && !winners.length && weatherItems.length > 0 && <button type="button" className="min-h-11 text-sm font-semibold text-sky-200" onClick={() => setLikelyOnly(false)}>Show weather comparisons</button>}

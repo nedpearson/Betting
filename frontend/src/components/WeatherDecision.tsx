@@ -50,7 +50,6 @@ export function WeatherDecision({value,source,label,high,rank,why}: {
       {pass && <p className="text-amber-200">{pass}</p>}
       <p>The model estimates {pct(chance)} for the high to finish {lean === 'YES' ? 'in' : 'outside'} the {label} bracket.
         {' '}{lean} needs {pct(value.cost)} to break even after estimated costs ({points(net)}).</p>
-      {!pass && chance <= .5 && <p className="text-amber-200">The price drives this lean. The model gives it at most a 50% chance of winning.</p>}
       {why.map(reason => <p key={reason}>{reason}</p>)}
     </div>
   </section>;
@@ -72,7 +71,7 @@ export function WeatherShortlist({highlights,ticker}: {highlights:WeatherHighlig
         </button>;
       })}
     </div> : <p className="text-xs text-slate-300">No {highlights.ahead?'day-ahead':'current MinuteTemp'} brackets meet the price and evidence checks.</p>}
-    <p className="text-xs text-slate-400">Ranked by estimated net edge of at least 3¢. Brackets for the same station and day share one outcome.</p>
+    <p className="text-xs text-slate-400">Ranked by the model’s probability for the chosen side, then estimated net edge of at least 3¢. Each lean needs the model to favor that side. Brackets for the same station and day share one outcome.</p>
   </section>;
 }
 

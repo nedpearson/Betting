@@ -158,6 +158,22 @@ test('top five distinct tickers include related brackets, deterministic ties and
   assert.equal(weatherGap(.32,.45,.46,.55).lean,'NO');
 });
 
+test('a lean needs a modeled win chance over 50%, and higher chances rank first',()=>{
+  const underdog=weatherEstimate(.215,.14,.15,.86);
+  assert.equal(underdog.lean,'NO');
+  assert.equal(underdog.chance,.785);
+  assert.ok(underdog.pass);
+  assert.equal(weatherGap(.215,.14,.15,.86),null);
+  assert.match(weatherEstimate(.5,.45,.46,.55).pass,/does not favor this side/);
+  const gap=fixture().check().gap;
+  const rows=[
+    {...gap,chance:.61,net:.20,ticker:'KXHIGHMIA-26DEC21-low'},
+    {...gap,chance:.82,net:.04,ticker:'KXHIGHMIA-26DEC21-high'},
+    {...gap,chance:.82,net:.09,ticker:'KXHIGHMIA-26DEC21-tie'},
+  ];
+  assert.deepEqual(topGaps(rows).map(r=>r.ticker.split('-').at(-1)),['tie','high','low']);
+});
+
 test('decimal boundaries trigger the favorite and conflict guards',()=>{
   assert.equal(weatherGap(.75,.8996,.9004,.1004),null);
   assert.equal(weatherGap(null,.41,.42,.59),null);
@@ -173,7 +189,7 @@ test('Chicago 43–44°F compares two asks, deducts costs and never fills a PASS
     [.515-.00001,.45,.46,.55,/below the 3¢/],
     [.45,.45,.46,.55,/Neither side/],
     [.7,.45,.50,.55,/spread/],
-    [.185,.06,.07,.94,/favorite/],
+    [.185,.06,.07,.94,/Neither side/],
   ]){
     assert.match(weatherEstimate(p,bid,ask,noAsk).pass,reason);
     assert.equal(weatherGap(p,bid,ask,noAsk),null);
