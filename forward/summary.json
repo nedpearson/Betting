@@ -2,7 +2,7 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-29T03:55:44.208Z",
+  "updated": "2026-12-29T04:04:08.986Z",
   "btc": {
     "recorded": 245,
     "pending": 1,
@@ -70,8 +70,8 @@
     }
   },
   "weather": {
-    "recorded": 44,
-    "pending": 4,
+    "recorded": 46,
+    "pending": 6,
     "settled": 40,
     "missed": 0,
     "scores": {
@@ -151,9 +151,9 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 287,
+      "recorded": 289,
       "settled": 282,
-      "pending": 5,
+      "pending": 7,
       "missed": 23,
       "scores": {
         "prior": {
@@ -365,9 +365,9 @@
       }
     },
     "weather": {
-      "recorded": 44,
+      "recorded": 46,
       "settled": 40,
-      "pending": 4,
+      "pending": 6,
       "missed": 0,
       "scores": {
         "prior": {
@@ -473,9 +473,9 @@
     },
     "cities": {
       "nyc": {
-        "recorded": 11,
+        "recorded": 12,
         "settled": 10,
-        "pending": 1,
+        "pending": 2,
         "missed": 0,
         "scores": {
           "prior": {
@@ -580,9 +580,9 @@
         }
       },
       "mia": {
-        "recorded": 11,
+        "recorded": 12,
         "settled": 10,
-        "pending": 1,
+        "pending": 2,
         "missed": 0,
         "scores": {
           "prior": {
