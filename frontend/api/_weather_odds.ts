@@ -88,15 +88,28 @@ function stationScores(snapshot: any, city: City, now: number) {
 export async function readStationDay(city: City, day: Day) {
   // One budget for the whole chain. Do not follow redirects beyond the verified station URL.
   const signal = AbortSignal.timeout(8000);
+  const station = 'https://api.weather.gov/stations/' + city.station;
+  let measuredFloor = -Infinity;
   const pages = await stationDay({ city, day }, async (url: string) => {
     signal.throwIfAborted();
     const r = await fetch(url, { headers: { Accept: 'application/geo+json, application/json', 'User-Agent': UA },
       cache: 'no-store', credentials: 'omit', redirect: 'error', signal });
     if (!r.ok) throw Error('NWS station unavailable');
-    const body = await r.json();
-    return { body, receipt: { url, received: new Date(Date.now()).toISOString() } };
+    const body = await r.json(), received = Date.now();
+    // One valid measurement can disprove a daily high even when a gap or
+    // failed continuation prevents using the page as a full-day baseline.
+    // Check timestamps at receipt so future readings cannot age into a cache hit.
+    if (Array.isArray(body?.features) && body.features.length <= 500) {
+      const features = body.features.filter((f: any) => f?.properties?.station === station);
+      for (const o of parseNwsObservations({ features }, day.start, day.end, received))
+        measuredFloor = Math.max(measuredFloor, o.lo);
+    }
+    return { body, receipt: { url, received: new Date(received).toISOString() } };
+  }).catch(error => {
+    if (!Number.isFinite(measuredFloor)) throw error;
+    return null; // Veto only. Never pass incomplete pages to stationCoverage or pricing.
   });
-  return { body: pages.body, pages: pages.receipts.length };
+  return { body: pages?.body ?? null, pages: pages?.receipts.length ?? 0, measuredFloor };
 }
 
 // Raw timestamps can hide missing temperatures or failed quality checks.
@@ -200,7 +213,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // Sampling can miss a short peak. A reliably higher measured temperature,
     // even on a partially covered day, contradicts the private running high.
     const publicHighConflict = model?.readings === 'minuteTemp' && model.running &&
-      parseNwsObservations(obs.v?.body, day.start, day.end, now).some(o => o.lo > model.running!.hi + 1e-8);
+      (obs.v?.measuredFloor ?? -Infinity) > model.running.hi + 1e-8;
     // Check settlement terms independently of private coverage. A day-ahead
     // or public-only forecast must pass the same station/date/strike checks.
     let termsVerified = false;

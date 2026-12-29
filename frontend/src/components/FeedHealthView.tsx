@@ -15,7 +15,7 @@ function ResearchCoverage({ minuteTemp }: { minuteTemp?: string }) {
     <dl className="grid gap-3 sm:grid-cols-3">
       <div>
         <dt className="font-semibold text-cyan-200">Temperature gaps</dt>
-        <dd>Find bets compares YES and NO asks with the daily high forecast. The top five MinuteTemp gaps are ranked by estimated edge after fees and slippage.</dd>
+        <dd>Find bets compares YES and NO asks with the daily high forecast. A positive estimated edge after fees and slippage can reflect forecast error. Weather comparisons stay unranked and research only.</dd>
       </div>
       <div>
         <dt className="font-semibold text-white">Research models</dt>

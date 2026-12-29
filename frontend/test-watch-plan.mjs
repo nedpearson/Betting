@@ -126,7 +126,7 @@ test('disputed forecasts keep liquidity signals with no plan classification',asy
   assert.ok(rows.every(s=>s.action===null && s.limit===.52 && !('plan' in s)));
 });
 
-test('the live HOLD flip prices only the protective trim and defers every alert while a sibling order rests',async t=>{
+test('a research-only HOLD flip prices the protective trim for paper without publishing a decision or billing a review',async t=>{
   const f=setup(t);
   const check=async prev=>changes(prev,await liveSignals({}),now);
   const start=await check({});
@@ -136,13 +136,37 @@ test('the live HOLD flip prices only the protective trim and defers every alert 
   assert.deepEqual(pending.notices,[]);
   assert.deepEqual(pending.signals,[]);
   f.orders=[];
-  const clean=await check(pending.previous);
-  assert.deepEqual(clean.notices.map(n=>n.kind),['TRIM','REVIEW']);
-  const {quantity,limit,avg} = clean.notices[0].trim;
+  const snapshot=await liveSignals({});
+  const clean=changes({[first]:{side:'NO',action:'HOLD',depth:2,plan:'HOLD'}},snapshot,now);
+  assert.equal(snapshot.signals[0].action,'SELL');
+  const {quantity,limit,avg,exitFee} = snapshot.signals[0].trim;
   assert.deepEqual([quantity,limit],[3.85,.73]);
   assert.ok(Math.abs(avg-.73)<1e-12);
+  assert.equal(exitFee,snapshot.paper[0].rows[0].fees);
+  assert.notEqual(exitFee,snapshot.signals[0].exitFee);
+  assert.deepEqual(start.notices,[]);
+  assert.deepEqual(clean.notices,[]);
+  assert.equal(clean.previous[first].action,null);
+  assert.ok(clean.signals.every(s=>!s.modelValidated && s.action===null && s.hold===null && s.win===null &&
+    !('plan' in s) && !('trim' in s)));
   assert.equal(clean.signals[0].limit,.67);
   assert.deepEqual((await check(clean.previous)).notices,[]);
+});
+
+test('a research-only full sale stays in paper even when bids clearly beat modeled value',async t=>{
+  const f=setup(t);
+  f.positions.pop();
+  f.books[first].no=[[.73,12]];
+  const snapshot=await liveSignals({});
+  const result=changes({[first]:{action:'HOLD',side:'NO',depth:2}},snapshot,now);
+  assert.equal(snapshot.paper[0].rows[0].sold,8.1);
+  assert.deepEqual(result.notices,[]);
+  const [quote]=result.signals;
+  assert.equal(quote.action,null);
+  assert.equal(quote.plan,undefined);
+  assert.equal(quote.quantity,8.1);
+  assert.equal(quote.limit,.73);
+  assert.ok(quote.exitFee>0);
 });
 
 test('paper snapshot carries only the protected slice, net fees and original basis, separate from alerts',async t=>{

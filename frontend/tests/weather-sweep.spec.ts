@@ -230,7 +230,7 @@ for (const failure of ['quota','provider'] as const) {
   })
 }
 
-test('clear Astra stations rank up to five net gaps with YES and NO reasons and expire together',async ({page})=>{
+test('clear Astra stations compare both sides without ranking and expire together',async ({page})=>{
   const run=await prepare(page)
   await page.route('**/api/markets?view=matched*', async route=>{
     const city = new URL(route.request().url()).searchParams.get('city')!
@@ -242,15 +242,13 @@ test('clear Astra stations rank up to five net gaps with YES and NO reasons and 
   })
   await run.click()
   await expect(page.getByText('Finished · 4 of 4 snapshots')).toBeVisible()
-  const board = page.getByRole('region',{name:'Astra-reviewed gaps'})
+  const board = page.getByRole('region',{name:'Astra-reviewed comparisons'})
   const rows = board.getByRole('listitem')
-  await expect(rows).toHaveCount(5)
-  await expect(rows.first()).toContainText('Chicago')
-  await expect(rows.first()).toContainText('Lean NO')
-  await expect(rows.first()).toContainText('+26.5¢ net')
-  await expect(rows.first()).toContainText('NWS hybrid')
-  await expect(rows.nth(1)).toContainText('Lean YES')
-  await expect(rows.nth(1)).toContainText('+17.5¢ net')
+  await expect(rows.first()).toBeVisible()
+  await expect(board).toContainText('Chicago')
+  await expect(board).toContainText('NWS hybrid')
+  await expect(board).toContainText('Model YES 60% · NO 40%')
+  await expect(board).not.toContainText(/Top 5|Lean (YES|NO)|¢ net/)
   await expect(board).not.toContainText('Los Angeles')
   await expect(board).toContainText('If the MinuteTemp high holds')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
@@ -317,7 +315,8 @@ test('Bet details uses the matching Astra snapshot and drops it when the owner s
   await expect(review).toContainText('Astra-reviewed')
   await expect(review).toContainText('YES')
   await expect(review).toContainText('60%')
-  await expect(review).toContainText('+17.5¢')
+  await expect(review).toContainText('NO 40%')
+  await expect(review).not.toContainText(/Lean |¢ net/)
   await page.getByRole('button',{name:'Stop auto-review'}).click()
   await expect(review).toHaveCount(0)
   await expect(estimates).toContainText('55%')

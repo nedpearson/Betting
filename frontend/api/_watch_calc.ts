@@ -5,13 +5,15 @@ import { holdingDisplay, portfolioNumber } from '../src/components/portfolioDisp
 import { heldSettlement } from '../src/holdingMath.js';
 import { screenWeather } from '../src/pickQuality.js';
 import { heldWeather, minuteHistoryCount } from '../src/weatherBoard.js';
+import { weatherApproved } from '../src/weatherGuard.js';
 import { cityForTicker, climateDay, localDay } from '../src/weatherOdds.js';
 import { compareExit, priceExit, type ExitBook } from '../src/weatherExit.js';
 
 export type WatchSignal = {
   ticker: string; side: 'YES' | 'NO'; contracts: number; action: 'HOLD' | 'SELL' | null;
+  modelValidated: boolean;
   plan?: 'HOLD' | 'PARTIAL' | 'FULL';
-  trim?: { quantity:number; limit:number; avg:number };
+  trim?: { quantity:number; limit:number; avg:number; exitFee:number };
   win: number | null; netBid: number | null; quantity: number; limit: number | null;
   avg: number | null; exitFee: number | null; proceeds: number | null;
   sell: number | null; hold: number | null; at: number; closes: number; reason: string; source: string | null;
@@ -31,8 +33,10 @@ function forecast(ticker: string, strike: string, raw: any, now: number) {
   if (!matches) return null;
   const screened = screenWeather(raw, null, undefined, now);
   const estimate = heldWeather(ticker, screened, now);
-  return estimate?.source === 'Day-ahead' && minuteHistoryCount(screened) > 0
-    ? { ...estimate, source: 'MinuteTemp history' } : estimate;
+  if (!estimate) return null;
+  const source = estimate.source === 'Day-ahead' && minuteHistoryCount(screened) > 0
+    ? 'MinuteTemp history' : estimate.source;
+  return { ...estimate, source, modelValidated:weatherApproved(screened, now) };
 }
 
 export function calculateSignal(position: Position, verifiedAt: string, weather: any,
@@ -55,7 +59,7 @@ export function calculateSignal(position: Position, verifiedAt: string, weather:
       Date.parse(book.close_time) !== closes) return null;
 
   const full = priceExit(bet, book, now);
-  if (full.at == null) return null;
+  if (full.at == null || full.at > now) return null;
   const side = bet.side === 'Yes' ? 'YES' : 'NO';
   const quantity = 'proceeds' in full ? contracts : full.available ?? 0;
   let limit: number | null = null, avg: number | null = null, exitFee: number | null = null, proceeds: number | null = null;
@@ -88,7 +92,10 @@ export function calculateSignal(position: Position, verifiedAt: string, weather:
     : action === 'SELL' ? 'Net sale proceeds exceed the modeled settlement payout.'
     : action === 'HOLD' ? 'The modeled settlement payout meets or exceeds net sale proceeds.'
     : 'Forecast missing, stale or disputed. No decision.';
-  return { ticker, side, contracts, action, win: settlement?.chance ?? null, netBid,
+  // Keep model comparisons for the simulator. Only a separately validated
+  // forecast may pass the publication boundary in changes().
+  const modelValidated = model?.modelValidated === true;
+  return { ticker, side, contracts, action, modelValidated, win: settlement?.chance ?? null, netBid,
     quantity, limit, avg, exitFee, proceeds, sell: full.pnl, hold: settlement?.expected ?? null,
     at: full.at, closes, reason, source: model?.source ?? null };
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODEL } from './api/_astra.mjs';
-import { exitInput, exitReview } from './api/_exit_review.mjs';
+import { exitInput, exitReview, reviewExits } from './api/_exit_review.mjs';
 
 const positions = [
   { ticker: 'KXHIGHDEN-28FEB29-B-2.5', side: 'NO', win: 0.4824996, netBid: 0.4825 },
@@ -51,11 +51,20 @@ test('exit review requires enabled same-origin POST and validates before any pai
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test('Astra receives four fields only, one request and no tools, then maps the correct side and index', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => answer([...reviews].reverse()));
+test('valid manual scans from a previously open tab cannot charge Astra during quarantine', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => answer(reviews));
   const result = await run({ headers: { ...headers, cookie: 'private-cookie' } });
-  assert.equal(result.code, 200);
-  assert.deepEqual(result.body, { model: MODEL, reviews });
+  assert.equal(result.code, 409);
+  assert.equal(result.body.code, 'research_only');
+  assert.equal(result.body.reviews, undefined);
+  assert.equal((await run({ body: { positions, modelValidated: true } })).code, 400);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('scheduled Astra review receives four fields only, one request and no tools, then maps the correct side and index', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => answer([...reviews].reverse()));
+  const result = await reviewExits({ positions }, env.OPENAI_API_KEY);
+  assert.deepEqual(result, { model: MODEL, reviews });
   assert.equal(fetch.mock.callCount(), 1);
   const [url, options] = fetch.mock.calls[0].arguments;
   assert.equal(url, 'https://api.openai.com/v1/responses');
@@ -72,18 +81,17 @@ test('rejects partial, duplicate or contrary decisions and never forwards unveri
   for (const rows of [reviews.slice(1), [reviews[0], ...reviews.slice(0, 3)],
     ...reviews.map((_, i) => reviews.map((row, j) => i === j ? { ...row, action: i ? 'SELL' : 'HOLD' } : row))]) {
     fetch.mock.mockImplementation(async () => answer(rows));
-    const result = await run();
-    assert.equal(result.code, 502);
-    assert.equal(result.body.code, 'invalid_output');
-    assert.equal(result.body.reviews, undefined);
+    const result = await reviewExits({ positions }, env.OPENAI_API_KEY);
+    assert.equal(result.code, 'invalid_output');
+    assert.equal(result.reviews, undefined);
   }
   fetch.mock.mockImplementation(async () => answer(reviews.map((r, i) => ({ ...r,
     why: i === 0 ? 'Guaranteed $100 payout.' : 'The net bid for NO exceeds expected settlement value.' }))));
-  const { body } = await run();
+  const body = await reviewExits({ positions }, env.OPENAI_API_KEY);
   assert.equal(body.reviews[0].why, 'The net bid exceeds expected settlement value for NO.');
   assert.equal(body.reviews[1].why, 'Expected settlement value for YES exceeds the net bid.');
   fetch.mock.mockImplementation(async () => Response.json({ error: { message: 'private failure' } }, { status: 401 }));
-  const failed = await run();
-  assert.equal(failed.code, 502);
-  assert.doesNotMatch(JSON.stringify(failed.body), /private failure/);
+  const failed = await reviewExits({ positions }, env.OPENAI_API_KEY);
+  assert.equal(failed.code, 'credential_rejected');
+  assert.doesNotMatch(JSON.stringify(failed), /private failure/);
 });

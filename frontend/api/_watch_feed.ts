@@ -142,7 +142,8 @@ export async function liveSignals(req: any): Promise<{
       const { signal } = siblings[i];
       signal.plan = !step.sale ? 'HOLD' : step.sale.remaining > 0 ? 'PARTIAL' : 'FULL';
       if (step.sale?.remaining > 0) {
-        signal.trim = { quantity:step.sale.quantity, limit:step.sale.sellLimit, avg:step.sale.avgSell };
+        signal.trim = { quantity:step.sale.quantity, limit:step.sale.sellLimit, avg:step.sale.avgSell,
+          exitFee:step.sale.fee };
       }
     }
     // Keep the copied basis and exact fee-rounded fills out of watch notices

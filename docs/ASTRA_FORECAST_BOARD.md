@@ -1,14 +1,16 @@
 # Astra forecast board
 
-## Finding weather picks
+## Weather comparisons and results
 
-**Find bets → Weather** lists verified picks separately from research comparisons. **Weather research → View weather picks and forecasts** opens the same list. The owner can still open the four-city scan after filtering by Weather. Opening the list never starts a paid review.
+**Find bets → Weather** groups comparisons by station and date. **Weather research → View weather comparisons and forecasts** opens the same list. The cards show PASS and keep the exchange side unselected. The live approval list is empty. A model declaring itself validated cannot enable recommendations. Neither a large pricing gap nor a second check of the arithmetic proves forecast accuracy.
 
-**Top 5 MinuteTemp gaps** refreshes while the owner’s Find bets view is visible. Each of the four supported stations has its own 15-second check, even when the general market list omits it. A station needs a fresh, matching MinuteTemp high and all six same-day Kalshi daily-high contracts with recognized settlement terms. A conflicting quote on the general market list still blocks the affected contract. **Other forecasts** keeps the public and day-ahead comparisons separate.
+**MinuteTemp today** refreshes every 15 seconds while visible. Each of the four stations has an independent check even if the general market list omits it. Comparisons require a current station high and six matching contracts for the same climate day. A conflicting observation can stop the comparison even when public observation history is incomplete. Day-ahead forecasts exclude the current high. Any historical adjustment is labeled separately.
 
-Each research lean compares both sides at their respective asks. NO uses one minus the bracket probability. Subtract the ask, the existing one-contract fee allowance and 0.5¢ for slippage from the side’s modeled payout. Require at least 3¢ left, a spread at most 3¢ and no position against a 90% market favorite. Rank by this net gap and break ties by ticker. Rows sharing a city and day depend on the same high. The board shows fewer than five if fewer qualify. A high so far can still change. When available, the public comparison shows how the estimate changes with MinuteTemp, including eligible error corrections. Review opens the exact contract without selecting a side.
+The research filter compares both asks with estimated payouts. It includes a whole-cent fee allowance and 0.5¢ of slippage for one contract. It screens for gaps of at least 3¢, spreads of at most 3¢ and no disagreement with a 90% favorite on the proposed side. The display groups related brackets in contract order. All share one high. Bet details compare both sides with the cost to break even.
 
-The live weather model is still under evaluation. No approved weather strategy was added. A sharp disagreement in a complete distribution or conflicting high readings can withhold a whole day. Missing, stale or one-sided quotes cannot enter the watchlist. The estimated high range includes uncertainty in measurement and sampling.
+**Check paper results** reads the public forward journal on demand. It compares Brier scores with the concurrent market midpoint and reports simulated results after costs. **My bets → Check my results** separately reads the owner’s unarchived settled daily-high positions, including fully exited contracts. It reconciles event and bracket totals, subtracts fees once and returns aggregates only. It cannot tell which trades followed a suggestion.
+
+Run `node scripts/weather-loss-audit.mjs` from `frontend` to replay a single archived public bracket per station-day. The favorite-only comparison tests the side above 50% with the same cost and quote checks. It cannot reproduce a full board ranking, private intraday observations or real fills. The isolated [weather review team](../weather-review/START.md) can examine redacted evidence on request.
 
 ## Daily highs
 
@@ -16,7 +18,7 @@ In **Find bets → Daily high forecasts · Four cities**, the owner can run **Sc
 
 **Start auto-review** runs one scan now and two more with 90 seconds between the end of one and the next start. Each activation allows up to 12 paid requests with two cities in progress at a time. Stop, close the panel, leave the view or hide the tab to end the session. A failed request or provider error stops new reviews. Each round replaces the prior round. There is no background job or persisted activation.
 
-**Top 5 Astra-reviewed gaps** uses the same costs and ranking on the private snapshots from that round. A clear public review and a corroborated, complete forecast are required. The displayed comparison shows the chance on the chosen side under the assumption that the measured high holds. The ranked estimate also includes the remaining forecast. Neutral review links on the live board keep the latest prices separate from these fixed snapshots.
+**Astra-reviewed comparisons** show both model probabilities from the scan. The conditional estimate assumes the observed high holds. The forecast allows for later warming. A comparison from the scan remains separate from live prices. Paid exit reviews are blocked for research signals.
 
 The scan checks the six high-temperature brackets in each of New York, Chicago, Miami and Los Angeles. It validates the climate day, terms and active contracts, then retrieves the books again after review. Each city gets its own timestamp. A headline expires after 90 seconds or sooner if its observation expires or the contract closes.
 

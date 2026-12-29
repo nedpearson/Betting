@@ -319,6 +319,43 @@ function completeLadder() {
   });
 }
 
+for (const [name, pages] of [
+  ['missing day start', [page(row(179,9.1))]],
+  ['gap between measurements', [page(row(179,9.1),row(40))]],
+  ['failed next page', [more(row(179,9.1),row(119))]],
+  ['a gap after an earlier peak', [page(row(179),row(50,9.1))]],
+]) test('partial NWS data vetoes a contradicted private high despite '+name, async t => {
+  const state = await fixture(t,pages,high);
+  state.brackets = completeLadder();
+  const {body,code} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.nws_coverage.status,'unavailable');
+  assert.equal(body.sources.nws_observations,false);
+  // At 9.1°C even the lower bound is 48.29°F, above the private upper bound of 48.1°F.
+  assert.equal(body.model.public_high_conflict,true);
+  assert.match(body.minute_hold,/High readings disagree/);
+  assert.equal(body.minute_board,undefined);
+  assert.ok(body.contracts.every(c=>!Object.hasOwn(c,'without_minutetemp_yes')));
+  assert.equal((await state.run(false)).code,502);
+});
+
+test('partial public evidence cannot veto a compatible high or use unverified observations', async t => {
+  const rejected = row(178,20);
+  rejected.properties.temperature.qualityControl = 'X';
+  // A whole 9°C has a 47.3°F lower bound. Its range overlaps the private high.
+  const state = await fixture(t,[page(row(180.01,20),row(179,9),rejected,row(177,20,station+'X'),row(-1,20))],high);
+  state.brackets = completeLadder();
+  for (const elapsed of [0,2000]) {
+    state.now += elapsed;
+    const {body} = await state.run(true,true);
+    assert.equal(body.nws_coverage.status,'unavailable');
+    assert.equal(body.model.public_high_conflict,undefined);
+    assert.equal(body.minute_board.high_f,48);
+    assert.equal(body.minute_hold,undefined);
+  }
+  assert.equal(state.urls.length,1);
+});
+
 for (const [name, observation] of [
   ['missing', undefined],
   ['stale', {...high,time:iso(150)}],

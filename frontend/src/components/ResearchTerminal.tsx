@@ -85,7 +85,7 @@ export function ResearchTerminal({initial='weather',onWeatherPicks}:{initial?:'w
   </div>
   {error&&<p role="alert" className="rounded-xl border border-amber-500/30 p-3 text-amber-200">{error}</p>}
   {initial==='weather'?<>
-   {onWeatherPicks && <button type="button" className={action} onClick={onWeatherPicks}>View weather picks and forecasts</button>}
+   {onWeatherPicks && <button type="button" className={action} onClick={onWeatherPicks}>View weather comparisons and forecasts</button>}
    <div className={card}>
     <div className="flex flex-wrap items-end gap-3"><label className="flex-1 text-xs text-slate-300">City<select className={field+' mt-1'} aria-label="City" value={city} onChange={e=>setCity(e.target.value)}>{CITIES.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label><button className={action} disabled={busy} onClick={loadStation}><RefreshCw className="inline w-4 h-4 mr-2"/>Refresh</button></div>
     <p role="status" className="mt-3 text-xs text-slate-400">{busy?'Loading NWS and exchange snapshot...':data?'Retrieved '+data.retrieved+(snapshotAge===null||snapshotAge>5?' · STALE / refresh required':''):'No station data loaded.'}</p>

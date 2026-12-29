@@ -2,7 +2,7 @@ import React from 'react';
 import { weatherValidationReason, weatherValue } from '../pickQuality';
 import { minuteHistoryCount, weatherResearch } from '../weatherBoard';
 import { cityForTicker, minuteCities } from '../weatherOdds';
-import { AstraComparison, WeatherDecision, WeatherShortlist, signedNet, type WeatherHighlights } from './WeatherDecision';
+import { AstraComparison, WeatherDecision, WeatherShortlist, type WeatherHighlights } from './WeatherDecision';
 import type { Market } from '../types';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
 import { forecastAdjustmentSummary, pct, points, reasonsFor, weatherView } from '../oddsReasoning';
@@ -62,10 +62,9 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
   const future = Date.now() < Date.parse(data.climate_day.start);
   const history = future ? minuteHistoryCount(data) : 0;
   const publicYes = row?.without_minutetemp_yes;
-  const publicChance = history && estimate && probability(publicYes) ? (estimate.lean==='YES' ? publicYes : 1-publicYes) : null;
+  const publicChance = history && estimate && probability(publicYes) ? publicYes : null;
   const leaders = (highlights?.leaders || []).filter(g=>g.ticker !== ticker || (
     estimate && !estimate.pass && source===(highlights?.ahead?'Day-ahead':'MinuteTemp') && g.lean===estimate.lean && g.net===estimate.net && g.ask===estimate.ask));
-  const rankOf = (key:string) => leaders.findIndex(g=>g.ticker===key)+1;
   const why = reasonsFor(ticker,data);
 
   return <section aria-label="Weather estimates" className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 sm:p-5 space-y-3">
@@ -85,10 +84,10 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
 
     {future && estimate && <p className="text-sm text-sky-200">
       {history ? 'MinuteTemp history adjusted '+history+(history===1?' model':' models')+' for this station.' : 'Public forecast only.'}
-      {publicChance !== null && ' '+estimate.lean+' moved from '+pct(publicChance)+' to '+pct(estimate.chance)+' ('+points(estimate.chance-publicChance)+').'}
+      {publicChance !== null && ' YES moved from '+pct(publicChance)+' to '+pct(estimate.yes.chance)+' ('+points(estimate.yes.chance-publicChance)+').'}
     </p>}
     {estimate ? <WeatherDecision value={estimate} source={source!} label={row.label}
-      high={source==='MinuteTemp' ? data.minute_board?.high_f : undefined} rank={rankOf(ticker)} why={why}/>
+      high={source==='MinuteTemp' ? data.minute_board?.high_f : undefined} why={why}/>
     : hold && (data.terms_verified !== undefined || data.minute_board) ?
       <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-100">
         <strong>PASS</strong> · {hold}
@@ -137,24 +136,11 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
     <details open>
       <summary className="cursor-pointer text-sm font-bold">All brackets for this day</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 pr-2">Bracket</th><th className="pr-2">{unvalidated ? 'Lean' : 'Pick'}</th><th className="pr-2">{unvalidated ? 'Model estimate' : 'Win chance'}</th><th className="pr-2">Quote midpoint</th><th className="pr-2">{unvalidated ? 'Difference' : 'Gap'}</th><th>Net after costs</th></tr></thead>
+        <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 pr-2">Bracket</th><th className="pr-2">{unvalidated ? 'Status' : 'Pick'}</th><th className="pr-2">{unvalidated ? 'Model estimate' : 'Win chance'}</th><th className="pr-2">Quote midpoint</th><th className="pr-2">{unvalidated ? 'Difference' : 'Gap'}</th><th>Net after costs</th></tr></thead>
         <tbody>{data.contracts.map((source: any) => {
           const c = unvalidated ? { ...source, pick: null } : source;
           const v = weatherView(c);
           const r = weatherResearch(c.ticker,data);
-          const ev = r.estimate;
-          if (ev) {
-            const no = ev.lean === 'NO';
-            const rank = rankOf(c.ticker);
-            return <tr key={c.ticker} className={'border-t border-slate-800 tabular-nums '+(c.ticker===ticker ? 'bg-sky-500/15' : rank ? 'bg-sky-400/5' : '')}>
-              <td className="py-2 pr-2">{rank > 0 && <b className="text-sky-200">#{rank} </b>}{c.label}</td>
-              <td className={'pr-2 font-semibold '+(ev.pass ? 'text-slate-300' : no ? 'text-orange-200' : 'text-teal-200')}>{ev.pass ? 'PASS' : ev.lean}</td>
-              <td className="pr-2">{ev.lean} {pct(ev.chance)}</td>
-              <td className="pr-2">{ev.lean} {pct(no ? 1-c.market_yes : c.market_yes)}</td>
-              <td className="pr-2">{points(no ? -c.gap : c.gap)}</td>
-              <td>{signedNet(ev.net)}</td>
-            </tr>;
-          }
           return <tr key={c.ticker} className={'border-t border-slate-800 ' + (c.ticker === ticker ? 'bg-sky-500/10' : '')}>
             <td className="py-1.5 pr-2">{c.label}</td>
             <td className={v.pick ? 'pr-2 font-semibold text-emerald-300' : 'pr-2 text-zinc-400'}>{v.pick ?? 'No pick'}{r.hold && <span className="block max-w-48 text-xs">{r.hold}</span>}</td>
@@ -171,7 +157,7 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
       <summary className="cursor-pointer text-sm font-bold">How this is calculated</summary>
       <div className="mt-2 space-y-1 text-xs text-slate-400">
         <p>Final high is modeled as the higher of the running station high and the forecast peak still to come. Station readings, forecasts and correction defaults are research inputs; they do not establish a calibrated win probability. Correction inputs: {forecastAdjustmentSummary(m)}. The model allows for observation rounding and assumes possible settlement-source differences. Settlement follows the specific Kalshi contract's official source and rules.</p>
-        <p>Cost estimates use a conservative whole-cent fee allowance and a 0.5¢ slippage buffer for one contract. Actual fees, rounding and fills can differ. The shortlist requires a net edge of at least 3¢, a spread at most 3¢ and no position against a 90% favorite.</p>
+        <p>Cost estimates use a conservative whole-cent fee allowance and a 0.5¢ slippage buffer for one contract. Actual fees, rounding and fills can differ. A difference between a model and a price does not establish an advantage.</p>
         {(m.models || []).map((x: any) => <p key={x.id}>{x.label}: {deg(x.max)} (bias {x.bias >= 0 ? '+' : ''}{x.bias.toFixed(1)}° {x.biasSource}, MAE {x.mae.toFixed(1)}°)</p>)}
         <p>Sources: {Object.entries(data.sources ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v ? '✓' : '✗'}`).join(' · ')}</p>
         {(m.warnings || []).map((w: string) => <p key={w} className="text-amber-300">{w}</p>)}

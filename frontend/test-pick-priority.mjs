@@ -13,12 +13,12 @@ test('identify 15-minute series or duration, never a longer market nearing its c
   assert.equal(isQuarterMarket({ticker:'OTHER',close_time:'2026-12-26T20:15Z'}),false);
 });
 
-test('temperature highlights lead the cards and remaining qualified values keep their exact order',()=>{
+test('weather comparisons never outrank vetted picks and retain default order',()=>{
   const rows=[row('generic',.2),row('watch',null),row('later',.19),row('mia',null),row('chi',null)];
   const original=structuredClone(rows);
-  const sorted=prioritizePicks(rows,[{ticker:'chi'},{ticker:'mia'}]);
-  assert.deepEqual(sorted.map(r=>r.m.ticker),['chi','mia','generic','later','watch']);
+  const sorted=prioritizePicks(rows);
+  assert.deepEqual(sorted.map(r=>r.m.ticker),['generic','later','watch','mia','chi']);
   assert.deepEqual(rows,original);
-  assert.equal(sorted[0].value,null);
-  assert.equal(prioritizePicks([row('hour',.07),row('brief',.069,15)],[])[0].m.ticker,'hour');
+  assert.equal(sorted[2].value,null);
+  assert.equal(prioritizePicks([row('hour',.07),row('brief',.069,15)])[0].m.ticker,'hour');
 });

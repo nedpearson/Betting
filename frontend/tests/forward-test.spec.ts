@@ -158,3 +158,29 @@ test('winner comparison uses matched trades, reports cities and rejects inconsis
   }
   expect(state.requests.every(r => r.method === 'GET')).toBe(true);
 });
+
+test('owner can audit public weather results without promoting a winner or sending account data',async ({page})=>{
+  await privateOwnerFixture(page);
+  let calls=0;
+  await page.route(url,async route=>{
+    const req=route.request(), sent=await req.allHeaders();
+    expect(req.method()).toBe('GET');
+    expect(sent.referer || sent.cookie || sent.authorization).toBeUndefined();
+    await route.fulfill({headers,json:++calls===1 ? seed : {...seed,weather:{...seed.weather,settled:-1}}});
+  });
+  await page.goto('/');
+  const board=page.getByRole('region',{name:'Weather picks'});
+  const button=board.getByRole('button',{name:'Check paper results'});
+  await expect(button).toBeVisible();
+  expect(calls).toBe(0);
+  await button.click();
+  await expect(board).toContainText('8 settled forecasts');
+  await expect(board).toContainText('0 of 5 models beat');
+  await expect(board).toContainText('5 of 5 strategies with trades lost');
+  await expect(board).toContainText('Winner + value');
+  await expect(board).toContainText('PASS · Research only');
+  await button.click();
+  await expect(board).toContainText('Verified paper results unavailable');
+  await expect(board).not.toContainText('Winner + value');
+  await expect(board).toContainText('PASS · Research only');
+});

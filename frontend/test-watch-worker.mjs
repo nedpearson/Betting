@@ -30,11 +30,11 @@ test('require a fresh production challenge, publish before one authorized confir
   Object.assign(process.env,{BOI_AUTH_URL:'https://test-project.supabase.co',BOI_AUTH_PUBLISHABLE_KEY:'fixture',
     BOI_MEMBER_GATE:randomBytes(32).toString('hex'),BOI_AI_REVIEW_ENABLED:'true',OPENAI_API_KEY:key,VERCEL_ENV:'preview'});
   const calls=[],inputs=[],confirmed=[];
-  let active=true,charge=true,firstPlan=false;
+  let active=true,charge=true,firstPlan=false,modelValidated=true;
   global.feed=async()=>{
     calls.push('feed');
     const row={ticker,side:'NO',win:.21,netBid:.44,action:'SELL',at:Date.now(),closes:Date.now()+45000,
-      plan:'FULL',quantity:9,contracts:9,limit:.41,avg:.45,hold:2,sell:3};
+      plan:'FULL',quantity:9,contracts:9,limit:.41,avg:.45,hold:2,sell:3,exitFee:.15,modelValidated};
     if (firstPlan) {
       Object.assign(row,{action:'HOLD',win:.70,plan:'PARTIAL'});
       const sibling={...row,ticker:'KXHIGHCHI-27JAN01-B32.5',contracts:3,quantity:3,plan:'HOLD'};
@@ -90,4 +90,10 @@ test('require a fresh production challenge, publish before one authorized confir
   calls.length=0; active=true; charge=false;
   assert.equal(await run(),200);
   assert.deepEqual(calls,['begin','feed','save']);
+  // Even with a review budget available, a paper signal is never pushed or billed.
+  for (firstPlan of [false,true]) {
+    calls.length=0; active=true; charge=true; modelValidated=false;
+    assert.equal(await run(),200);
+    assert.deepEqual(calls,['begin','feed','save']);
+  }
 });

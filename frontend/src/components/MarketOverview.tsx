@@ -82,7 +82,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       || Number(marketCategory(b) === 'Weather') - Number(marketCategory(a) === 'Weather')
       || Number(Boolean(eligibleModelReview(b, candidates.get(b.ticker)))) - Number(Boolean(eligibleModelReview(a, candidates.get(a.ticker))))
       || (Date.parse(a.close_time || '') || Infinity) - (Date.parse(b.close_time || '') || Infinity)), [markets, category, query, candidates]);
-  // Stable re-rank by live odds: value picks, then most-likely brackets, rise within their group.
+  // Only approved picks can change the default card order.
   const groupOf = (m: Market) => `${marketStatus(m) === 'Open'}|${marketCategory(m) === 'Weather'}`;
   const groupOrder = new Map<string, number>();
   baseRows.forEach(m => { if (!groupOrder.has(groupOf(m))) groupOrder.set(groupOf(m), groupOrder.size); });
@@ -92,20 +92,20 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
     const model = eligibleModelReview(m, candidates.get(m.ticker));
     const value = model ? modelValue(m, model) : weatherValue(contract);
     const weather = weatherItem(m, odds?.data, odds?.loading);
-    return { m, i, g: groupOrder.get(groupOf(m))!, weather, r: weather?.rank ?? 0, value, loading: odds?.loading };
+    return { m, i, g: groupOrder.get(groupOf(m))!, weather, value, loading: odds?.loading };
   });
   const anyQualified = ranked.some(x => x.value);
   const winners = ranked.filter(x => x.value?.likelyWinner);
   const weatherItems = ranked.flatMap(x => x.weather ? [x.weather] : []);
   const boards = temperatureLeaders(weatherItems);
   // Prefer measured highs. After the final tradable high, surface tomorrow's
-  // forecast separately instead of leaving useful day-ahead gaps unranked.
+  // forecast separately from today’s readings.
   const horizon = windowChoice ?? (!boards.live.length && boards.ahead.length ? 'ahead' : 'live');
   const leaders = boards[horizon];
   const review = (m: Market) => { setSelected(m); setReviewNonce(n => n + 1); };
   const liveRows = (likelyOnly
     ? winners.sort((a,b)=>b.value!.chance-a.value!.chance || b.value!.net-a.value!.net || a.i-b.i)
-    : prioritizePicks(ranked.sort((a,b)=>Number(!!b.value)-Number(!!a.value) || a.g-b.g || b.r-a.r || a.i-b.i),leaders)
+    : prioritizePicks(ranked.sort((a,b)=>Number(!!b.value)-Number(!!a.value) || a.g-b.g || a.i-b.i))
   ).map(x=>x.m);
   // Keep the contract under the pointer/focus in place while quotes and ranks refresh.
   // Current data still updates; a temporarily removed market is visibly stale, not replaced.
@@ -122,7 +122,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const detailWindow = selectedOdds && Date.now() < Date.parse(selectedOdds.climate_day.start) ? 'ahead' : 'live';
   return <section aria-label="Find bets" className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">{category === 'Weather' || category === 'All' ? 'Daily highs ranked by estimated edge after fees and slippage.' : 'Review live prices and contract details.'}</p></div>
+      <div><h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Find your next bet</h2><p className="mt-1 text-sm text-zinc-400">{category === 'Weather' || category === 'All' ? 'Compare daily highs and prices. Weather forecasts are for research only.' : 'Review live prices and contract details.'}</p></div>
       {onWeather && <button type="button" onClick={onWeather} className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-emerald-200 hover:bg-zinc-800"><CloudSun className="h-4 w-4" />Weather research<ArrowRight className="h-4 w-4" /></button>}
     </div>
     {!likelyOnly && <WeatherPicks items={weatherItems} boards={boards} horizon={horizon} onHorizon={next=>{
@@ -139,7 +139,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       </button>
       <p className="max-w-2xl flex-1 basis-64 text-xs leading-relaxed text-zinc-400">
         <strong role="status" className={anyQualified ? 'text-emerald-300' : 'text-zinc-200'}>{anyQualified ? 'VALIDATED OPPORTUNITY' : leaders.length && !likelyOnly ? (horizon==='live' ? 'LIVE WEATHER RESEARCH' : 'DAY-AHEAD RESEARCH') : 'NO QUALIFIED OPPORTUNITY'}</strong>
-        {anyQualified ? ' · The filter also requires a win probability over 50%.' : leaders.length && !likelyOnly ? ' · Weather leans are ranked by estimated edge after costs. Only validated picks enter the likely winners filter.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
+        {anyQualified ? ' · The filter also requires a win probability over 50%.' : leaders.length && !likelyOnly ? ' · Weather comparisons are excluded from the likely winners filter.' : ' · RESEARCH ONLY · No model in this view has cleared all evidence, price and risk checks.'}
       </p>
     </div>
     {likelyOnly && !winners.length && weatherItems.length > 0 && <button type="button" className="min-h-11 text-sm font-semibold text-sky-200" onClick={() => setLikelyOnly(false)}>Show weather comparisons</button>}
@@ -153,10 +153,10 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       onPointerLeave={() => { pointerInCards.current = false; releaseCards(); }}
       onFocusCapture={() => { focusInCards.current = true; holdCards(); }}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) { focusInCards.current = false; releaseCards(); } }}>
-      {rows.slice(0, limit).map(m => <MarketCard weatherRank={likelyOnly ? 0 : leaders.findIndex(g=>g.ticker===m.ticker)+1} key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => review(m)} />)}
+      {rows.slice(0, limit).map(m => <MarketCard key={m.ticker} market={m} opportunity={candidates.get(m.ticker)} saved={watchlist.isWatchlisted(m.ticker)} saving={watchlist.watchlistLoading} onToggle={() => watchlist.onToggleWatchlist(m.ticker)} onReview={() => review(m)} />)}
     </div>
     {!rows.length && <div role="status" className="rounded-2xl border border-zinc-800 bg-[#10171a] p-8 text-center"><p className="text-zinc-300">{refreshing || (likelyOnly && checking) ? 'Loading markets…' : likelyOnly && baseRows.length ? 'No fresh picks meet both the win chance and price checks.' : markets.length ? 'No markets match this search.' : 'Markets are unavailable right now.'}</p>{!refreshing && <button type="button" onClick={() => markets.length ? (setCategory('All'), setQuery(''), setLikelyOnly(false)) : onRefresh()} className="mt-3 min-h-11 rounded-xl border border-zinc-700 px-4 text-sm">{markets.length ? 'Clear filters' : 'Try again'}</button>}</div>}
     {rows.length > limit && <div className="text-center"><button type="button" className="min-h-11 rounded-xl border border-zinc-700 px-5 text-sm text-zinc-200 hover:bg-zinc-800" onClick={() => setLimit(n => n + 9)}>Show more markets</button></div>}
-    <p className="text-center text-xs leading-relaxed text-zinc-500">Links open the exact contract on Kalshi. Research leans leave the order side unselected. Check the contract, side and current price on Kalshi. A winning contract normally pays $1 before fees.</p>
+    <p className="text-center text-xs leading-relaxed text-zinc-500">Links open the exact contract on Kalshi. Weather research leaves the order side unselected. Check the contract, side and current price on Kalshi. A winning contract normally pays $1 before fees.</p>
   </section>;
 }

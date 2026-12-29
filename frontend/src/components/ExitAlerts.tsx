@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { exitAlertQuote, type AlertSignal } from '../exitAlertQuote';
+import { EXIT_QUOTE_TTL_MS, exitAlertQuote, type AlertSignal } from '../exitAlertQuote';
+import { researchWeather } from './PositionExitGuide';
 import { positionPlan } from '../positionPlan';
 import { positionRisk } from '../portfolioRisk';
 import type { PortfolioHolding } from './usePortfolioHoldings';
@@ -9,7 +10,7 @@ import { portfolioCount } from './portfolioDisplay';
 
 type ExitAlert = {
   id: number; at: string; kind: 'SELL' | 'TRIM' | 'EXIT' | 'FULL' | 'REVIEW'; ticker: string;
-  plan?: string; contracts?: number; side: 'YES' | 'NO'; confirmed?: string; win?: number; netBid?: number | null;
+  plan?: string; contracts?: number; side: 'YES' | 'NO'; confirmed?: string; win?: number; netBid?: number | null; modelValidated?: boolean;
 };
 type Signal = AlertSignal & {
   source: string | null; win: number | null; netBid: number | null; exitFee: number | null;
@@ -23,7 +24,7 @@ const endpoint = '/api/portfolio?watch=';
 const button = 'rounded-md border border-sky-400/40 px-3 py-2 font-medium text-sky-200 disabled:opacity-50';
 const supported = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
 const cents = (usd: number) => Number((usd * 100).toFixed(2)) + '¢';
-const timestamp = (iso: string) => new Date(iso).toLocaleTimeString('en-US',{ timeZoneName:'short' });
+const timestamp = (iso: string) => new Date(iso).toLocaleTimeString('en-US',{ timeZone:'America/Chicago',timeZoneName:'short' });
 const valid = (a: ExitAlert) => a && typeof a.ticker === 'string' && ['YES','NO'].includes(a.side) &&
   ['SELL','TRIM','EXIT','FULL','REVIEW'].includes(a.kind) && Number.isFinite(Date.parse(a.at));
 
@@ -33,11 +34,18 @@ export function actionableExit(s: Signal, now: number) {
   return !!exitAlertQuote(s,now);
 }
 
+function recentCheck(monitor: Monitor|null, now:number) {
+  const time = monitor?.checkedAt;
+  const age = typeof time === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(time) ? now - Date.parse(time) : NaN;
+  return monitor?.enabled === true && age >= 0 && age <= 45000;
+}
+
 export function currentAlerts(monitor: Monitor, now: number) {
+  if (!recentCheck(monitor,now)) return [];
   return monitor.signals.filter(s => {
     const q = exitAlertQuote(s,now);
     return q && monitor.alerts.some(a => valid(a) && a.ticker === s.ticker && a.side === s.side &&
-      a.kind === q.kind && Date.parse(a.at) <= now && now - Date.parse(a.at) < 34000);
+      a.kind === q.kind && Date.parse(a.at) <= now && now - Date.parse(a.at) < EXIT_QUOTE_TTL_MS);
   });
 }
 
@@ -55,10 +63,11 @@ export function matchingOffers(signals:Signal[], holdings:PortfolioHolding[], ac
     if (!h || h.closed || h.resting || h.bet.side?.toUpperCase() !== s.side || h.bet.contracts !== s.contracts) return false;
     const liquidity = q.kind === 'EXIT' || q.kind === 'FULL';
     const sale = liquidity ? h.offset : plan?.steps[i]?.sale;
-    if (!liquidity && (h.settlement?.chance == null || h.exit.pnl == null ||
+    if (!liquidity && (researchWeather(h) || h.settlement?.chance == null || h.exit.pnl == null ||
         !('proceeds' in h.exit) || h.exit.proceeds <= s.contracts*h.settlement.chance)) return false;
     return sale?.type === 'offer' && sale.quantity === q.quantity && sale.sellLimit === q.limit &&
-      Math.abs(sale.avgSell-q.avg)<1e-9 && sale.at <= now && now-sale.at < 25000;
+      Math.abs(sale.avgSell-q.avg)<1e-9 && Math.abs(sale.fee-q.exitFee)<1e-9 &&
+      sale.at <= now && now-sale.at < EXIT_QUOTE_TTL_MS;
   });
 }
 
@@ -69,11 +78,13 @@ function Offer({s,now}: {s:Signal;now:number}) {
     : q.kind === 'FULL' ? 'Full exit available' : 'Partial exit available';
   return <>
     <strong>{label} · {s.ticker}</strong>
-    <p>Sell up to {portfolioCount(q.quantity)} {s.side} contracts at a limit of {cents(q.limit)} or higher.
-      Estimated average {cents(q.avg)} before fees.</p>
-    {q.kind === 'TRIM' && <p>Keep {portfolioCount(s.contracts-q.quantity)} {s.side} contracts.</p>}
+    {q.kind === 'SELL' || q.kind === 'TRIM'
+      ? <p>Sell up to {portfolioCount(q.quantity)} {s.side} contracts at a limit of {cents(q.limit)} or higher.</p>
+      : <p>Bids cover {portfolioCount(q.quantity)} {s.side} contracts · Lowest bid {cents(q.limit)}</p>}
+    <p>Estimated average {cents(q.avg)} · Estimated sale fee ${q.exitFee.toFixed(4)}.</p>
+    {q.quantity < s.contracts && <p>{portfolioCount(s.contracts-q.quantity)} {s.side} contracts would remain.</p>}
     {q.kind === 'SELL' && s.netBid != null && s.win != null && <p>
-      Net bid {cents(s.netBid)} vs. {cents(s.win)} expected at settlement ({s.source}). Estimated fee ${s.exitFee?.toFixed(4)}.
+      Net bid {cents(s.netBid)} vs. {cents(s.win)} expected at settlement ({s.source}).
     </p>}
     <p>Checked {timestamp(new Date(s.at).toISOString())}. Verify bids, fees and remaining contracts on Kalshi. Fills can change.</p>
   </>;
@@ -187,17 +198,24 @@ function BrowserPush({ publicKey }: {publicKey:string|null}) {
 
 const withoutRule = (s:string) => s.replace(/ · (MATCH_NO|VALUE|WAIT)$/, '');
 
-// A policy can survive a price tick. A quote or value comparison cannot.
-// Require the latest event decision, unchanged size and a fresh server check.
+// A review never certifies a later quote, even if its prices look identical.
+function currentReview(monitor:Monitor|null, ticker:string, side:string, now:number) {
+  if (!recentCheck(monitor,now)) return null;
+  const s = monitor.signals.find(row => row.ticker===ticker);
+  const a = monitor.alerts.find(row => valid(row) && row.ticker===ticker);
+  if (s?.modelValidated !== true || a?.modelValidated !== true || !Number.isFinite(s.at) ||
+      !(s.at <= now && now-s.at < EXIT_QUOTE_TTL_MS && Number.isFinite(s.closes) && s.closes>now) ||
+      s.side!==side || a.side!==side || a.plan!==s.plan || a.contracts!==s.contracts ||
+      !Number.isFinite(s.win) || !Number.isFinite(s.netBid) || a.win!==s.win || a.netBid!==s.netBid ||
+      !(Date.parse(a.at)>=s.at && Date.parse(a.at)<=now)) return null;
+  return a;
+}
+
 export function policyReview(monitor:Monitor|null, ticker:string, side:string, contracts:number,
   plan:string, rule:'MATCH_NO'|'VALUE', now:number) {
-  if (!monitor?.enabled || !['HOLD','PARTIAL','FULL'].includes(plan)) return null;
-  const s = monitor.signals.find(row => row.ticker===ticker);
-  if (!s || s.side!==side || s.plan!==plan || s.contracts!==contracts ||
-      !(s.at <= now && now-s.at < 34000 && s.closes>now)) return null;
-  const a = monitor.alerts.find(row => valid(row) && row.ticker===ticker);
-  if (!a || a.side!==side || a.plan!==plan || a.contracts!==contracts ||
-      !(Date.parse(a.at)<=now && now-Date.parse(a.at)<86400000) ||
+  if (!['HOLD','PARTIAL','FULL'].includes(plan)) return null;
+  const a = currentReview(monitor,ticker,side,now);
+  if (!a || a.plan!==plan || a.contracts!==contracts ||
       typeof a.confirmed!=='string' || !a.confirmed.endsWith(' · '+rule)) return null;
   return timestamp(a.at);
 }
@@ -208,11 +226,10 @@ export function confirmedReview(monitor:Monitor|null, input:ReviewInput, now:num
   if (!monitor?.enabled || input.netBid == null) return null;
   const action = input.netBid > input.win ? 'SELL' : 'HOLD';
   const prefix = action + ' · ';
-  const message = monitor.alerts.find(a => valid(a) && a.ticker === input.ticker && a.side === input.side &&
-    a.win === input.win && a.netBid === input.netBid && typeof a.confirmed === 'string' &&
-    a.confirmed.startsWith(prefix) && a.confirmed.length > prefix.length &&
-    Date.parse(a.at) <= now && now - Date.parse(a.at) < 150000);
-  return message ? { action, at:Date.parse(message.at), why:withoutRule(message.confirmed.slice(prefix.length)) } : null;
+  const message = currentReview(monitor,input.ticker,input.side,now);
+  if (!message || message.win !== input.win || message.netBid !== input.netBid ||
+      typeof message.confirmed !== 'string' || !message.confirmed.startsWith(prefix) || message.confirmed.length <= prefix.length) return null;
+  return { action, at:Date.parse(message.at), why:withoutRule(message.confirmed.slice(prefix.length)) };
 }
 
 export function ExitAlerts({monitor,setMonitor,holdings,account}:{
@@ -254,10 +271,9 @@ export function ExitAlerts({monitor,setMonitor,holdings,account}:{
     };
   },[setMonitor]);
   if (!monitor) return failed ? <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">Exit monitoring status unavailable.</p> : null;
-  const age = now - Date.parse(monitor.checkedAt || '');
   const alerts = monitor.alerts.filter(valid).sort((a,b) => Date.parse(b.at)-Date.parse(a.at));
-  const active = monitor.enabled && age >= -5000 && age < 45000;
-  const checked = monitor.signals.filter(s => s.plan && s.at <= now && now - s.at < 34000 && s.closes > now).length;
+  const active = recentCheck(monitor,now);
+  const checked = monitor.signals.filter(s => Number.isFinite(s.at) && s.at <= now && now - s.at < EXIT_QUOTE_TTL_MS && s.closes > now).length;
   const matching = active ? matchingOffers(monitor.signals,holdings,account,now) : [];
   const fresh = currentAlerts({...monitor,signals:matching},now);
   const ongoing = matching.filter(s => !fresh.includes(s));
@@ -272,14 +288,13 @@ export function ExitAlerts({monitor,setMonitor,holdings,account}:{
         ? checked + ' of ' + monitor.positions + ' evaluated at ' + timestamp(monitor.checkedAt) : 'Waiting for a recent check'} · Browser settings</summary>
       <div className="mt-2 space-y-2 rounded-lg border border-zinc-800 p-3">
         <BrowserPush publicKey={monitor.publicKey} />
-        <p>Checked every 15 seconds. When the full sale starts to beat holding after fees, alerts use the quantity and limit from Reduce risk. A HOLD plan sends no sale alert. All orders are manual.</p>
-        {active && checked < monitor.positions && <p className="text-amber-200">Some positions are waiting for verified data or have an open order. No SELL alert until verified.</p>}
-        <p>Automatic Astra reviews today · {monitor.reviews} of 3 (Central time). The first eligible plan and changes between hold, partial and full exit share this cap with exit alerts.</p>
+        <p>Checked every 15 seconds. Research forecasts cannot trigger trade alerts or paid reviews. A liquidity update describes bids only.</p>
+        {active && checked < monitor.positions && <p className="text-amber-200">Some positions are waiting for verified data or have an open order.</p>}
+        <p>Automatic Astra reviews today · {monitor.reviews} of 3 (Central time).</p>
         {ongoing.map(s => <div key={s.ticker} className="rounded-md bg-zinc-900 p-2"><Offer s={s} now={now} /></div>)}
         {alerts.length > 0 && <div className="border-t border-zinc-800 pt-2">
-          <p className="font-medium text-zinc-200">Recent activity · Historical alerts require a fresh quote</p>
-          {alerts.slice(0,10).map(a => <p key={a.id}>{new Date(a.at).toLocaleString()} · {a.ticker} · {a.kind}
-            {typeof a.confirmed === 'string' && a.confirmed && ' · Full position · Astra ' + withoutRule(a.confirmed)}</p>)}
+          <p className="font-medium text-zinc-200">Recent activity · Historical records only</p>
+          {alerts.slice(0,10).map(a => <p key={a.id}>{new Date(a.at).toLocaleString('en-US',{timeZone:'America/Chicago',timeZoneName:'short'})} · {a.ticker} · {a.kind==='EXIT'||a.kind==='FULL' ? 'Liquidity update' : 'Model comparison'}</p>)}
         </div>}
       </div>
     </details>
