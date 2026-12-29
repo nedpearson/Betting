@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "79d8f82aca9dd9878279600802ca529f36d4d348aa019cbe2b507d88aec5b465",
+  "head": "d56db8c776658f7de164bcc0e8b341a95634638a0cff1876299ca595d1ea41b9",
   "missed": [],
   "gaps": [
     {
@@ -1181,11 +1181,75 @@
         "KXHIGHAUS-26DEC29-B64.5",
         "KXHIGHAUS-26DEC29-T65"
       ]
+    },
+    {
+      "id": "2026-12-29T16:17:00.000Z/nyc",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-29T16:17:00.000Z/chi",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-29T16:17:00.000Z/mia",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-29T16:17:00.000Z/lax",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-29T16:17:00.000Z/den",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-29T16:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "Required forecast or recent observation missing"
+    },
+    {
+      "id": "2026-12-28T03:17:00.000Z/nyc",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-28T03:17:00.000Z/mia",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-28T03:17:00.000Z/lax",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-28T03:17:00.000Z/den",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-28T03:17:00.000Z/aus",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-28T20:17:00.000Z/nyc",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-28T20:17:00.000Z/den",
+      "stage": "settlement",
+      "reason": "external-api.kalshi.com HTTP 429"
     }
   ],
   "pending": [
     "2026-12-28T03:17:00.000Z/nyc",
-    "2026-12-28T03:17:00.000Z/chi",
     "2026-12-28T03:17:00.000Z/mia",
     "2026-12-28T03:17:00.000Z/lax",
     "2026-12-28T03:17:00.000Z/den",
@@ -1348,8 +1412,8 @@
       "midpointBrier": null
     },
     "e57fef4075608900522f5887cfdbae922480cf2cc62942da117846959cb7f3cf/3UTC/chi": {
-      "settled": 3,
-      "allForecastBrier": 0.09825300844233624,
+      "settled": 4,
+      "allForecastBrier": 0.10752767344412298,
       "paired": 0,
       "modelBrier": null,
       "midpointBrier": null
@@ -3649,6 +3713,48 @@
           "y": 0,
           "modelError": 0.39510779230788606,
           "midpointError": 0.275
+        }
+      ]
+    },
+    {
+      "id": "2026-12-28T03:17:00.000Z/chi",
+      "high": 42,
+      "scores": [
+        {
+          "ticker": "KXHIGHCHI-26DEC28-T41",
+          "y": 0,
+          "modelError": 0.45981443360090213,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHCHI-26DEC28-B41.5",
+          "y": 1,
+          "modelError": -0.7497451726925262,
+          "midpointError": -0.45499999999999996
+        },
+        {
+          "ticker": "KXHIGHCHI-26DEC28-B43.5",
+          "y": 0,
+          "modelError": 0.17641226546151245,
+          "midpointError": 0.3549999999999999
+        },
+        {
+          "ticker": "KXHIGHCHI-26DEC28-B45.5",
+          "y": 0,
+          "modelError": 0.0822425614988801,
+          "midpointError": 0.015000000000000013
+        },
+        {
+          "ticker": "KXHIGHCHI-26DEC28-B47.5",
+          "y": 0,
+          "modelError": 0.025350208802615626,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHCHI-26DEC28-T48",
+          "y": 0,
+          "modelError": 0.005925703328615861,
+          "midpointError": null
         }
       ]
     }
