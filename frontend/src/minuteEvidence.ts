@@ -29,6 +29,8 @@ export function minuteHighEvidence(snapshot: any, city: string, now: number) {
   const day = climateDate(city, now), obs = snapshot.observation;
   const observed = instant(obs?.time), fetched = instant(snapshot.retrieved);
   if (obs?.day !== day || (obs.day_mode && obs.day_mode !== 'nws_climate_day') ||
+      (obs.station != null && obs.station !== snapshot.station) ||
+      (obs.station_id != null && obs.station_id !== snapshot.station) ||
       !Number.isFinite(obs.high_f) || (obs.temperature_f !== undefined && (!Number.isFinite(obs.temperature_f) || obs.temperature_f > obs.high_f)) ||
       !(observed <= fetched) || now - observed > (city === 'nyc' ? 90 : 20) * 60000 ||
       climateDate(city, observed) !== day) return null;

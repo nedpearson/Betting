@@ -1,7 +1,7 @@
 import React from 'react';
 import { weatherValidationReason, weatherValue } from '../pickQuality';
 import { minuteHistoryCount, weatherResearch } from '../weatherBoard';
-import { minuteCities } from '../weatherOdds';
+import { cityForTicker, minuteCities } from '../weatherOdds';
 import { AstraComparison, WeatherDecision, WeatherShortlist, signedNet, type WeatherHighlights } from './WeatherDecision';
 import type { Market } from '../types';
 import { agoLabel, useTick, useWeatherOdds } from '../weatherOddsStore';
@@ -42,7 +42,14 @@ function MinuteImpact({row, model, usable}: {
 export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string; market?: Market; highlights?:WeatherHighlights }) {
   const odds = useWeatherOdds(ticker, market), now = useTick(5000);
   const data = odds?.data ?? null, error = odds?.error ?? '';
-  if (error && !data) return <section aria-label="Weather estimates" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">Weather estimate unavailable: {error}. No estimate substituted.</section>;
+  const station = odds?.station;
+  const reading = station && <section aria-label="MinuteTemp observation" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl border border-teal-400/30 bg-teal-400/5 px-3 py-2.5 text-sm tabular-nums">
+    <strong className="text-teal-200">MinuteTemp · {cityForTicker(ticker)?.station} · {station.day}</strong>
+    <span className="text-white">Now <b>{deg(station.temperature_f)}</b></span>
+    <span className="text-white">High <b>{deg(station.high_f)}</b></span>
+    <span className="text-xs text-slate-300">Observed {agoLabel(Date.parse(station.time))}</span>
+  </section>;
+  if (error && !data) return <section aria-label="Weather estimates" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">{reading}<p>Weather estimate unavailable. {error}</p></section>;
   if (!data) return <section aria-label="Weather estimates" className="rounded-2xl border border-zinc-800 p-4 text-sm text-zinc-400" role="status">Calculating a weather estimate from station data and forecasts…</section>;
 
   const m = data.model, rh = m.running_high, fc = m.forecast;
@@ -64,13 +71,17 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
   return <section aria-label="Weather estimates" className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 sm:p-5 space-y-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-lg font-bold text-sky-200">{unvalidated ? 'Weather research' : 'Model odds'}</h3>
-      <span className="text-xs text-zinc-400">{error || (row?.holdReason && !estimate) ? 'Last snapshot' : 'Live'} · updated {agoLabel(odds!.at, now)} · {data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
+      <span className="text-xs text-zinc-400">{error ? 'Last snapshot' : future ? 'Day-ahead forecast' : 'Weather model'} · updated {agoLabel(odds!.at, now)} · {data.city.name} · {data.city.station} · climate day {data.climate_day.date}</span>
     </div>
 
     {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
-    {future ? <p className="text-xs text-slate-300">Day-ahead forecast. The station day has not started, so there is no matching MinuteTemp high yet.</p>
+    {reading}
+    {future ? <p className="text-sm text-slate-300">
+      {station ? 'Today’s high is excluded. ' : history ? 'No fresh station reading. ' : ''}
+      Observations for {data.climate_day.date} start {new Date(data.climate_day.start).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short'})}.
+    </p>
       : !privateStation ? <p className="text-xs text-slate-300">MinuteTemp does not cover this station. This estimate uses public observations and forecasts.</p>
-      : m.readings === 'NWS' ? <p className="text-xs text-slate-300">Using NWS observations. A current MinuteTemp high is unavailable for this station day.</p> : null}
+      : data.minute_hold ? null : m.readings === 'NWS' ? <p className="text-xs text-slate-300">Using NWS observations. A current MinuteTemp high is unavailable for this station day.</p> : null}
 
     {future && estimate && <p className="text-sm text-sky-200">
       {history ? 'MinuteTemp history adjusted '+history+(history===1?' model':' models')+' for this station.' : 'Public forecast only.'}
@@ -118,8 +129,8 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
     {row && !future && (!hold || m.minute_high_conflict) && !m.public_high_conflict && data.sources?.minutetemp && m.readings && <MinuteImpact row={row} model={m} usable={!error && data.nws_coverage?.status === 'complete'}/>}
     {!estimate && row && why.length > 0 && <div className="rounded-xl border border-slate-800 p-3 text-sm"><p className="mb-1 text-xs font-bold text-slate-300">Why</p><ul className="list-disc space-y-1 pl-4 text-slate-300">{why.map(w => <li key={w}>{w}</li>)}</ul></div>}
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-      <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">Estimated high so far today</p><strong>{rh ? (Math.abs(rh.hi - rh.lo) < 0.3 ? deg(rh.point) : `${deg(rh.lo)} – ${deg(rh.hi)}`) : m.over ? '—' : 'Day not started'}</strong>{rh?.report != null && <p className="text-xs text-slate-400">NWS report so far: {rh.report}°F</p>}{!future && m.current && <p className="text-xs text-slate-400">Now {deg(m.current.f)} ({m.current.source}) at {new Date(m.current.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
-      <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">Forecast peak, rest of day</p><strong>{fc ? `${deg(fc.mu)} ± ${fc.sigma.toFixed(1)}` : m.over ? 'Day over' : '—'}</strong>{fc && <p className="text-xs text-slate-400">{fc.models} models · spread {fc.spread.toFixed(1)}° · {forecastAdjustmentSummary(m)}</p>}</div>
+      <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">{future ? 'Contract date' : 'Estimated high so far today'}</p><strong>{future ? data.climate_day.date : rh ? (Math.abs(rh.hi - rh.lo) < 0.3 ? deg(rh.point) : `${deg(rh.lo)} – ${deg(rh.hi)}`) : '—'}</strong>{rh?.report != null && <p className="text-xs text-slate-400">NWS report so far: {rh.report}°F</p>}{!future && !station && m.current && !data.minute_hold && <p className="text-xs text-slate-400">Now {deg(m.current.f)} ({m.current.source}) at {new Date(m.current.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
+      <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">{future ? 'Forecast daily high' : 'Forecast peak, rest of day'}</p><strong>{fc ? `${deg(fc.mu)} ± ${fc.sigma.toFixed(1)}` : m.over ? 'Day over' : '—'}</strong>{fc && <p className="text-xs text-slate-400">{fc.models} models · spread {fc.spread.toFixed(1)}° · {forecastAdjustmentSummary(m)}</p>}</div>
       <div className="rounded-xl border border-slate-800 p-3"><p className="text-xs text-slate-400">Time left in climate day</p><strong>{m.over ? 'Ended (waiting on final report)' : `${m.hours_left.toFixed(1)} h`}</strong><p className="text-xs text-slate-400">Ends {new Date(data.climate_day.end).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</p></div>
     </div>
 

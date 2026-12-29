@@ -46,6 +46,19 @@ test('monitor uses held NO, exact fractional depth, lowest consumed bid, and com
   assert.equal(yes.hold,.18);
 });
 
+test('a private MinuteTemp hold blocks a fallback exit decision while preserving executable bids',()=>{
+  const w=weather();
+  delete w.minute_board;
+  w.model.readings=w.model.current.source='NWS';
+  const unflagged=read(holding,book,w);
+  assert.equal(unflagged.source,'NWS');
+  assert.equal(unflagged.action,'SELL');
+  w.minute_hold='Waiting for a fresh MinuteTemp high and temperature.';
+  const flagged=read(holding,book,w);
+  for (const key of ['action','hold','win','source']) assert.equal(flagged[key],null);
+  for (const key of ['limit','quantity','sell','netBid']) assert.equal(flagged[key],unflagged[key]);
+});
+
 test('no bids and partial NO bids can be reported without inventing a full sale',()=>{
   const empty=read(holding,{...book,no:[]});
   assert.equal(empty.action,'HOLD');
