@@ -8,9 +8,8 @@ import { pct } from '../oddsReasoning';
 import { REFRESH_MS, agoLabel } from '../weatherOddsStore';
 import { portfolioCount, resultCents, settlementResult } from './portfolioDisplay';
 import type { PortfolioHolding } from './usePortfolioHoldings';
-import { holdingMarketUrl, PositionExitGuide } from './PositionExitGuide';
+import { holdingMarketUrl, PositionExitGuide, researchWeather } from './PositionExitGuide';
 import { disputedDayAhead } from '../weatherBoard';
-import { heldSettlement } from '../holdingMath';
 import { compareExit } from '../weatherExit';
 import { useExitReviews } from './useWeatherExits';
 
@@ -66,21 +65,31 @@ function advantage(action: string, gap: number | null) {
   return action === 'HOLD' ? 'Expected P&L is ' + more + ' higher if you hold.' : 'Estimated P&L is ' + more + ' higher if you sell now.';
 }
 
-export function WeatherPositionsTable({ holdings, account, monitor }: { holdings: PortfolioHolding[]; account: PortfolioSummary; monitor:Monitor|null }) {
+type Props = { holdings: PortfolioHolding[]; account: PortfolioSummary; monitor:Monitor|null };
+
+export function WeatherPositionsTable(props: Props) {
+  // Unmounting cancels the current review and its scheduled follow-ups, and
+  // discards any review history when eligibility or the held side changes.
+  const eligible = props.holdings.filter(h => h.weather && !researchWeather(h)).map(h => [h.bet.ticker,h.bet.side]);
+  return <WeatherTable key={JSON.stringify(eligible)} {...props} />;
+}
+
+function WeatherTable({ holdings, account, monitor }: Props) {
   const weather = holdings.filter(h => h.weather);
   const active = (h: PortfolioHolding) => !h.closed && !['closed','pending_settlement'].includes(h.snapshot.state);
   const rows = weather.map(h => {
     const position = { ...h.bet, verifiedAt: account.verified_at };
     const { exit } = h;
-    const choice = compareExit(position, exit, h.settlement);
+    const research = researchWeather(h);
+    const choice = research ? null : compareExit(position, exit, h.settlement);
     const data = h.odds?.data;
     const disputed = !h.settlement && active(h) && data ? disputedDayAhead(position.ticker, data, h.now) : null;
-    const scenario = disputed == null ? null : compareExit(position, exit, heldSettlement(position, disputed, h.now));
-    return { ...h, exit, choice, scenario, label: positionLabel(h), link: holdingMarketUrl(h) };
+    return { ...h, exit, choice, research, scenario: disputed != null, label: positionLabel(h), link: holdingMarketUrl(h) };
   });
+  const research = rows.some(h => h.research);
   const inputs = rows.flatMap(h => {
-    const input = h.choice?.input ?? h.scenario?.input;
-    return input ? [{ input, conditional: !!h.scenario, label: [h.label.name, h.label.date].filter(Boolean).join(' · ') }] : [];
+    const input = h.choice?.input;
+    return input ? [{ input, conditional:false, label: [h.label.name, h.label.date].filter(Boolean).join(' · ') }] : [];
   });
   const astra = useExitReviews(inputs);
   const labels = new Map(rows.map(h => [h.bet.ticker, { ...h.label,
@@ -106,18 +115,16 @@ export function WeatherPositionsTable({ holdings, account, monitor }: { holdings
         <h3 className="text-base font-semibold tracking-tight sm:text-lg">Your live weather positions</h3>
         <span className="text-xs text-zinc-400">Forecasts and bids refresh every {REFRESH_MS / 1000}s · Both P&amp;Ls include fees</span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      {(inputs.length > 0 || astra.running) && <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="rounded-lg border border-sky-300/40 bg-sky-300/10 px-3 py-2 text-sm font-semibold text-sky-200 hover:bg-sky-300/20 disabled:opacity-50"
           disabled={!astra.running && !astra.count} onClick={astra.running ? astra.stop : astra.start}>
           {astra.running ? 'Stop Astra' : 'Start Astra · 3 scans'}
         </button>
         <span className="text-xs text-zinc-400">Paid · 90s apart<br/>Up to 12 requests</span>
-      </div>
+      </div>}
     </div>
-    <p className="px-3 pb-3 text-xs text-zinc-400 sm:px-5">The table below compares holding with a full sale. A partial exit in the plan above can reduce downside even when holding has a higher modeled value.</p>
-    {inputs.some(c => c.conditional) && <p className="px-3 pb-3 text-xs text-amber-200 sm:px-5">
-      The day-ahead model and market disagree by at least 25 points on a bracket. Astra can compare that city as a what-if only.
-      See scan history for those results. They stay out of live recommendations and totals.
+    {research && <p className="px-3 pb-3 text-sm text-amber-200 sm:px-5">
+      Research only · Unvalidated forecasts can misprice your positions. Trade guidance and Astra scans are off for those estimates.
     </p>}
     {astra.notice && <p role="status" className="px-3 pb-3 text-xs text-sky-200 sm:px-5">{astra.notice}</p>}
     <table aria-label="Your live weather positions" className="block w-full table-fixed text-sm leading-snug tabular-nums lg:table xl:text-base">
@@ -125,10 +132,10 @@ export function WeatherPositionsTable({ holdings, account, monitor }: { holdings
         <tr>
           <th scope="col" className="w-[22%] py-3 pl-5 font-medium">Weather bet</th>
           <th scope="col" className="w-[7%] px-1 text-center font-medium">Your side</th>
-          <th scope="col" className="w-[11%] px-1 text-center font-medium">Win probability</th>
-          <th scope="col" className="w-[15%] pr-3 text-right font-medium">Hold P&amp;L after fees</th>
-          <th scope="col" className="w-[17%] pr-3 text-right font-medium">Sell now P&amp;L after fees</th>
-          <th scope="col" className="px-3 font-medium">HOLD or SELL</th>
+          <th scope="col" className="w-[11%] px-1 text-center font-medium">Model chance</th>
+          <th scope="col" className="w-[15%] pr-3 text-right font-medium">Modeled settlement P&amp;L</th>
+          <th scope="col" className="w-[17%] pr-3 text-right font-medium">P&amp;L at bids</th>
+          <th scope="col" className="px-3 font-medium">Status and liquidity</th>
         </tr>
       </thead>
       <tbody className="block divide-y divide-zinc-800 border-t border-zinc-800 lg:table-row-group">
@@ -148,13 +155,13 @@ export function WeatherPositionsTable({ holdings, account, monitor }: { holdings
               <span className={detail}>{[label.date, h.source].filter(Boolean).join(' · ')}</span>
             </th>
             <td className="text-center font-semibold text-zinc-200 max-lg:before:mb-1 max-lg:before:block max-lg:before:text-[11px] max-lg:before:font-normal max-lg:before:text-zinc-400 max-lg:before:content-['Side']">{bet.side?.toUpperCase() ?? '—'}</td>
-            <td className="col-span-2 text-center font-medium max-lg:before:mb-1 max-lg:before:block max-lg:before:text-[11px] max-lg:before:font-normal max-lg:before:text-zinc-400 max-lg:before:content-['Win_chance']">{settlement ? pct(settlement.chance) : '—'}</td>
+            <td className="col-span-2 text-center font-medium max-lg:before:mb-1 max-lg:before:block max-lg:before:text-[11px] max-lg:before:font-normal max-lg:before:text-zinc-400 max-lg:before:content-['Model_chance']">{settlement ? pct(settlement.chance) : '—'}</td>
             <td className={amountClass}>
-              <span className={caption}>Hold to settlement</span>
+              <span className={caption}>Modeled settlement</span>
               {amount(settlement?.expected ?? null, pending(h))}
             </td>
             <td className={amountClass}>
-              <span className={caption}>Sell now</span>
+              <span className={caption}>P&amp;L at bids</span>
               {amount(exit.pnl, exit.reason)}
               {'proceeds' in exit && <span className={detail}>{(exit.average * 100).toFixed(2)}¢ avg · ${(resultCents(exit.fee) / 100).toFixed(2)} fee</span>}
               {partial && <span className={detail}>Only {portfolioCount(exit.available)} of {portfolioCount(bet.contracts)}</span>}
@@ -166,7 +173,8 @@ export function WeatherPositionsTable({ holdings, account, monitor }: { holdings
                 <span className="ml-2 text-xs text-zinc-400">{review ? 'Astra · ' + agoLabel(review.at,h.now) : 'Model'}</span>
                 <span className="mt-0.5 block">{review && choice.advantage === null ? review.why : advantage(choice.action, choice.advantage)}</span>
                 {review && choice.advantage !== null && <span className={detail}>{review.why}</span>}
-              </> : h.scenario ? <span className="text-amber-200">Forecast disputed · Check Kalshi before acting.</span>
+              </> : h.scenario ? <span className="text-amber-200">Forecast disputed · Excluded from totals</span>
+                : h.research && settlement?.expected != null ? <span className="text-zinc-400">Research only</span>
                 : <span className="text-zinc-400">{settlement?.expected == null ? pending(h) : exit.reason}</span>}
               <OffsetOption holding={h} compact />
               <PositionExitGuide holding={h} exit={exit} action={choice?.action ?? null} disputed={!!h.scenario} />
@@ -177,19 +185,19 @@ export function WeatherPositionsTable({ holdings, account, monitor }: { holdings
       <tfoot className="block rounded-b-xl border-t border-zinc-700 bg-white/[0.035] lg:table-footer-group">
         <tr className={grid}>
           <th scope="row" colSpan={3} className="col-span-6 text-left font-semibold lg:py-4 lg:pl-5">Combined expected P&amp;L</th>
-          <td className={amountClass} aria-live="polite"><span className={caption}>Hold to settlement</span>{amount(hold)}</td>
-          <td className={amountClass} aria-live="polite"><span className={caption}>Sell now</span>{amount(sell)}</td>
+          <td className={amountClass} aria-live="polite"><span className={caption}>Modeled settlement</span>{amount(hold)}</td>
+          <td className={amountClass} aria-live="polite"><span className={caption}>P&amp;L at bids</span>{amount(sell)}</td>
           <td className="col-span-6 text-xs text-zinc-300 lg:px-3">
             {!complete ? 'Waiting for a complete position list.' : sell === null ? priced + ' of ' + rows.length + ' fully priced for sale.'
-              : hold === null ? estimated + ' of ' + rows.length + ' settlement estimates.' : advantage(hold >= sell ? 'HOLD' : 'SELL', Math.abs(hold - sell))}
+              : hold === null ? estimated + ' of ' + rows.length + ' settlement estimates.' : research ? 'Research only' : advantage(hold >= sell ? 'HOLD' : 'SELL', Math.abs(hold - sell))}
           </td>
         </tr>
       </tfoot>
     </table>
     {complete && sell === null && comparable.length > 0 && <div className="flex flex-wrap items-center gap-3 border-t border-zinc-800 px-3 py-2 text-xs text-zinc-300 sm:px-5">
       <span>For the {comparable.length} of {rows.length} bets with both estimates</span>
-      <span>Hold <Net value={comparable.reduce((n,h) => n + h.settlement.expected, 0)} /></span>
-      <span>Sell now <Net value={comparable.reduce((n,h) => n + h.exit.pnl, 0)} /></span>
+      <span>Modeled settlement <Net value={comparable.reduce((n,h) => n + h.settlement.expected, 0)} /></span>
+      <span>At bids <Net value={comparable.reduce((n,h) => n + h.exit.pnl, 0)} /></span>
     </div>}
     {astra.history.length > 0 && <details className="border-t border-zinc-800 px-3 py-3 text-sm sm:px-5">
       <summary className="cursor-pointer font-medium text-sky-200">Astra scan history · {astra.history.length} of 3</summary>
@@ -207,16 +215,16 @@ export function WeatherPositionsTable({ holdings, account, monitor }: { holdings
       </div>
     </details>}
     <p className="px-3 py-3 text-xs leading-relaxed text-zinc-400 sm:px-5">
-      Hold uses the modeled payout at settlement. Sell now uses bids for the full quantity at each price, less estimated taker fees.
+      Settlement P&amp;L uses the model’s estimated payout. Bid P&amp;L uses available prices for the full quantity, less estimated taker fees.
       Fills and fees can change. The combined row requires every position. No orders are placed.
     </p>
-    <details className="px-3 pb-3 text-xs leading-relaxed text-zinc-400 sm:px-5">
+    {inputs.length > 0 && <details className="px-3 pb-3 text-xs leading-relaxed text-zinc-400 sm:px-5">
       <summary className="cursor-pointer text-sky-200">How the model and Astra compare your bets</summary>
       <p className="mt-2">The model favors the higher estimated value after fees. HOLD also applies when there are too few bids to exit in full.
         Each result includes realized P&amp;L and fees already paid on that market. Settlement can still result in a loss.</p>
       <p className="mt-1">Astra reviews up to 48 eligible positions per scan. It receives only the ticker, side, modeled win probability and net bid per contract.
         When inputs change or the review expires, the live model takes over. Hiding this page stops future scans.</p>
-    </details>
+    </details>}
   </section>
   </>;
 }

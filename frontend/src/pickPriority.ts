@@ -6,16 +6,11 @@ export function isQuarterMarket(market: Market) {
     Date.parse(market.close_time || '') - Date.parse(market.open_time || '') === 900_000;
 }
 
-// The board and cards use the same ranked tickers. Keep ties stable and do not
-// transform a research lean into a validated opportunity or change its value.
-export function prioritizePicks<T extends {m:Market; value:{net:number; conservativeNet?:number} | null}>(
-  ordered:T[], leaders:ReadonlyArray<{ticker:string}>,
-) {
-  const ranks = new Map(leaders.map((row,i)=>[row.ticker,i]));
-  const rank = (row:T) => ranks.get(row.m.ticker) ?? ranks.size;
+// Only screened opportunities can move ahead of the default order.
+export function prioritizePicks<T extends {value:{net:number; conservativeNet?:number} | null}>(ordered:T[]) {
   const edge = (row:T) => {
     const n = row.value?.conservativeNet;
     return n !== undefined && Number.isFinite(n) && n > 0 ? n : 0;
   };
-  return [...ordered].sort((a,b)=>rank(a)-rank(b) || edge(b)-edge(a));
+  return [...ordered].sort((a,b)=>edge(b)-edge(a));
 }

@@ -162,7 +162,7 @@ async function myBets(page:Page, retrieved:string, positions:ReturnType<typeof h
   return (bracket:string)=>cards.filter({hasText:chicagoEvent+bracket}).getByRole('region',{name:'Weather position estimate'})
 }
 
-test('My Bets prices the held side through settlement, including a partial sale, an opposing lean and a PASS', async ({page})=>{
+test('My Bets prices the held side through settlement, including realized fees and research-only percentages', async ({page})=>{
   const {posts,owner,retrieved} = await board(page,{chicago:true})
   const estimate = await myBets(page,retrieved,[
     holding('B43.5','NO','6.50','0.14','0.25'),
@@ -171,7 +171,7 @@ test('My Bets prices the held side through settlement, including a partial sale,
     holding('B41.5','YES','1.50',null),
   ])
   const table = liveTable(page)
-  await expect(table.locator('thead th')).toHaveText(['Weather bet','Your side','Win probability','Hold P&L after fees','Sell now P&L after fees','HOLD or SELL'])
+  await expect(table.locator('thead th')).toHaveText(['Weather bet','Your side','Model chance','Modeled settlement P&L','P&L at bids','Status and liquidity'])
   await expect(table.locator('tbody tr')).toHaveCount(4)
   // The first position has a prior sale. $7.59 expected payout - $6.50 still open + $0.25 realized - $0.14 fees.
   for (const [bracket,side,chance,result] of [
@@ -237,7 +237,7 @@ test('My Bets shows the held NO forecast and after-fee result without a sell bid
   await expect(table.locator('tbody td:nth-child(3)')).toContainText('5%')
   await expect(table.locator('tbody td:nth-child(4)')).toContainText('−$1.20')
   await expect(table.locator('tbody')).toContainText(/No bids/i)
-  await expect(table.locator('tbody td:last-child')).toContainText(/HOLD(?! or SELL)/)
+  await expect(table.locator('tbody td:last-child')).toContainText('Research only')
   await expect(table.locator('tbody td:nth-child(5)')).not.toContainText('$')
   await expect(table.locator('tfoot td').nth(0)).toContainText('−$1.20')
   await expect(table.locator('tfoot td').nth(1)).not.toContainText('$')
@@ -272,21 +272,21 @@ test('My Bets prices both held sides across bid levels, subtracts sale fees and 
   // NO nets 4 × 85¢ + 6 × 84¢ less $0.0357 and $0.0565 in additional fees.
   await expect(noRow.locator('td:nth-child(4)')).toContainText('−$0.47')
   await expect(noRow.locator('td:nth-child(5)')).toContainText('+$0.03')
-  await expect(noRow.locator('td:last-child')).toContainText(/(?<! or )SELL/)
-  await expect(noRow).toContainText('Sell NO at 84¢ or higher or buy YES at 16¢ or lower')
-  await expect(yesRow).toContainText('Sell YES at 13¢ or higher or buy NO at 87¢ or lower')
+  await expect(noRow).toContainText('Bid depth · 10 NO contracts · Lowest bid 84¢')
+  await expect(yesRow).toContainText('Bid depth · 10 YES contracts · Lowest bid 13¢')
+  await expect(table).not.toContainText(/HOLD|SELL|BUY|Sell NO|buy YES|offset/)
   // The 13¢ YES bid beats 12.8% before fees, but nets only $1.2208 on ten contracts.
   await expect(yesRow.locator('td:nth-child(4)')).toContainText('−$0.52')
   await expect(yesRow.locator('td:nth-child(5)')).toContainText('−$0.58')
-  await expect(yesRow.locator('td:last-child')).toContainText(/HOLD(?! or SELL)/)
+  await expect(yesRow.locator('td:last-child')).toContainText('Research only')
   await expect(total.nth(0)).toContainText('−$0.99')
   await expect(total.nth(1)).toContainText('−$0.55')
   book.no = [[.85,3]]
   await page.clock.fastForward(16000)
   await expect(noRow).toContainText(/Only 3/i)
-  await expect(noRow).toContainText('Partial offset · 3 contracts')
-  await expect(noRow).toContainText('7 NO would remain')
-  await expect(noRow.locator('td:last-child')).toContainText(/HOLD(?! or SELL)/)
+  await expect(noRow).toContainText('Bid depth · 3 NO contracts')
+  await expect(noRow).toContainText('No bid for the remaining 7 contracts')
+  await expect(noRow.locator('td:last-child')).toContainText('Research only')
   await expect(noRow.locator('td:nth-child(5)')).not.toContainText('$')
   await expect(total.nth(0)).toContainText('−$0.99')
   await expect(total.nth(1)).not.toContainText('$')
@@ -295,7 +295,7 @@ test('My Bets prices both held sides across bid levels, subtracts sale fees and 
   expect(posts).toEqual([])
 })
 
-test('My Bets only requests Astra exit reviews after the owner starts them', async ({page})=>{
+test('My Bets blocks paid Astra scans on research estimates and changing bids', async ({page})=>{
   const {retrieved,posts} = await board(page,{chicago:true,polling:true})
   const no = holding('B45.5','NO','8.20','0.12')
   const book = {yes:[[.14,12]],no:[[.85,12]]}
@@ -304,25 +304,22 @@ test('My Bets only requests Astra exit reviews after the owner starts them', asy
   await expect(liveTable(page).locator('tbody td:nth-child(5)')).toContainText('+$0.09')
   await page.clock.fastForward(16000)
   expect(reviews).toEqual([])
-  await page.getByRole('button',{name:'Start Astra · 3 scans'}).click()
-  await expect(liveTable(page).getByText('The net bid exceeds expected settlement value.',{exact:false})).toBeVisible()
-  expect(reviews).toEqual([{positions:[{ticker:no.ticker,side:'NO',win:.785,netBid:.84107}]}])
+  await expect(page.getByRole('button',{name:/Start Astra/})).toHaveCount(0)
+  await expect(liveTable(page)).toContainText('Research only')
   book.no = [[.7,12]]
   await page.clock.fastForward(16000)
-  await expect(liveTable(page).locator('tbody td:last-child')).toContainText('HOLD')
-  await expect(liveTable(page).locator('tbody td:last-child')).toContainText('Model')
-  await expect(liveTable(page)).not.toContainText('The net bid exceeds expected settlement value.')
-  await page.getByRole('button',{name:'Stop Astra'}).click()
+  await expect(liveTable(page)).toContainText('Lowest bid 70¢')
+  await expect(liveTable(page)).not.toContainText(/HOLD|SELL|BUY|Astra ·/)
   // Wait for the next independent depth poll before detaching the test routes.
   const refreshed = page.waitForResponse(r=>new URL(r.url()).searchParams.get('view')==='weather_exit')
   await page.clock.fastForward(100000)
   await refreshed
   await page.unrouteAll({behavior:'wait'})
-  expect(reviews).toHaveLength(1)
+  expect(reviews).toHaveLength(0)
   expect(posts).toEqual([])
 })
 
-test('My Bets links the exact bracket and explains a sale or offset without creating orders', async ({page,context})=>{
+test('My Bets links the exact bracket without giving instructions on research-only forecasts', async ({page,context})=>{
   const {retrieved,posts}=await board(page,{chicago:true})
   const no=holding('B45.5','NO','8.20','0.12')
   await mockExits(page,{[no.ticker]:{yes:[[.14,12]],no:[[.85,12]]}})
@@ -331,9 +328,11 @@ test('My Bets links the exact bracket and explains a sale or offset without crea
   const url='https://kalshi.com/markets/kxhighchi/highest-temperature-in-chicago/kxhighchi-26dec26?op_market_ticker='+no.ticker
   await expect(row.getByRole('link',{name:/Open Chicago/})).toHaveAttribute('href',url)
   await expect(page.getByRole('region',{name:'Current bets'}).getByRole('link')).toHaveAttribute('href',url)
-  await row.getByText('What to do',{exact:true}).click()
+  await row.getByText('Contract details',{exact:true}).click()
   const guide=row.locator('details')
-  for (const part of ['Sell NO','enter up to 10','buy YES','Never do both']) await expect(guide).toContainText(part)
+  await expect(guide).toContainText('10 NO held')
+  await expect(guide).not.toContainText(/Sell NO|enter up to|buy YES|What to do/)
+  await expect(page.getByRole('region',{name:'Current bets'})).not.toContainText(/Sell NO|buy YES|Offset option/)
   await expect(guide.getByRole('link')).toHaveAttribute('href',url)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
   await context.route('https://kalshi.com/**',route=>route.fulfill({body:'Fixture',contentType:'text/plain'}))
@@ -345,21 +344,18 @@ test('My Bets links the exact bracket and explains a sale or offset without crea
   expect(posts).toEqual([])
 })
 
-test('My Bets keeps disputed day-ahead reviews in scan history only',async ({page})=>{
+test('My Bets excludes disputed day-ahead estimates from scans and totals',async ({page})=>{
   const {retrieved,contracts}=await board(page,{chicago:true,dayAhead:true})
   Object.assign(contracts[4],{yes_bid:.41,yes_ask:.42,no_bid:.58,no_ask:.59,market_yes:.415,gap:.128-.415,conflict:true})
   const no=holding('B45.5','NO','8.20','0.12')
   const reviews = await mockExits(page,{[no.ticker]:{yes:[[.14,12]],no:[[.85,12]]}})
   await myBets(page,retrieved,[no])
   await expect(liveTable(page)).toContainText('Forecast disputed')
-  await page.getByRole('button',{name:'Start Astra · 3 scans'}).click()
-  await page.getByText('Astra scan history · 1 of 3').click()
-  await expect(page.getByText(/What-if only · SELL/)).toBeVisible()
-  expect(reviews).toEqual([{positions:[{ticker:no.ticker,side:'NO',win:.785,netBid:.84107}]}])
+  await expect(page.getByRole('button',{name:/Start Astra/})).toHaveCount(0)
+  expect(reviews).toEqual([])
   await expect(liveTable(page).locator('tbody td:nth-child(4)')).not.toContainText('$')
   await expect(liveTable(page).locator('tbody td:last-child')).not.toContainText('SELL')
   await expect(liveTable(page).locator('tfoot td').first()).not.toContainText('$')
-  await page.getByRole('button',{name:'Stop Astra'}).click()
 })
 
 test('My Bets labels a day-ahead estimate with MinuteTemp history and excludes today’s station high', async ({page})=>{
@@ -421,39 +417,38 @@ async function neutralReview(page: Page, ticker: string) {
   expect(destination.searchParams.has('op_order_side')).toBe(false)
 }
 
-test('a clean weather bracket leads research, stays available in Weather and opens a neutral review', async ({ page }) => {
+test('a clean weather bracket stays unranked, stays available in Weather and opens a neutral review', async ({ page }) => {
   const { picks, posts } = await board(page)
   await expect(picks).toContainText(/Research only/i)
   const readings = picks.getByRole('region',{name:'MinuteTemp station readings'})
   await expect(readings).toContainText('1 of 4 stations reporting')
   const miami = readings.getByRole('group',{name:'Miami · KMIA'})
   for (const value of ['Dec 21','Now 75.2°F','High 75.5°F','3m 0s ago']) await expect(miami).toContainText(value)
-  const gaps = picks.getByRole('region',{name:'Top MinuteTemp gaps'})
+  const gaps = picks.getByRole('region',{name:'MinuteTemp comparisons'})
   const ranks = gaps.getByRole('listitem')
   await expect(ranks).toHaveCount(2)
-  await expect(ranks.first()).toContainText('Lean YES')
-  await expect(ranks.first()).toContainText('+11.5¢ net')
-  await expect(ranks.first()).toContainText('MinuteTemp high so far 75.5°F')
-  await expect(ranks.first()).toContainText('+10.0 pts')
-  await expect(ranks.last()).toContainText('Lean NO')
-  await expect(ranks.last()).toContainText('78% model chance for NO vs 70¢ ask')
+  await expect(picks).toContainText('PASS · Research only')
+  await expect(picks).not.toContainText(/Lean (YES|NO)|Top 5|[+−][0-9.]*¢ net/)
+  await expect(ranks.first()).toContainText('Model YES 22% · NO 78%')
+  await expect(ranks.last()).toContainText('Model YES 60% · NO 40%')
+  await expect(ranks.last()).toContainText('MinuteTemp high so far 75.5°F')
+  await expect(ranks.last()).toContainText('+10.0 pts')
   await expect(gaps).toContainText('outcomes are linked')
-  const review = ranks.first().getByRole('button', { name: /Review/i })
+  const review = ranks.last().getByRole('button', { name: /Review/i })
   await expect(review).toBeVisible()
   await page.getByRole('button', { name: 'Weather', exact: true }).click()
   await expect(page.getByText('Daily high forecasts · Four cities', { exact: true })).toBeVisible()
   await expect(review).toBeVisible()
   const cards = page.getByRole('article', { name: /^Miami high / })
   await expect(cards).toHaveCount(6)
-  await expect(cards.first()).toHaveAttribute('aria-label', 'Miami high 78° to 79°')
-  await expect(cards.first().locator('[data-lean="YES"]')).toContainText('46¢')
-  await expect(cards.nth(1).locator('[data-lean="NO"]')).toContainText('70¢')
+  await expect(cards.locator('[data-lean]')).toHaveCount(0)
+  await expect(page.getByRole('article', {name:'Miami high 78° to 79°'}).getByLabel('YES quote',{exact:true})).toContainText('46¢')
   await expect(page.getByRole('button', { name: /Likely winners only/ })).toContainText('0')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   await review.click()
   await neutralReview(page, middle)
   const details = page.getByRole('region', { name: 'Weather estimates', exact: true })
-  for (const label of ['Lean YES', 'Why YES', '60%', '46¢', '+11.5¢']) await expect(details).toContainText(label)
+  for (const label of ['PASS', 'Model YES · 60%', 'Model NO · 40%', '46¢', 'Break-even 48.5%']) await expect(details).toContainText(label)
   expect(posts).toEqual([])
 })
 
@@ -475,7 +470,7 @@ test('a 41.2-point Miami conflict explains the hold and suppresses every watch c
 
 test('a missing tracked station still has all six contracts and expiring research gaps', async ({page})=>{
   const {picks,posts} = await board(page,{ skipTracked: true })
-  const gaps = picks.getByRole('region',{name:'Top MinuteTemp gaps'})
+  const gaps = picks.getByRole('region',{name:'MinuteTemp comparisons'})
   await expect(gaps.getByRole('listitem')).toHaveCount(2)
   await expect(picks).toContainText('6 open daily high contracts')
   await page.clock.setFixedTime(new Date(Date.parse(asOf)+91000))
@@ -484,60 +479,51 @@ test('a missing tracked station still has all six contracts and expiring researc
   expect(posts).toEqual([])
 })
 
-test('Chicago after midnight shows the live NO gap without an NWS baseline and switches to YES from Bet details', async ({ page }) => {
+test('Chicago after midnight compares live gaps without an NWS baseline and switches brackets from Bet details', async ({ page }) => {
   const { picks, posts, owner } = await board(page, { chicago: true })
-  const ranks = picks.getByRole('region', { name: 'Top MinuteTemp gaps' }).getByRole('listitem')
+  const ranks = picks.getByRole('region', { name: 'MinuteTemp comparisons' }).getByRole('listitem')
   await expect(ranks.first()).toContainText('43° to 44°')
-  await expect(ranks.first()).toContainText('Lean NO')
-  await expect(ranks.first()).toContainText('+5.4¢')
+  await expect(ranks.first()).toContainText('Model YES 24.1% · NO 75.9%')
   await ranks.first().getByRole('button', { name: /Review/i }).click()
   await neutralReview(page, 'KXHIGHCHI-26DEC26-B43.5')
   const details = page.getByRole('region', { name: 'Weather estimates', exact: true })
   // NO = 75.9¢ less 68¢ ask, 2¢ fee allowance and 0.5¢ slippage.
-  for (const label of ['Lean NO', 'Why NO', '75.9%', '68¢', '+5.4¢', '35.6°F', '43.9°F']) {
+  for (const label of ['PASS', 'Model NO · 75.9%', '68¢', 'Break-even 70.5%', '35.6°F', '43.9°F']) {
     await expect(details).toContainText(label)
   }
   await expect(details.getByRole('region', { name: 'MinuteTemp impact' })).toHaveCount(0)
   await expect(details).toContainText('public-only comparison needs complete')
-  await expect(details.getByRole('region',{name:'Weather decision'})).toContainText('#1 · Top 5')
+  await expect(details.getByRole('region',{name:'Weather decision'})).not.toContainText(/Top 5|Lean |Why NO/)
   await expect(details).not.toContainText('Validated edge')
   await details.getByRole('button',{name:'Open Astra scan controls'}).click()
   await expect(page.getByRole('button',{name:'Start auto-review'})).toBeVisible()
   expect(posts).toEqual([])
-  const top = page.getByRole('region', { name: 'Top 5 in bet details', exact: true })
+  const top = page.getByRole('region', { name: 'Weather comparisons in bet details', exact: true })
   await top.getByRole('button', { name: /45° to 46°/ }).click()
   await neutralReview(page, 'KXHIGHCHI-26DEC26-B45.5')
-  for (const label of ['Lean YES', 'Why YES', '21.5%', '15¢', '+5¢']) await expect(details).toContainText(label)
+  for (const label of ['PASS', 'Model YES · 21.5%', '15¢', 'Break-even 16.5%']) await expect(details).toContainText(label)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   expect(posts).toEqual([])
   expect(owner.requests.filter(r => r.method !== 'GET')).toEqual([])
 })
 
-test('five day-ahead highlights keep rank and date together and match the market grid', async ({page})=>{
+test('all qualifying day-ahead comparisons share a single date with no ranked endorsements', async ({page})=>{
   const {picks} = await board(page, {chicago:true, dayAhead:true, fullBoard:true})
-  const rows = picks.getByRole('region', {name:'Top day-ahead gaps'}).getByRole('listitem')
+  const rows = picks.getByRole('region', {name:'Day-ahead comparisons'}).getByRole('listitem')
   await expect(rows).toHaveCount(5)
+  await expect(picks.getByRole('heading',{name:/Chicago · KMDW · Dec 26/})).toHaveCount(1)
+  await expect(picks).toContainText('These brackets share one high.')
+  await expect(picks).not.toContainText(/Top 5|Lean |[+−][0-9.]*¢ net|#1/)
   const cards = page.getByRole('article', {name:/^Chicago high /})
-  const net = ['+10.5¢', '+7.5¢', '+6.5¢', '+4.5¢', '+3.5¢']
-  for (const [i,price] of net.entries()) {
-    const row = rows.nth(i)
-    await expect(row).toContainText(price+' net')
-    await expect(cards.nth(i)).toContainText('#'+(i+1)+' · Top 5 day-ahead')
-    await expect(cards.nth(i)).toContainText(price+' net after costs')
-    for (const label of [row.getByText('#'+(i+1),{exact:true}),row.getByText('· Dec 26',{exact:true})]) {
-      expect(await label.evaluate(el => {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        return new Set(Array.from(range.getClientRects(), rect => rect.top)).size
-      })).toBe(1)
-    }
-  }
+  await expect(cards).toHaveCount(6)
+  await expect(cards.locator('[data-lean]')).toHaveCount(0)
+  for (const card of await cards.all()) await expect(card).toContainText('PASS')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
 })
 
 for (const measuredHistory of [true, false]) {
   const source = measuredHistory ? 'MinuteTemp history' : 'Public forecast'
-  test('Chicago before midnight ranks day-ahead gaps with ' + source + ' and keeps the order preview neutral', async ({ page }) => {
+  test('Chicago before midnight compares day-ahead gaps with ' + source + ' and keeps the order preview neutral', async ({ page }) => {
     const { picks, posts, owner } = await board(page, { chicago: true, dayAhead: true, measuredHistory })
     const strip = picks.getByRole('region',{name:'MinuteTemp station readings'})
     const today = strip.getByRole('group',{name:'Chicago · KMDW'})
@@ -546,34 +532,31 @@ for (const measuredHistory of [true, false]) {
       for (const value of ['Dec 25','Now 36.5°F','High 52.0°F','2m 0s ago']) await expect(today).toContainText(value)
       await expect(picks.getByRole('button',{name:/^MinuteTemp today/})).toContainText('0 gaps')
     } else await expect(today).toContainText('No fresh reading')
-    const ahead = picks.getByRole('region', { name: 'Top day-ahead gaps', exact: true })
+    const ahead = picks.getByRole('region', { name: 'Day-ahead comparisons', exact: true })
     const ranks = ahead.getByRole('listitem')
     await expect(ranks).toHaveCount(2)
-    for (const text of ['#1', '43° to 44°', 'Lean NO', '+5.4¢', source]) await expect(ranks.first()).toContainText(text)
-    for (const text of ['#2', '45° to 46°', 'Lean YES', '+5¢']) await expect(ranks.last()).toContainText(text)
+    for (const text of ['43° to 44°', 'Model YES 24.1% · NO 75.9%', source]) await expect(ranks.first()).toContainText(text)
+    for (const text of ['45° to 46°', 'Model YES 21.5% · NO 78.5%']) await expect(ranks.last()).toContainText(text)
     // 29% public YES means 71% public NO, compared with 75.9% after station corrections.
     if (measuredHistory) {
       await expect(ranks.first()).toContainText('3 models')
-      await expect(ranks.first()).toContainText('+4.9 pts')
-    } else await expect(ahead).not.toContainText(/MinuteTemp history|\+4\.9 pts/)
+      await expect(ranks.first()).toContainText('−4.9 pts')
+    } else await expect(ahead).not.toContainText(/MinuteTemp history|−4\.9 pts/)
     await expect(ahead).not.toContainText(/MinuteTemp high so far|35\.6°F|Invalid Date/)
     await picks.getByRole('button', { name: /^MinuteTemp today/ }).click()
     await expect(ahead).toHaveCount(0)
-    await expect(picks.getByRole('region', { name: 'Top MinuteTemp gaps' })).toHaveCount(0)
+    await expect(picks.getByRole('region', { name: 'MinuteTemp comparisons' })).toHaveCount(0)
     await picks.getByRole('button', { name: /^Day-ahead/ }).click()
     await expect(ranks).toHaveCount(2)
 
     const cards = page.getByRole('article', { name: /^Chicago high / })
     await expect(cards).toHaveCount(6)
-    await expect(cards.first()).toHaveAttribute('aria-label', 'Chicago high 43° to 44°')
-    await expect(cards.first()).toContainText('#1 · Top 5 day-ahead')
-    await expect(cards.first().locator('[data-lean="NO"]')).toContainText('68¢')
-    await expect(cards.nth(1)).toHaveAttribute('aria-label', 'Chicago high 45° to 46°')
-    await expect(cards.nth(1).locator('[data-lean="YES"]')).toContainText('15¢')
+    await expect(page.getByRole('article',{name:'Chicago high 43° to 44°'}).getByLabel('NO quote',{exact:true})).toContainText('68¢')
+    await expect(page.getByRole('article',{name:'Chicago high 45° to 46°'}).getByLabel('YES quote',{exact:true})).toContainText('15¢')
     const pass = page.getByRole('article', { name: 'Chicago high 47° to 48°', exact: true })
     await expect(pass).toContainText('PASS')
     await expect(pass.locator('[data-lean]')).toHaveCount(0)
-    await expect(cards.locator('[data-lean]')).toHaveCount(2)
+    await expect(cards.locator('[data-lean]')).toHaveCount(0)
     await expect(cards.locator('a[href*="op_order_side"]')).toHaveCount(0)
     await ranks.first().getByRole('button', { name: /Review/ }).click()
     await neutralReview(page, 'KXHIGHCHI-26DEC26-B43.5')
@@ -584,9 +567,9 @@ for (const measuredHistory of [true, false]) {
       await expect(details).toContainText('Today’s high is excluded.')
       await expect(details).toContainText('Observations for 2026-12-26 start')
     } else await expect(observation).toHaveCount(0)
-    await expect(details.getByRole('heading', { name: /Top 5 day-ahead gaps/ })).toBeVisible()
+    await expect(details.getByRole('heading', { name: /Compare day-ahead brackets/ })).toBeVisible()
     const decision = details.getByRole('region', { name: 'Weather decision' })
-    for (const text of ['#1', 'Lean NO', 'Why NO', '75.9%', '68¢', '+5.4¢']) await expect(decision).toContainText(text)
+    for (const text of ['PASS', 'Model YES · 24.1%', 'Model NO · 75.9%', '68¢', 'Break-even 70.5%']) await expect(decision).toContainText(text)
     await expect(details.getByRole('region', { name: 'MinuteTemp impact' })).toHaveCount(0)
     expect(posts).toEqual([])
     expect(owner.requests.filter(r => r.method !== 'GET')).toEqual([])
@@ -604,9 +587,9 @@ test('a fresh contract price that disagrees with the shortlist withholds the Chi
   expect(posts).toEqual([])
 })
 
-test('a negative net return after costs stays out of the Top 5 and explains the pass', async ({ page }) => {
+test('a negative net return after costs stays out of the comparisons and explains the pass', async ({ page }) => {
   const { picks, posts } = await board(page, { chicago: true })
-  const ranks = picks.getByRole('region', { name: 'Top MinuteTemp gaps' })
+  const ranks = picks.getByRole('region', { name: 'MinuteTemp comparisons' })
   await expect(ranks).toBeVisible()
   await expect(ranks).not.toContainText('47° to 48°')
   const card = page.getByRole('article', { name: 'Chicago high 47° to 48°', exact: true })
@@ -614,7 +597,7 @@ test('a negative net return after costs stays out of the Top 5 and explains the 
   await neutralReview(page, 'KXHIGHCHI-26DEC26-B47.5')
   const details = page.getByRole('region', { name: 'Weather estimates', exact: true })
   await expect(details.getByRole('region',{name:'Weather decision'}).getByText('PASS',{exact:true})).toBeVisible()
-  await expect(details).toContainText(/[−-]1\.3¢/)
+  await expect(details).toContainText('Neither side has a positive estimated edge after costs.')
   expect(posts).toEqual([])
 })
 
@@ -647,7 +630,7 @@ test('My Bets offsets non-weather losses on the same contract only and withdraws
 })
 
 
-test('My Bets protects matched NO shares and reprices only the available slice for each plan',async ({page})=>{
+test('My Bets simulates matched NO exposure and available slices without trade guidance',async ({page})=>{
   const {retrieved,posts,contracts}=await board(page,{chicago:true,polling:true})
   const a = holding('B43.5','NO','5.00','0.10'), b = {...holding('B45.5','NO','3.00','0.10'),contracts:'6.25',max_payout:'6.25'}
   const group={event:chicagoEvent.slice(0,-1),outcomes:contracts.map(c=>c.ticker)}
@@ -655,27 +638,27 @@ test('My Bets protects matched NO shares and reprices only the available slice f
   const calls=await mockExits(page,{[a.ticker]:book,[b.ticker]:{group,no:[[.50,10]],yes:[[.49,8]]}})
   await myBets(page,retrieved,[a,b])
   const plan=page.getByRole('region',{name:'Portfolio plan',exact:true})
-  await expect(plan).toContainText('SELL 3.75 NO at 55¢ or higher')
-  await expect(plan).toContainText('Hold all · no fills')
+  await expect(plan).toContainText('Simulated fill · 3.75 NO · Lowest bid 55¢')
+  await expect(plan).toContainText('No fills')
   await expect(plan).toContainText('At quoted bids')
-  await expect(plan).toContainText('At sell limits')
-  await expect(plan).toContainText('BUY 3.75 YES at 45¢ or lower')
-  await expect(plan).toContainText('HOLD 6.25 NO')
+  await expect(plan).toContainText('At lowest bids')
+  await expect(plan).not.toContainText(/SELL|BUY|HOLD|Keep |Instead,|enter the displayed quantity|Astra reviewed/)
+  await expect(plan).toContainText('6.25 NO held')
   await expect(plan).toContainText('−$1.95')
   await expect(plan).toContainText('+$8.05')
   await expect(plan).toContainText('+$0.15')
   await expect(plan).toContainText('+$6.40')
   await expect(plan.getByRole('link').first()).toHaveAttribute('href',/op_market_ticker=KXHIGHCHI-26DEC26-B43.5$/)
-  await plan.getByRole('button',{name:'Model value'}).click()
-  await expect(plan).toContainText('HOLD 10 NO')
-  await plan.getByRole('button',{name:'Exit preview'}).click()
-  await expect(plan).toContainText('SELL 10 NO at 45¢')
-  await plan.getByRole('button',{name:'Reduce risk'}).click()
+  await plan.getByRole('button',{name:'Model comparison'}).click()
+  await expect(plan).toContainText('No fills in this scenario')
+  await plan.getByRole('button',{name:'Bid depth'}).click()
+  await expect(plan).toContainText('Simulated fill · 10 NO · Lowest bid 45¢')
+  await plan.getByRole('button',{name:'Matched sizes'}).click()
   book.no=[[.51,1.21]]
   await page.clock.fastForward(16000)
-  await expect(plan).toContainText('SELL 1.21 NO at 51¢')
-  await expect(plan).toContainText('Keep 8.79 NO')
-  await expect(plan).not.toContainText('At sell limits')
+  await expect(plan).toContainText('Simulated fill · 1.21 NO · Lowest bid 51¢')
+  await expect(plan).toContainText('8.79 remaining')
+  await expect(plan).not.toContainText('At lowest bids')
   await expect(plan).not.toContainText('BUY 3.75')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)
   book.no=[]
@@ -686,7 +669,7 @@ test('My Bets protects matched NO shares and reprices only the available slice f
   expect(posts).toEqual([])
 })
 
-test('My Bets shows only the matched trim and withdraws it after a change in account size',async ({page})=>{
+test('My Bets suppresses unvalidated and legacy trim alerts even when matching depth is available',async ({page})=>{
   const {retrieved,contracts,posts}=await board(page,{chicago:true,polling:true})
   const a=holding('B43.5','NO','5.00','0.10')
   const b={...holding('B45.5','NO','3.00','0.10'),contracts:'6.25',max_payout:'6.25'}
@@ -695,18 +678,52 @@ test('My Bets shows only the matched trim and withdraws it after a change in acc
     [b.ticker]:{group,no:[[.50,10]],yes:[[.49,8]]}})
   const at=Date.parse(retrieved)
   const signal={at,closes:at+3600000,ticker:a.ticker,side:'NO',action:'SELL',plan:'PARTIAL',
-    quantity:10,contracts:10,limit:.82,avg:.844,trim:{quantity:3.75,limit:.88,avg:.88}}
+    quantity:10,contracts:10,limit:.82,avg:.844,exitFee:.09,modelValidated:false,trim:{quantity:3.75,limit:.88,avg:.88,exitFee:.0278}}
   await page.route(url=>url.pathname==='/api/portfolio' && url.searchParams.get('watch')==='status',route=>route.fulfill({json:{
     enabled:true,checkedAt:retrieved,positions:2,reviews:1,publicKey:null,signals:[signal],
-    alerts:[{id:2,at:retrieved,ticker:a.ticker,side:'NO',kind:'TRIM'}]}}))
+    alerts:[{id:2,at:retrieved,ticker:a.ticker,side:'NO',kind:'TRIM',confirmed:'SELL · Legacy advice.'}]}}))
   await myBets(page,retrieved,[a,b])
   const banner=page.locator('[aria-live="polite"]').filter({hasText:'Partial exit plan'})
-  await expect(banner).toContainText('Sell up to 3.75 NO contracts at a limit of 88¢')
-  await expect(banner).toContainText('Keep 6.25 NO contracts')
-  await expect(banner).not.toContainText('Sell up to 10')
-  signal.contracts=signal.quantity=11
-  await page.clock.fastForward(16000)
+  await expect(liveTable(page)).toContainText('Lowest bid 82¢')
+  await page.getByText(/Exit alerts ·/).click()
+  await expect(page.getByText(/Historical records only/)).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(/Legacy advice|Astra SELL|Partial exit plan|Full exit plan/)
   await expect(banner).toHaveCount(0)
+  // A monitor cannot authorize a local research forecast by claiming validation.
+  signal.modelValidated=true
+  const poll=page.waitForResponse(r=>new URL(r.url()).searchParams.get('watch')==='status')
+  await page.clock.fastForward(16000)
+  await poll
+  await expect(banner).toHaveCount(0)
+  expect(posts).toEqual([])
+})
+
+test('My Bets shows fresh New York NO liquidity without a forecast recommendation and drops stale quotes',async ({page})=>{
+  const {retrieved,posts}=await board(page,{chicago:true,polling:true})
+  const ticker='KXHIGHNY-26DEC26-B46.5', at=Date.parse(retrieved)
+  const position={...holding('B46.5','NO','8.20','0.12'),ticker}
+  const book={no:[[.50,3]],yes:[[.49,10]]}
+  const reviews=await mockExits(page,{[ticker]:book})
+  const signal={at,closes:at+3600000,ticker,side:'NO',action:null,contracts:10,
+    quantity:3,limit:.50,avg:.50,exitFee:.0525,modelValidated:false}
+  const alert={id:1,at:retrieved,ticker,side:'NO',kind:'EXIT'}
+  await page.route(url=>url.pathname==='/api/portfolio' && url.searchParams.get('watch')==='status',route=>route.fulfill({json:{
+    enabled:true,checkedAt:retrieved,positions:1,reviews:0,publicKey:null,signals:[signal],alerts:[alert]}}))
+  await myBets(page,retrieved,[position])
+  const banner=page.locator('[aria-live="polite"]').filter({hasText:'exit available'})
+  await expect(banner).toContainText('Partial exit available')
+  await expect(banner).toContainText('Bids cover 3 NO contracts · Lowest bid 50¢')
+  await expect(banner).toContainText('Estimated sale fee $0.0525')
+  await expect(banner).not.toContainText(/Sell up to|BUY|HOLD|Astra/)
+  book.no=[[.50,10]]
+  Object.assign(signal,{quantity:10,exitFee:.175})
+  Object.assign(alert,{id:2,kind:'FULL'})
+  await page.clock.fastForward(16000)
+  await expect(banner).toContainText('Full exit available')
+  await expect(banner).toContainText('Estimated sale fee $0.1750')
+  await page.clock.fastForward(10000)
+  await expect(banner).toHaveCount(0)
+  expect(reviews).toEqual([])
   expect(posts).toEqual([])
 })
 

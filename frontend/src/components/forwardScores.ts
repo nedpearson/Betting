@@ -123,3 +123,32 @@ function validComparison(c: Comparison, summary: Summary) {
     && stations.every(g => validMatchedGroup(g) && g.recorded + g.missed <= 30)
     && totalsMatch(c.weather, stations) && totalsMatch(c.combined, [c.btc, c.weather]);
 }
+
+export async function fetchForwardSummary(signal:AbortSignal) {
+  const source = 'https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json';
+  const response = await fetch(source, {
+    credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store', redirect:'error', signal,
+  });
+  if (!response.ok || Number(response.headers.get('content-length')) > 65536) throw Error();
+  const raw = await response.text();
+  if (raw.length > 65536) throw Error();
+  const summary: unknown = JSON.parse(raw);
+  if (!validSummary(summary)) throw Error();
+  return summary;
+}
+
+// This is a diagnostic for the public paper journal. Even a clean short
+// sample cannot authorize a private intraday model or alter weatherApproved.
+export function weatherEvidence(summary: Summary) {
+  const {scores, settled} = summary.weather;
+  if (!scores?.market || !settled) return null;
+  const benchmark = scores.market.brier;
+  const models = variants('weather').filter(k=>k!=='market').map(key=>scores[key]!);
+  const traded = models.filter(score=>score.paper?.trades);
+  return {
+    settled, tested:models.length, traded:traded.length,
+    losses:traded.filter(score=>score.paper!.netWithHalfCentSlippage < 0).length,
+    better:models.filter(score=>score.brier < benchmark).length,
+    winner:summary.comparison?.weather.scores?.winner.paper,
+  };
+}

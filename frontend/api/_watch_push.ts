@@ -1,6 +1,6 @@
 import { subscription, encoded } from './_watch_device.ts';
 export { subscription, validEndpoint } from './_watch_device.ts';
-import { exitAlertQuote } from '../src/exitAlertQuote.ts';
+import { EXIT_QUOTE_TTL_MS, exitAlertQuote } from '../src/exitAlertQuote.ts';
 import webPush from 'web-push';
 import type { WatchSignal } from './_watch_calc.js';
 
@@ -33,7 +33,7 @@ export async function notify(event: Notice, devices: any[], keys: Keys,
   const quote = exitAlertQuote(event,now);
   if (!quote || quote.kind !== kind) return;
   const {quantity,limit} = quote;
-  const expires = Math.min(at + 34000, closes);
+  const expires = Math.min(at + EXIT_QUOTE_TTL_MS, closes);
   const label = kind === 'SELL' ? 'HOLD → SELL' : kind === 'TRIM' ? 'Partial exit plan'
     : kind === 'FULL' ? 'Full exit available' : 'Partial exit available';
   const time = new Date(at).toLocaleTimeString('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit',second:'2-digit'});

@@ -29,6 +29,7 @@ test('owner coverage separates station scope, temperature gaps and on-demand Ast
   const coverage = page.getByRole('region', { name: 'Research coverage' });
   await expect(coverage).toContainText('Temperature gaps');
   await expect(coverage).toContainText('estimated edge after fees and slippage');
+  await expect(coverage).toContainText('unranked and research only');
   await expect(coverage).not.toContainText('15-minute');
   await expect(coverage).toContainText('quotes and rules only');
   await expect(coverage).toContainText('KNYC, KMDW, KMIA, KLAX');

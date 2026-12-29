@@ -36,7 +36,7 @@ const read = (p=holding,b=book,w=weather(),at=stamp()) => calculateSignal(p,at,w
 
 test('monitor uses held NO, exact fractional depth, lowest consumed bid, and common basis',()=>{
   const signal=read();
-  assert.deepEqual(signal,{ticker,side:'NO',contracts:5.25,action:'SELL',win:.6,netBid:36319/52500,
+  assert.deepEqual(signal,{ticker,side:'NO',contracts:5.25,action:'SELL',modelValidated:false,win:.6,netBid:36319/52500,
     quantity:5.25,limit:.69,avg:3.7081/5.25,exitFee:.0762,proceeds:3.6319,sell:1.7119,
     hold:1.23,at:now,closes:Date.parse(close_time),source:'MinuteTemp',reason:'Net sale proceeds exceed the modeled settlement payout.'});
   const yes=read({...holding,side:'yes'});
@@ -57,6 +57,15 @@ test('a private MinuteTemp hold blocks a fallback exit decision while preserving
   const flagged=read(holding,book,w);
   for (const key of ['action','hold','win','source']) assert.equal(flagged[key],null);
   for (const key of ['limit','quantity','sell','netBid']) assert.equal(flagged[key],unflagged[key]);
+});
+
+test('a forecast self-label cannot authorize live exits without station, study and model approval',()=>{
+  const w=weather();
+  w.validation={status:'validated',study:'not-reviewed',version:'unknown'};
+  w.modelValidated=true;
+  const result=read(holding,book,w);
+  assert.equal(result.modelValidated,false);
+  assert.equal(result.limit,.69);
 });
 
 test('no bids and partial NO bids can be reported without inventing a full sale',()=>{
@@ -99,7 +108,7 @@ test('refuse stale account, bad quantity, unsupported station, wrong close or in
     assert.equal(read({...holding,ticker:name},{...book,ticker:name}),null);
   for (const patch of [{ticker:'other'},{no:[[.71,1],[.73,2]]},{no:[[.8,100]]},
     {no:[[.71,1.123]]},{no:[[.72,1]],feeRate:null},{feeRate:null},{fetched_at:stamp(-25000)},
-    {fetched_at:stamp(5500)},{close_time:stamp(60000)}])
+    {fetched_at:stamp(1)},{fetched_at:stamp(5500)},{close_time:stamp(60000)}])
     assert.equal(read(holding,{...book,...patch}),null);
   assert.equal(read(holding,book,weather(),stamp(-90000)),null);
   assert.equal(calculateSignal(holding,stamp(),weather(),undefined,now),null);

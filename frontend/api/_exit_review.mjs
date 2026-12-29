@@ -112,14 +112,14 @@ function validate(value, positions, plan = false) {
 }
 
 export async function exitReview(req, res, env = process.env, local = false) {
-  const key = reviewGate(req, res, env, local);
-  if (!key) return;
-  const result = await reviewExits(req.body, key);
-  const status = !result.error ? 200 : result.code === 'invalid_input' ? 400 : result.code === 'refusal' ? 422 : 502;
-  return res.status(status).json(result);
+  if (!reviewGate(req, res, env, local)) return;
+  if (!exitInput(req.body)) return res.status(400).json({ error: 'Invalid weather comparison', code: 'invalid_input' });
+  // Old tabs can keep posting scans. Client-supplied win and netBid cannot
+  // establish model approval. Only the server watch can authorize a review.
+  return res.status(409).json({ error: 'Manual weather exit reviews are paused.', code: 'research_only' });
 }
 
-// Both paths validate the same four fields. The scheduler reserves a daily slot before calling.
+// The scheduler verifies approval and reserves a daily slot before calling.
 export async function reviewExits(body, key) {
   return requestReview(body, key, false);
 }

@@ -2,6 +2,7 @@
 // same city/day shares one request; the server recomputes the model each time.
 import { useEffect, useState } from 'react';
 import type { Market } from './types';
+import { guardWeatherSnapshot } from './weatherGuard';
 import { screenWeather } from './pickQuality';
 import { cityForTicker, localDay, minuteCities } from './weatherOdds';
 
@@ -84,7 +85,7 @@ function snapshot(ticker: string, market?: Market) {
   const e = entries.get(eventOf(ticker));
   // Never expose odds older than STALE_MS as live, whether polling is paused, pending or failing.
   const fresh = !!e?.data && Date.now() - e.at <= STALE_MS;
-  const data = fresh ? screenWeather(e!.data, e!.error, market) : null;
+  const data = fresh ? guardWeatherSnapshot(screenWeather(e!.data, e!.error, market)) : null;
   return { data, station: currentStation(ticker, e?.station), error: e?.error ?? null, at: fresh ? e!.at : 0, loading: !data && !e?.error };
 }
 

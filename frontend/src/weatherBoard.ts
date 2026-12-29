@@ -108,14 +108,11 @@ export type GapRow = NonNullable<ReturnType<typeof weatherGap>> & {
           | { holdsYes: number; method: 'Multi-model' | 'NWS hybrid' };
 };
 
-export function topGaps(rows: GapRow[]) {
-  const seen = new Set<string>();
-  return [...rows].sort((a,b) => b.net - a.net || a.ticker.localeCompare(b.ticker))
-    .filter(row => {
-      if (seen.has(row.ticker)) return false;
-      seen.add(row.ticker);
-      return true;
-    }).slice(0,5);
+// Preserve all distinct comparisons in contract order. An outlier should
+// never be featured above its siblings because the model disagrees more.
+export function comparisonRows(rows: GapRow[]) {
+  return [...new Map(rows.map(row=>[row.ticker,row])).values()]
+    .sort((a,b)=>a.ticker.localeCompare(b.ticker, 'en', {numeric:true}));
 }
 
 export type WeatherStatus = 'waiting' | 'missing' | 'conflict' | 'checked';
@@ -172,12 +169,12 @@ export type WeatherWindow = 'live' | 'ahead';
 
 export function temperatureLeaders(items:WeatherItem[]) {
   return {
-    live:topGaps(items.flatMap(item=>item.gap ? [item.gap] : [])),
-    ahead:topGaps(items.flatMap(item=>item.forecastGap ? [item.forecastGap] : [])),
+    live:comparisonRows(items.flatMap(item=>item.gap ? [item.gap] : [])),
+    ahead:comparisonRows(items.flatMap(item=>item.forecastGap ? [item.forecastGap] : [])),
   };
 }
 
-// Keep public station comparisons separate from both ranked boards.
+// Keep public station comparisons separate from both comparison boards.
 export function weatherLeaders(items: WeatherItem[]) {
   const lines = items.flatMap(i => i.line && !i.forecastGap ? [i.line] : []);
   const picks = lines.filter(l => l.kind === 'pick').sort((a,b) => b.net - a.net);

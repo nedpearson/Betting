@@ -129,22 +129,22 @@ const cardFor = (page: Page, f: Fixture) => page.getByRole('article', { name: f.
 const reviewFor = (page: Page) => page.getByRole('region', { name: 'Contract review', exact: true });
 const deskFor = (page: Page) => page.getByRole('region', { name: 'Contract research desk', exact: true });
 
-test('adjacent brackets, cities and dates keep their exact contract and picked side', async ({ page }) => {
+test('adjacent brackets, cities and dates keep their exact contract without a model-selected side', async ({ page }) => {
   const state = await setup(page);
   await page.goto('/');
   for (const f of FIXTURES) {
     const card = cardFor(page, f);
     await expect(card).toContainText(f.yes_sub_title);
     await expect(card).toContainText(f.station + ' station');
-    const side = f.pick.toLowerCase() as 'yes' | 'no';
-    await expectDestination(card.getByRole('link', { name: 'Open ' + f.pick + ' in Kalshi', exact: true }), f, side);
+    await expect(card.getByLabel('Live odds')).toContainText('No pick');
+    await expectDestination(card.getByRole('link', { name: 'Open in Kalshi', exact: true }), f);
   }
   // Click the exact card link, but fulfill the new page locally before Kalshi receives it.
   const popupPromise = page.waitForEvent('popup');
-  await cardFor(page, MIAMI_73).getByRole('link', { name: 'Open NO in Kalshi', exact: true }).click();
+  await cardFor(page, MIAMI_73).getByRole('link', { name: 'Open in Kalshi', exact: true }).click();
   const popup = await popupPromise;
   await popup.waitForLoadState('domcontentloaded');
-  assertDestination(popup.url(), MIAMI_73, 'no');
+  assertDestination(popup.url(), MIAMI_73);
   expect(state.outbound).toHaveLength(1);
   expect(state.writes).toEqual([]);
   await popup.close();
@@ -185,21 +185,21 @@ test('a mismatched detail response cannot offer another bracket as the selected 
   await expect(desk.getByRole('alert')).toContainText('Contract details unavailable');
   await expect(reviewFor(page)).toHaveCount(0);
   await expect(desk.getByRole('link', { name: /Kalshi/ })).toHaveCount(0);
-  await expectDestination(cardFor(page, MIAMI_73).getByRole('link', { name: 'Open NO in Kalshi', exact: true }), MIAMI_73, 'no');
+  await expectDestination(cardFor(page, MIAMI_73).getByRole('link', { name: 'Open in Kalshi', exact: true }), MIAMI_73);
   expect(state.writes).toEqual([]);
 });
 
 for (const interaction of ['pointer', 'keyboard'] as const) {
-  test(`live reranking keeps the ${interaction} target on the same contract`, async ({ page, isMobile }) => {
+  test(`a model change keeps the ${interaction} target on the same contract`, async ({ page, isMobile }) => {
     test.skip(isMobile, 'Mouse hover and keyboard focus are desktop interaction regressions.');
     await page.clock.install();
     const state = await setup(page, [MIAMI_73, MIAMI_71]);
     await page.goto('/');
     const overview = page.getByRole('region', { name: 'Find bets', exact: true });
     const cards = overview.getByRole('article');
-    const target = cardFor(page, MIAMI_73).getByRole('link', { name: 'Open NO in Kalshi', exact: true });
+    const target = cardFor(page, MIAMI_73).getByRole('link', { name: 'Open in Kalshi', exact: true });
     await expect(target).toBeVisible();
-    await expect(cardFor(page, MIAMI_71).getByLabel('Live odds')).toContainText('Pick YES');
+    await expect(cardFor(page, MIAMI_71).getByLabel('Live odds')).toContainText('No pick');
     await expect(cards.first()).toHaveAttribute('aria-label', MIAMI_73.title);
     if (interaction === 'pointer') await target.hover();
     else { await target.focus(); await expect(target).toBeFocused(); }
@@ -211,7 +211,7 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
     await page.clock.fastForward(15_001);
     await expect.poll(() => state.oddsRequests).toBeGreaterThan(previousRequests);
     // Live data must still change while placement is held steady.
-    await expect(cardFor(page, MIAMI_73).getByLabel('Live odds')).toContainText('55%');
+    await expect(cardFor(page, MIAMI_73).getByLabel('Live odds')).toContainText('45%');
     await expect(cardFor(page, MIAMI_71).getByLabel('Live odds')).toContainText('95%');
     expect(await cards.evaluateAll(els => els.map(el => el.getAttribute('aria-label')))).toEqual(before);
     const popupPromise = page.waitForEvent('popup');
@@ -219,11 +219,11 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
     else await page.keyboard.press('Enter');
     const popup = await popupPromise;
     await popup.waitForLoadState('domcontentloaded');
-    assertDestination(popup.url(), MIAMI_73, 'no');
+    assertDestination(popup.url(), MIAMI_73);
     await popup.close();
     await page.mouse.move(0, 0);
     await page.getByRole('button', { name: 'Weather research', exact: true }).focus();
-    await expect(cards.first()).toHaveAttribute('aria-label', MIAMI_71.title);
+    await expect(cards.first()).toHaveAttribute('aria-label', MIAMI_73.title);
     expect(state.writes).toEqual([]);
   });
 }

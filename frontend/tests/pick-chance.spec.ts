@@ -3,7 +3,7 @@ import { privateOwnerFixture } from './private-owner-fixture';
 
 test.use({ serviceWorkers: 'block' });
 
-test('weather picks show the win chance, market estimate and gap for the same side', async ({ page }) => {
+test('a self-declared weather validation keeps neutral prices, with no order side or winner', async ({ page }) => {
   const contracts = [
     { ticker: 'KXHIGHMIA-99DEC18-B77.5', label: '77° to 78°', pick: 'NO', model_yes: 0.28, market_yes: 0.495,
       strike_type: 'between', floor_strike: 77, cap_strike: 78, gap: -0.215, yes_ask: 0.50, no_ask: 0.51, edge: { no: { edgeAfterFee: 0.19, roi: 0.36 } } },
@@ -22,7 +22,7 @@ test('weather picks show the win chance, market estimate and gap for the same si
     const params = new URL(route.request().url()).searchParams;
     const retrieved = new Date().toISOString();
     if (params.get('view') === 'weather_odds') return route.fulfill({ json: {
-      validation: { status: 'validated' }, // Synthetic fixture tests allowed pick presentation, not live model validation.
+      validation: { status: 'validated' }, // Simulate an upstream false validation claim.
       contracts: contracts.map((c, i) => ({ ...c, status: 'active', yes_bid: Number(markets[i].yes_bid), close_time: markets[i].close_time })),
       event: 'KXHIGHMIA-99DEC18', retrieved, quotes_fetched_at: retrieved, city: { key: 'mia', name: 'Miami', station: 'KMIA' },
       model: { hours_left: 24, forecast: { mu: 78, models: 12, sigma: 2, spread: 1 } },
@@ -37,22 +37,19 @@ test('weather picks show the win chance, market estimate and gap for the same si
   await page.goto('/');
   const [no, yes, skip] = markets.map(m => page.getByRole('article', { name: m.title, exact: true }));
   const odds = no.getByLabel('Live odds');
-  for (const text of ['Pick NO', '72%', 'Kalshi NO', '50.5%', '+21.5 pts']) await expect(odds).toContainText(text);
-  await expect(odds).not.toContainText('28%');
-  await expect(odds).toContainText('NO wins if the official high is below 77°F or above 78°F.');
-  await expect(yes.getByLabel('Live odds')).toContainText('more likely to lose than win');
-  await expect(no.getByLabel('NO quote, model pick')).toContainText('51¢');
-  await expect(no.locator('[id^="tap-"]')).toContainText(/confirm NO.*77° to 78°.*51¢.*72%/i);
-  await expect(yes.getByLabel('Live odds')).toContainText(/Pick YES.*23%/i);
+  for (const text of ['No pick', '28%', 'Kalshi YES', '49.5%', '−21.5 pts', 'No approved study']) await expect(odds).toContainText(text);
+  await expect(odds).not.toContainText(/Pick (YES|NO)|72%|chance to win/i);
+  await expect(no.getByLabel('NO quote',{exact:true})).toContainText('51¢');
+  await expect(no.locator('a[href*="op_order_side"]')).toHaveCount(0);
+  await expect(yes.getByLabel('Live odds')).toContainText(/No pick.*23%/i);
   await expect(skip.getByLabel('Live odds')).toContainText(/No pick/i);
   await expect(skip).not.toContainText(/confirm (YES|NO)/i);
   expect(await no.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   const filter = page.getByRole('button', { name: /Likely winners only/ });
-  await expect(filter).toHaveText('Likely winners only · 1');
+  await expect(filter).toHaveText('Likely winners only · 0');
   await filter.click();
-  await expect(no).toContainText('53.5¢ including a conservative whole-cent fee allowance');
-  await expect(no).toContainText('+18.5¢ after costs');
+  await expect(no).toHaveCount(0);
   await expect(yes).toHaveCount(0);
   await expect(skip).toHaveCount(0);
   await filter.click();
@@ -61,9 +58,9 @@ test('weather picks show the win chance, market estimate and gap for the same si
   await no.screenshot({ path: test.info().outputPath('no-pick-card.png'), animations: 'disabled' });
   await no.getByRole('button', { name: 'Review bet' }).click();
   const review = page.getByRole('region', { name: 'Weather estimates' });
-  await expect(review).toContainText(/NO win chance.*72%/i);
-  await expect(review).toContainText('NO costs 51¢');
-  await expect(review.getByRole('row').filter({ hasText: contracts[0].label })).toContainText('72%');
+  await expect(review).toContainText('No approved study');
+  await expect(review).not.toContainText(/Pick (YES|NO)|win chance/i);
+  await expect(review.getByRole('row').filter({ hasText: contracts[0].label })).toContainText('28%');
   await expect(page.getByRole('region', { name: 'Contract review' }).getByRole('button', { pressed: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

@@ -4,6 +4,7 @@ import type { Market, Order, PortfolioSummary, TradeFill } from '../types';
 import { PortfolioHeading, PortfolioHoldings, PortfolioTotals } from './PortfolioParts';
 import { usePortfolioHoldings } from './usePortfolioHoldings';
 import { WeatherPositionsTable } from './WeatherPositionsTable';
+import { WeatherResults } from './WeatherResults';
 import { PortfolioPlan } from './PortfolioPlan';
 import { PaperExits } from './PaperExits';
 import { positionRisk } from '../portfolioRisk';
@@ -105,6 +106,7 @@ export function PortfolioView({ portfolio, markets = [], loading, onRefresh, onO
           sourceTime={portfolio.source_updated_ts} checkedAt={portfolio.verified_at} />
         <Exposure account={portfolio} />
         <PortfolioHoldings holdings={holdings} complete={portfolio.positions_complete} />
+        <WeatherResults />
         {!holdings.some(h=>h.weather) && <PortfolioPlan holdings={holdings} account={portfolio}/>}
         <div className="space-y-3">
           <TradeHistory rows={portfolio.orders} markets={markets} kind="orders" complete={portfolio.orders_complete} />

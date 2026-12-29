@@ -30,25 +30,24 @@ test('reject invalid calendar days, unsupported contracts, URL injection and mis
     assert.equal(holdingMarketUrl({...fixture(),...patch}),null);
 });
 
-test('exit instructions match the held side, show quantity and separate cash from profit',()=>{
+test('research positions retain the exact contract link and held quantity without trade instructions',()=>{
   const exit = {proceeds:6.35,pnl:-1.79};
-  const sell = draw(exit,'SELL');
-  for (const piece of ['Feb 29, 2028','-3–-2°F','Sell NO','12.37','$6.35','buy YES','Never do both'])
-    assert.ok(sell.includes(piece),piece);
-  assert.doesNotMatch(sell,/1\.79|op_order_side|op_side|<form|<button/);
-  const hold = draw(exit,'HOLD',fixture('KXHIGHCHI-28FEB29-B12.5','Yes'));
-  assert.match(hold,/No order is needed/);
-  assert.match(hold,/Sell YES/);
-  assert.match(hold,/buy NO/);
+  for(const action of ['SELL','HOLD',null]) {
+    const html = draw(exit,action);
+    for (const piece of ['Feb 29, 2028','-3–-2°F','12.37 NO held','Contract details','Research only'])
+      assert.ok(html.includes(piece),piece);
+    assert.doesNotMatch(html,/Sell NO|buy YES|leave your|What to do|1\.79|op_order_side|op_side|<form|<button/i);
+  }
 });
 
-test('no fill, partial depth, open orders and missing evidence have distinct guidance',()=>{
-  const empty = draw({available:0});
-  assert.match(empty,/Buying YES cannot bypass/);
-  assert.doesNotMatch(empty,/enter up to|Alternatively/);
-  const partial = draw({available:2.34});
-  assert.match(partial,/cover only 2\.34 contracts/);
-  assert.doesNotMatch(partial,/net for a full sale/);
-  assert.match(draw({reason:'Check open order'},null),/Check existing orders/);
-  assert.doesNotMatch(draw({proceeds:5},null),/Sell NO|buy YES|enter up to/);
+test('a status string alone never opens an execution guide, including partial bids and disputed forecasts',()=>{
+  const h = {...fixture(),weather:true,odds:{data:{validation:{status:'validated'},terms_verified:true,
+    partition:'clear'}},snapshot:{modelAvailable:true},settlement:{expected:3}};
+  for(const exit of [{available:0},{available:2.34},{proceeds:6}]) {
+    const html=renderToStaticMarkup(PositionExitGuide({holding:h,exit,action:'SELL',disputed:true}));
+    assert.match(html,/Research only/);
+    assert.doesNotMatch(html,/enter up to|Alternatively|SELL|buy YES|Sell NO/);
+  }
+  assert.match(draw({reason:'Check open order'},null,{...h,resting:true}),/Open orders/);
+  assert.match(draw({reason:'Trading closed'},null,{...h,closed:true}),/Trading has closed/);
 });

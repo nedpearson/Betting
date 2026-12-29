@@ -1,3 +1,4 @@
+import { WeatherPerformance } from './WeatherPerformance';
 import { WeatherGaps } from './WeatherGaps';
 import { CloudSun } from 'lucide-react';
 import { pct, points } from '../oddsReasoning';
@@ -84,6 +85,11 @@ export function WeatherPicks({items, review, stations, horizon, onHorizon, board
           onClick={()=>onHorizon(key)}>{key==='live'?'MinuteTemp today':'Day-ahead'} · {boards[key].length} {boards[key].length===1?'gap':'gaps'}</button>)}
       </div>
     </div>
+    {!picks.length && <div className="rounded-lg border border-amber-300/30 bg-amber-300/5 p-3 text-sm text-amber-100">
+      <strong>PASS · Research only</strong>
+      <p>No weather model here has demonstrated a reliable advantage after costs. A large gap can mean the forecast is wrong.</p>
+    </div>}
+    {owner && <WeatherPerformance/>}
     {owner && <StationReadings stations={stations}/>}
     <WeatherGaps rows={gaps} review={review} ahead={ahead}/>
     {!gaps.length && <p className="text-sm text-sky-200">{waiting && !count('checked') ? 'Checking forecasts and prices…'
@@ -96,11 +102,11 @@ export function WeatherPicks({items, review, stations, horizon, onHorizon, board
         <Comparison key={line.market.ticker} line={line} review={review}/>)}</div>
     </>}
     <details className="text-xs text-slate-300">
-      <summary className="cursor-pointer py-2 font-medium text-sky-200">{items.length} open daily high {items.length === 1 ? 'contract' : 'contracts'} · Coverage and ranking rules</summary>
+      <summary className="cursor-pointer py-2 font-medium text-sky-200">{items.length} open daily high {items.length === 1 ? 'contract' : 'contracts'} · Coverage and comparison rules</summary>
       <div className="mt-2 space-y-2 leading-relaxed">
         <p>{stats.join(' · ')}</p>
         <p>Today’s gaps require a current MinuteTemp high. Day-ahead uses forecast peaks. {owner && 'At the four stations above, day-ahead gaps also require MinuteTemp error history. '}Each comparison requires six matching brackets and fresh prices. We subtract the quoted ask, an estimated one-contract fee rounded up to the cent and 0.5¢ for slippage. We require at least 3¢ net, a spread no wider than 3¢ and no position against a 90% favorite.</p>
-        {!picks.length && <p className="text-xs text-slate-400">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks. Research leans still need validation against settled contracts.'}</p>}
+        {!picks.length && <p className="text-xs text-slate-400">{items.length && waiting === items.length ? 'Checking weather and prices…' : 'No verified weather picks. Forecasts still need validation against settled contracts.'}</p>}
         {owner && <p className="text-xs leading-relaxed text-slate-300">Contract checks · {stations.map(s => weatherCityLabel(s.event)+' '+s.status).join(' · ')}</p>}
         {watch.length > 0 && <>
           <div>

@@ -5,8 +5,7 @@ import { day, models, money, timestamp, utc, validSummary, variants, type Domain
 import { ProfitComparison } from './ProfitComparison';
 import { PhoneAlerts } from './PhoneAlerts';
 import { DailyResults } from './DailyResults';
-
-const source = 'https://raw.githubusercontent.com/nedpearson/Betting/research-results/forward/summary.json';
+import { fetchForwardSummary } from './forwardScores';
 
 function ForwardScores({ scores, domain }: { scores: NonNullable<Group['scores']>; domain: Domain }) {
   return <>
@@ -55,14 +54,7 @@ export function ForwardTest() {
     async function refresh() {
       setLoading(true);
       try {
-        const response = await fetch(source, {
-          credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error', signal: controller.signal,
-        });
-        if (!response.ok || Number(response.headers.get('content-length')) > 65536) throw Error();
-        const raw = await response.text();
-        if (raw.length > 65536) throw Error();
-        const summary: unknown = JSON.parse(raw);
-        if (!validSummary(summary)) throw Error();
+        const summary = await fetchForwardSummary(controller.signal);
         if (active) setRemote(summary);
       } catch {
         if (active) setRemote(null);

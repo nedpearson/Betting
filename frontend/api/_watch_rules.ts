@@ -1,6 +1,6 @@
 import type { WatchSignal } from './_watch_calc.js';
 import { exitInput } from './_exit_review.mjs';
-import { exitAlertQuote } from '../src/exitAlertQuote.ts';
+import { EXIT_QUOTE_TTL_MS, exitAlertQuote } from '../src/exitAlertQuote.ts';
 
 type State = { side: string; action: WatchSignal['action']; depth: number; plan?: WatchSignal['plan'] };
 type Snapshot = { holdings: {ticker:string; side:string}[]; signals: WatchSignal[] };
@@ -9,11 +9,20 @@ type Notice = WatchSignal & {kind:'SELL'|'TRIM'|'EXIT'|'FULL'|'REVIEW'; reviewGr
 const eventOf = (ticker:string) => ticker.split('-',2).join('-');
 const batchLimit = 12;
 
+// The simulator uses the full comparison. Published signals may still show
+// executable depth and sale proceeds, never a research-only direction or plan.
+function publishable(s: WatchSignal): WatchSignal {
+  if (s.modelValidated === true) return s;
+  const { plan, trim, ...quote } = s;
+  return { ...quote, modelValidated:false, action:null, win:null, hold:null,
+    reason:'Liquidity only. No validated weather model for this position.' };
+}
+
 export function changes(before: Record<string, State>, snapshot: Snapshot, now: number) {
   const previous: Record<string,State> = {};
   const notices: Notice[] = [], signals: WatchSignal[] = [];
   const changed = new Set<string>();
-  const byTicker = new Map(snapshot.signals.map(s => [s.ticker,s]));
+  const byTicker = new Map(snapshot.signals.map(s => [s.ticker,publishable(s)]));
   // Compare actual holdings, never the subset with fresh quotes. Losing a
   // sibling can replace MATCH_NO with VALUE even when the survivor stays HOLD.
   const held = new Set(snapshot.holdings.map(h => h.ticker));
@@ -23,7 +32,7 @@ export function changes(before: Record<string, State>, snapshot: Snapshot, now: 
     const plan = removed.has(eventOf(ticker)) ? undefined : old?.plan;
     const s = byTicker.get(ticker);
     // Preserve a last known HOLD across a feed outage or resting order.
-    if (!s || s.side !== side.toUpperCase() || !(s.closes > now && s.at <= now && now - s.at < 25000)) {
+    if (!s || s.side !== side.toUpperCase() || !(s.closes > now && s.at <= now && now - s.at < EXIT_QUOTE_TTL_MS)) {
       if (old) previous[ticker] = { ...old, plan };
       continue;
     }
@@ -32,7 +41,8 @@ export function changes(before: Record<string, State>, snapshot: Snapshot, now: 
     // A full-sale comparison without a verified plan cannot consume a pending
     // HOLD transition while an order, sibling or depth check is incomplete.
     const action = old?.action ?? (s.action === 'HOLD' ? 'HOLD' : null);
-    previous[ticker] = {side:s.side, action, depth, plan};
+    previous[ticker] = s.modelValidated ? {side:s.side, action, depth, plan}
+      : {side:s.side, action:null, depth};
     if (!depth || !(s.quantity <= s.contracts && s.limit > 0 && s.avg + 1e-9 >= s.limit && s.avg < 1)) continue;
     if (s.plan && s.plan !== plan) changed.add(eventOf(ticker));
     const kind = exitAlertQuote(s,now)?.kind;
@@ -81,6 +91,7 @@ export function reviewRows(events: Notice[]) {
   const rows: Notice[] = [];
   for (const group of groups.values()) {
     if (rows.length + group.length > batchLimit ||
+        group.some(n => n.modelValidated !== true || n.kind === 'EXIT' || n.kind === 'FULL') ||
         group.some(n => n.plan && n.reviewGroupSize !== group.length) ||
         !exitInput(reviewBody(group))) continue;
     rows.push(...group);

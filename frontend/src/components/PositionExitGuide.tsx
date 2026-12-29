@@ -1,4 +1,6 @@
 import { cityForTicker, climateDay, localDay } from '../weatherOdds';
+import { weatherApproved } from '../weatherGuard';
+import { isWeatherTicker } from '../weatheredge';
 import type { priceExit } from '../weatherExit';
 import { portfolioCount, portfolioMoney } from './portfolioDisplay';
 import type { PortfolioHolding } from './usePortfolioHoldings';
@@ -34,6 +36,14 @@ export function holdingMarketUrl(holding: PortfolioHolding): string | null {
   return destination(holding)?.url ?? null;
 }
 
+// A fresh book verifies liquidity, not the forecast used for advice. Apply
+// the same fail-closed rule to the table, detail cards, scenarios and alerts.
+export function researchWeather(h: PortfolioHolding) {
+  if (!h.weather && !isWeatherTicker(h.bet.ticker)) return false;
+  return h.closed || h.resting || !!h.odds?.error || !weatherApproved(h.odds?.data) ||
+    h.snapshot?.modelAvailable !== true || !Number.isFinite(h.settlement?.expected);
+}
+
 type Props = { holding: PortfolioHolding; exit: ReturnType<typeof priceExit>; action: 'HOLD' | 'SELL' | null; disputed?: boolean };
 
 export function PositionExitGuide({ holding, exit, action, disputed }: Props) {
@@ -41,6 +51,13 @@ export function PositionExitGuide({ holding, exit, action, disputed }: Props) {
   if (!target) return null;
   const { side, contracts } = holding.bet;
   const held = side?.toUpperCase();
+  if (researchWeather(holding)) return <details className="mt-1.5 cursor-auto text-xs leading-relaxed text-zinc-300">
+    <summary className="cursor-pointer py-1 font-medium text-sky-200">Contract details</summary>
+    <p>{target.label} · {portfolioCount(contracts)} {held} held</p>
+    <p>{holding.closed ? 'Trading has closed.' : holding.resting ? 'Open orders or remaining size need verification.'
+      : 'Research only. Bid depth and estimated fees can change before a fill.'}</p>
+    <a href={target.url} target="_blank" rel="noopener noreferrer" className="inline-block py-1 text-sky-200 underline">Kalshi contract ↗</a>
+  </details>;
   const opposite = side === 'Yes' ? 'NO' : 'YES';
   const full = 'proceeds' in exit;
   const depth = 'available' in exit ? exit.available : undefined;

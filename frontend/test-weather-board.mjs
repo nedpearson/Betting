@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { priceWeatherContract, localDay, CITIES, weatherConflict } from './src/weatherOdds.ts';
 import { screenWeather } from './src/pickQuality.ts';
-import { disputedDayAhead, weatherItem, weatherLeaders, temperatureLeaders, topGaps, weatherGap, weatherEstimate, weatherResearch, heldWeather } from './src/weatherBoard.ts';
+import { disputedDayAhead, weatherItem, weatherLeaders, temperatureLeaders, comparisonRows, weatherGap, weatherEstimate, weatherResearch, heldWeather } from './src/weatherBoard.ts';
 import { holdingSnapshot } from './src/holdingMath.ts';
 
 const now = Date.parse('2026-12-21T17:06Z');
@@ -147,12 +147,12 @@ test('MinuteTemp direction is specific to today, a verified ladder, and a fresh 
   assert.equal(localDay(CITIES.lax,Date.parse('2026-12-22T08:00:00Z')).event,'KXHIGHLAX-26DEC22');
 });
 
-test('top five distinct tickers include related brackets, deterministic ties and no filler',()=>{
+test('related brackets stay in contract order even when net estimates differ',()=>{
   const gap=fixture().check().gap;
   const rows=[.04,.08,.05,.08,.10,.12,.08].map((net,i)=>({...gap,net,ticker:'KXHIGHMIA-26DEC21-'+i}));
   const input=[...rows.reverse(),rows[1]];
-  assert.deepEqual(topGaps(input).map(r=>r.ticker.at(-1)),['5','4','1','3','6']);
-  assert.deepEqual(topGaps([gap,gap]),[gap]);
+  assert.deepEqual(comparisonRows(input).map(r=>r.ticker.at(-1)),['0','1','2','3','4','5','6']);
+  assert.deepEqual(comparisonRows([gap,gap]),[gap]);
   assert.equal(weatherGap(.32,.45,.46,.57),null);
   assert.equal(weatherGap(.32,.45,.49,.55),null);
   assert.equal(weatherGap(.32,.45,.46,.55).lean,'NO');
@@ -303,7 +303,7 @@ test('the forecast ranking lasts only until station midnight and never rolls ove
   assert.deepEqual(temperatureLeaders([at(start)]),{live:[],ahead:[]});
 });
 
-test('live and day-ahead Top 5 rank independently by net gap with no duplicates, PASS or stale filler',()=>{
+test('live and day-ahead stay in contract order with no duplicates, PASS or stale filler',()=>{
   const live=fixture().check(), ahead=fixture({ahead:true,probability:.32}).check();
   const pass=fixture({ahead:true,probability:.51}).check();
   const stale=fixture().check(undefined,null,now+90000);
@@ -315,7 +315,7 @@ test('live and day-ahead Top 5 rank independently by net gap with no duplicates,
   }));
   const ranked=temperatureLeaders([live,live,ahead,ahead,pass,stale,...forecasts]);
   assert.deepEqual(ranked.live,[live.gap]);
-  assert.deepEqual(ranked.ahead.map(r=>r.net),[.105,.09,.08,.07,.06]);
+  assert.deepEqual(ranked.ahead.map(r=>r.net),[.04,.06,.05,.09,.07,.08,.105]);
   assert.deepEqual(temperatureLeaders([pass,stale]),{live:[],ahead:[]});
 });
 
