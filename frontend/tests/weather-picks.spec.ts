@@ -62,6 +62,9 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
   }))
   const models = ['ncep_nbm_conus', 'ecmwf_ifs025', 'icon_global'].map((id, i) =>
     ({ id, label: id, max: (chicago ? 43 : 77) + i, bias: 0, mae: 1.5, biasSource: measuredHistory ? 'measured' : 'default' }))
+  const station = dayAhead ? {day:'2026-12-25',time:'2026-12-26T02:50:00Z',temperature_f:36.5,high_f:52}
+    : chicago ? {day:'2026-12-26',time:'2026-12-26T06:10:00Z',temperature_f:35.6,high_f:35.6}
+    : {day:'2026-12-21',time:'2026-12-21T17:03:00Z',temperature_f:75.2,high_f:75.5}
   await page.route('**/api/markets**', route => {
     const request = route.request(), params = new URL(request.url()).searchParams
     const view = params.get('view')
@@ -69,8 +72,12 @@ async function board(page: Page, { polling = false, conflict = false, fullBoard 
       if (view !== 'weatheredge' || params.get('action') !== 'ticket') posts.push(request.url())
       return route.fulfill({ status: 403, json: {} })
     }
+    if (view === 'weather_odds' && dayAhead && measuredHistory && params.get('ticker') === 'KXHIGHCHI-26DEC25')
+      return route.fulfill({status:502,json:{event:'KXHIGHCHI-26DEC25',city:{key:'chi',station:'KMDW'},
+        minute_station:station,retrieved,error:'Complete weather quotes are unavailable. No pick.'}})
     if (view === 'weather_odds' && params.get('ticker') === event) return route.fulfill({ json: {
       terms_verified: true,
+      ...(measuredHistory && !conflict && {minute_station:station}),
       ...(!dayAhead && { minute_board: { high_f: chicago ? 35.6 : 75.5, markets } }),
       event, retrieved, quotes_fetched_at: retrieved, contracts, validation: { status: 'research_only', reason: contracts[0].holdReason },
       city: chicago ? { key: 'chi', name: 'Chicago (Midway)', station: 'KMDW' } : { key: 'mia', name: 'Miami', station: 'KMIA' },
@@ -417,7 +424,10 @@ async function neutralReview(page: Page, ticker: string) {
 test('a clean weather bracket leads research, stays available in Weather and opens a neutral review', async ({ page }) => {
   const { picks, posts } = await board(page)
   await expect(picks).toContainText(/Research only/i)
-  await expect(picks).toContainText('Miami')
+  const readings = picks.getByRole('region',{name:'MinuteTemp station readings'})
+  await expect(readings).toContainText('1 of 4 stations reporting')
+  const miami = readings.getByRole('group',{name:'Miami · KMIA'})
+  for (const value of ['Dec 21','Now 75.2°F','High 75.5°F','3m 0s ago']) await expect(miami).toContainText(value)
   const gaps = picks.getByRole('region',{name:'Top MinuteTemp gaps'})
   const ranks = gaps.getByRole('listitem')
   await expect(ranks).toHaveCount(2)
@@ -529,6 +539,13 @@ for (const measuredHistory of [true, false]) {
   const source = measuredHistory ? 'MinuteTemp history' : 'Public forecast'
   test('Chicago before midnight ranks day-ahead gaps with ' + source + ' and keeps the order preview neutral', async ({ page }) => {
     const { picks, posts, owner } = await board(page, { chicago: true, dayAhead: true, measuredHistory })
+    const strip = picks.getByRole('region',{name:'MinuteTemp station readings'})
+    const today = strip.getByRole('group',{name:'Chicago · KMDW'})
+    if (measuredHistory) {
+      // Quotes for today's event failed. Its observation is still usable as context.
+      for (const value of ['Dec 25','Now 36.5°F','High 52.0°F','2m 0s ago']) await expect(today).toContainText(value)
+      await expect(picks.getByRole('button',{name:/^MinuteTemp today/})).toContainText('0 gaps')
+    } else await expect(today).toContainText('No fresh reading')
     const ahead = picks.getByRole('region', { name: 'Top day-ahead gaps', exact: true })
     const ranks = ahead.getByRole('listitem')
     await expect(ranks).toHaveCount(2)
@@ -561,6 +578,12 @@ for (const measuredHistory of [true, false]) {
     await ranks.first().getByRole('button', { name: /Review/ }).click()
     await neutralReview(page, 'KXHIGHCHI-26DEC26-B43.5')
     const details = page.getByRole('region', { name: 'Weather estimates', exact: true })
+    const observation = details.getByRole('region',{name:'MinuteTemp observation'})
+    if (measuredHistory) {
+      for (const value of ['KMDW','2026-12-25','Now 36.5°F','High 52.0°F','2m 0s ago']) await expect(observation).toContainText(value)
+      await expect(details).toContainText('Today’s high is excluded.')
+      await expect(details).toContainText('Observations for 2026-12-26 start')
+    } else await expect(observation).toHaveCount(0)
     await expect(details.getByRole('heading', { name: /Top 5 day-ahead gaps/ })).toBeVisible()
     const decision = details.getByRole('region', { name: 'Weather decision' })
     for (const text of ['#1', 'Lean NO', 'Why NO', '75.9%', '68¢', '+5.4¢']) await expect(decision).toContainText(text)

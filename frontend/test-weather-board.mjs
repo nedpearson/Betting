@@ -204,6 +204,27 @@ test('a public-only replay is optional, while verified terms and a current stati
   assert.equal(compare().estimate,undefined);
 });
 
+test('a private MinuteTemp hold blocks live and day-ahead estimates across all six brackets',()=>{
+  for (const ahead of [false,true]) {
+    const {input,markets,check}=fixture({ahead});
+    if (!ahead) {
+      delete input.minute_board;
+      input.model.readings=input.model.current.source='NWS';
+    }
+    assert.ok(check().line);
+    input.minute_hold=ahead?'Waiting for MinuteTemp history.':'Waiting for a fresh MinuteTemp high.';
+    const data=screenWeather(input,null,undefined,now);
+    for (const market of markets) {
+      assert.deepEqual(weatherResearch(market.ticker,data,now),{hold:input.minute_hold});
+      assert.equal(heldWeather(market.ticker,data,now),null);
+      assert.equal(check(market).line,undefined);
+    }
+    assert.deepEqual(temperatureLeaders(markets.map(m=>check(m))),{live:[],ahead:[]});
+    input.minute_hold='';
+    assert.ok(check().line);
+  }
+});
+
 test('day-ahead gaps use the correct ask and costs without implying an observed high or a trade',()=>{
   const {markets,input,check}=fixture({ahead:true,probability:.32});
   const m=markets[3];
@@ -310,6 +331,7 @@ test('price-only scenarios require a complete day-ahead model with verified hist
   assert.equal(read(input,null,now+90000),null);
   for (const edit of [d=>d.model.public_high_conflict=true,d=>d.model.minute_high_conflict={},
     d=>d.model.minute_adjusted_models=0,d=>d.terms_verified=false,d=>d.city.station='KLAX',
+    d=>d.minute_hold='MinuteTemp evidence unavailable.',
     d=>d.contracts.pop(),d=>d.contracts[3].gap=.95,d=>d.contracts[3].status='closed']) {
     const d=structuredClone(input);
     edit(d);

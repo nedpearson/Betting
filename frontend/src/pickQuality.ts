@@ -97,6 +97,8 @@ export function modelValue(market: Market, model: Opportunity, now = Date.now())
 function weatherWarning(data: WeatherSnapshot, error: string | null, now: number): string | null {
   if (error) return 'Refresh failed. Waiting for a new quote.';
   if (!recent(data.retrieved, now) || !recent(data.quotes_fetched_at, now)) return 'Waiting for fresh weather and price data.';
+  // A fallback forecast cannot clear the server's hold on a private station.
+  if (typeof data.minute_hold === 'string' && data.minute_hold.trim()) return data.minute_hold;
   const start = timestamp(data.climate_day?.start), end = timestamp(data.climate_day?.end);
   if (!(start < end)) return 'The climate day is unverified.';
   if (data.model.over || now >= end) return 'The climate day has ended.';

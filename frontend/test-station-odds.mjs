@@ -271,7 +271,7 @@ test('crossing station midnight drops the day-ahead adjustments until same-day e
   assert.equal((await state.run(true,true)).body.model.minute_adjusted_models,1);
   state.now=start+1000;
   const {body,code}=await state.run(true,true);
-  assert.equal(state.privateReads,1);
+  assert.equal(state.privateReads,2); // Midnight invalidates the station cache immediately.
   assert.equal(code,502);
   assert.equal(body.model,null);
   assert.equal(body.minute_board,undefined);
@@ -306,10 +306,8 @@ test('discarding a stale private snapshot also drops its reports and forecast we
   assert.deepEqual(body.model.dist,reference.model.dist);
 });
 
-test('top gaps require a complete owner-only ladder with verified terms for this climate day', async t => {
-  const pages = [...readings(), ...readings(), page(row(175),row(115),row(55,15))];
-  const state = await fixture(t,pages,high);
-  state.brackets = [44,45,47,49,51,52].map((v,i) => {
+function completeLadder() {
+  return [44,45,47,49,51,52].map((v,i) => {
     const phrase = i===0 ? 'less than 45' : i===5 ? 'greater than 52' : 'between '+v+'-'+(v+1);
     return {
       ticker:event+'-'+(i===0?'T45':i===5?'T52':'B'+(v+.5)), market_type:'binary',
@@ -319,6 +317,67 @@ test('top gaps require a complete owner-only ladder with verified terms for this
         '° fahrenheit according to The Weather Company, then the market resolves to Yes.',
     };
   });
+}
+
+for (const [name, observation] of [
+  ['missing', undefined],
+  ['stale', {...high,time:iso(150)}],
+  ['conflicting station', {...high,station:'KORD',station_id:'KMDW'}],
+  ['conflicting station_id', {...high,station:'KMDW',station_id:'KORD'}],
+]) test('owner odds hold with complete NWS coverage and a '+name+' MinuteTemp reading', async t => {
+  const state = await fixture(t,readings(),observation);
+  state.brackets = completeLadder();
+  const {body,code} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.terms_verified,true);
+  assert.equal(body.nws_coverage.status,'complete');
+  assert.equal(body.model.readings,'NWS');
+  assert.ok(body.minute_hold);
+  assert.equal(body.minute_board,undefined);
+  assert.equal(body.minute_station,undefined);
+  const publicOnly = (await state.run(false,true)).body;
+  assert.equal(publicOnly.minute_hold,undefined);
+  assert.deepEqual(body.model.dist,publicOnly.model.dist);
+});
+
+test('day-ahead owner station context is private, expires and never changes the target forecast', async t => {
+  const observation = {day:'2026-12-19',time:iso(-4),temperature_f:61,high_f:78};
+  const state = await fixture(t,[],{...observation,station:'KMDW',station_id:'KMDW',low_f:52});
+  state.brackets = completeLadder();
+  state.now = start - minute;
+  state.snapshot = {retrieved:iso(-2),scores:[stationScore]};
+  const {body,code} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.terms_verified,true);
+  assert.deepEqual(body.minute_station,observation);
+  assert.equal(body.minute_board,undefined);
+  assert.equal(body.minute_hold,undefined);
+  assert.equal(body.model.minute_adjusted_models,1);
+  assert.equal(body.model.current,null);
+  assert.equal(body.model.running_high,null);
+  for (const args of [[false,true],[true,false]]) {
+    const result = (await state.run(...args)).body;
+    assert.equal(result.minute_station,undefined);
+    if (!args[0]) assert.equal(result.minute_hold,undefined);
+  }
+  state.now += 16000;
+  state.snapshot.observation = {...observation,time:iso(-30)};
+  const stale = (await state.run(true,true)).body;
+  assert.equal(stale.minute_station,undefined);
+  assert.deepEqual(stale.model.dist,body.model.dist);
+  assert.deepEqual(stale.contracts.map(c=>c.model_yes),body.contracts.map(c=>c.model_yes));
+  state.now += 16000;
+  state.snapshot = {retrieved:iso(-1),scores:[]};
+  const unadjusted = (await state.run(true,true)).body;
+  assert.equal(unadjusted.model.minute_adjusted_models,undefined);
+  assert.ok(unadjusted.minute_hold);
+  assert.deepEqual(unadjusted.minute_station,observation);
+});
+
+test('top gaps require a complete owner-only ladder with verified terms for this climate day', async t => {
+  const pages = [...readings(), ...readings(), page(row(175),row(115),row(55,15))];
+  const state = await fixture(t,pages,high);
+  state.brackets = completeLadder();
   const data=(await state.run(true,true)).body;
   assert.equal(data.terms_verified,true);
   assert.equal(data.minute_board.high_f,48);
@@ -342,4 +401,34 @@ test('top gaps require a complete owner-only ladder with verified terms for this
   assert.equal(conflict.model.public_high_conflict,true);
   assert.ok(!conflict.minute_board);
   assert.ok(conflict.contracts.every(c=>!Object.hasOwn(c,'without_minutetemp_yes')));
+});
+
+test('a verified station can report without quotes, with no odds or private data in public mode', async t => {
+  const state = await fixture(t,readings(),high);
+  state.brackets = [];
+  const {body,code} = await state.run(true,true);
+  assert.equal(code,502);
+  assert.deepEqual(body.minute_station,high);
+  assert.equal(body.event,event);
+  assert.equal(body.city.station,'KMDW');
+  assert.equal(body.minute_board,undefined);
+  assert.equal(body.contracts,undefined);
+  assert.equal((await state.run(false,true)).body.minute_station,undefined);
+});
+
+test('a new observation after midnight replaces the previous station day without waiting for cache expiry', async t => {
+  const state = await fixture(t,[],{day:'2026-12-19',time:iso(-1),temperature_f:52,high_f:78});
+  state.brackets = completeLadder();
+  state.now = start-5000;
+  state.snapshot = {retrieved:iso(-1),scores:[stationScore]};
+  assert.equal((await state.run(true,true)).body.minute_station.high_f,78);
+  state.now = start+1000;
+  state.snapshot = {retrieved:iso(0),observation:{...high,time:iso(0)}};
+  const {body,code} = await state.run(true,true);
+  assert.equal(code,200);
+  assert.equal(body.minute_station.day,high.day);
+  assert.equal(body.minute_board.high_f,48);
+  assert.equal(body.model.readings,'minuteTemp');
+  assert.equal(body.model.current.f,46);
+  assert.ok(body.model.running_high.hi < 50);
 });

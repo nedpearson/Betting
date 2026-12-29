@@ -1,6 +1,6 @@
 // Information-only odds for Kalshi daily-high weather markets. Read-only public data
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
-import { CITIES, OPEN_METEO_MODELS, cityForTicker, climateDay, localDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
+import { CITIES, OPEN_METEO_MODELS, minuteCities, cityForTicker, climateDay, localDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
 import { ladder } from './_weatherLadder.mjs';
 import { minuteHighEvidence } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
@@ -75,7 +75,7 @@ type Day = NonNullable<ReturnType<typeof climateDay>>;
 
 // A future contract can use station error history, never today's observations.
 // Match the private evidence timestamp window without requiring a live high.
-function dayAheadScores(snapshot: any, city: City, now: number) {
+function stationScores(snapshot: any, city: City, now: number) {
   const stamp = snapshot?.retrieved;
   const fetched = typeof stamp === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(stamp) ? Date.parse(stamp) : NaN;
   if (snapshot?.station !== city.station || !(fetched >= localDay(city, now).day.start &&
@@ -129,6 +129,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // slow-moving forecasts for 10 min. The model itself is recomputed on every request
     // with the current time, so hours left and probabilities move minute by minute.
     const needObservations = requestedAt >= day.start && requestedAt < day.end;
+    const covered = privateFeed && minuteCities.some(key => key === city.key);
     const token = req.headers?.['x-vercel-oidc-token'];
     const settle = <T,>(p: Promise<T>) => p.then(v => ({ ok: true as const, v }), () => ({ ok: false as const, v: null }));
     const [k, obs, hourly, om, mt] = await Promise.all([
@@ -139,21 +140,36 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       needObservations ? settle(cached('obs:' + city.key + ':' + day.date, 15000, () => readStationDay(city, day))) : Promise.resolve({ ok: true as const, v: null }),
       settle(cached('hourly:' + city.key, 600000, async () => ({ feed: await hourlyUrl(city).then(u => getJson(u)), fetchedAt: new Date(Date.now()).toISOString() }))),
       settle(cached('om:' + city.key, 600000, async () => ({ feed: await getJson(openMeteoUrl(city), 10000), fetchedAt: new Date(Date.now()).toISOString() }))),
-      privateFeed && typeof token === 'string' && token ? settle(cached('mt:' + city.key, 15000, () => minuteTempSnapshot(req, city.key)))
+      covered && typeof token === 'string' && token ? settle(cached('mt:' + localDay(city, requestedAt).event, 15000, () => minuteTempSnapshot(req, city.key)))
         : Promise.resolve({ok: false, v: null}),
     ]);
     const now = Date.now();
     const inProgress = now >= day.start && now < day.end;
     const nws_coverage = stationCoverage(city, day, now, obs.v);
-    const sources = { kalshi: k.ok, nws_observations: nws_coverage.status === 'complete', nws_hourly: hourly.ok, open_meteo: om.ok, minutetemp: !!mt.v };
-    const evidence = privateFeed && inProgress && mt.v ? minuteHighEvidence(mt.v, city.key, now) : null;
+    // Station telemetry belongs to the current climate day, even on tomorrow's card.
+    // Only the contract-day branch below can send observations into pricing.
+    const live = covered && mt.v ? minuteHighEvidence(mt.v, city.key, now) : null;
+    const reading = mt.v?.observation;
+    const station = live && Number.isFinite(reading?.temperature_f) ? {
+      day: reading.day, time: reading.time, temperature_f: reading.temperature_f, high_f: live.summary.high,
+    } : undefined;
+    const stationInfo = {
+      event, retrieved: new Date(now).toISOString(),
+      city: { key: city.key, name: city.name, station: city.station },
+      ...(station && { minute_station: station }),
+    };
+    const evidence = inProgress && station ? live : null;
+    const scores = covered ? stationScores(mt.v, city, now) : null;
+    const sources = { kalshi: k.ok, nws_observations: nws_coverage.status === 'complete', nws_hourly: hourly.ok, open_meteo: om.ok,
+      minutetemp: !!station || !!scores?.scores.length };
     const high = evidence?.summary;
     const disagreement = high && high.report !== null && high.rounded !== high.report
       ? { source: high.source, report: high.report, rounded: high.rounded } : null;
     // Use exactly the station report checked above. An older or foreign report
     // must never override it, even if that other report contains a higher value.
-    const minuteTemp = privateFeed && now < day.start ? dayAheadScores(mt.v, city, now) : evidence
-      ? { ...mt.v, reports: evidence.latest ? [evidence.latest] : [] } : null;
+    const minuteTemp = evidence
+      ? { ...scores, observation: reading, reports: evidence.latest ? [evidence.latest] : [] }
+      : scores;
     const publicInputs = { ticker, now, nwsObservations: sources.nws_observations ? obs.v?.body : null,
       nwsHourly: hourly.v?.feed, openMeteo: om.v?.feed };
     const estimate = highDistribution({ ...publicInputs, minuteTemp });
@@ -168,7 +184,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // bracket as a substitute for a requested contract.
     if (!contracts.length || k.v?.feed?.cursor || contracts.length !== raw.length || byTicker.size !== contracts.length ||
         (ticker !== event && !byTicker.has(ticker))) {
-      return res.status(502).json({error:'Complete weather quotes are unavailable. No pick.'});
+      return res.status(502).json({ ...stationInfo, error:'Complete weather quotes are unavailable. No pick.'});
     }
     // Replay the same station, forecast vintage and cutoff without any private
     // readings, reports or bias scores. Missing observations are never a baseline.
@@ -206,6 +222,11 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       : publicHighConflict || disagreement || model.running?.report !== high.report ? 'High readings disagree between station sources.'
       : !(quotedAt <= now && now - quotedAt < 15000) ? 'Waiting for a price snapshot taken within 15 seconds of the weather check.'
       : null;
+    // Never silently replace the owner's required input with public-only odds.
+    // A day-ahead projection needs measured model history, not a future high.
+    const inputHold = !covered ? null : now < day.start
+      ? adjustedModels ? null : 'Waiting for verified MinuteTemp history for this station.'
+      : inProgress ? minuteHold : null;
     const minuteBoard = !minuteHold && high ? {
       high_f: high.high,
       markets: contracts.map(({ticker, event_ticker, title, yes_sub_title, status, close_time, yes_bid, yes_ask, no_bid, no_ask, spread}) => ({
@@ -217,11 +238,10 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const result = {
       terms_verified: termsVerified,
       ...(!termsVerified && {terms_hold: termsHold}),
-      ...(privateFeed && model?.readings === 'minuteTemp' && minuteHold && {minute_hold: minuteHold}),
+      ...(inputHold && {minute_hold: inputHold}),
       ...(minuteBoard && {minute_board: minuteBoard}),
-      event, retrieved: new Date(now).toISOString(), quotes_fetched_at: k.v?.fetchedAt ?? null, sources, nws_coverage,
+      ...stationInfo, quotes_fetched_at: k.v?.fetchedAt ?? null, sources, nws_coverage,
       validation: { status: 'research_only', reason: 'Live weather probabilities have not been validated against enough out-of-sample settlements.' },
-      city: { key: city.key, name: city.name, station: city.station },
       climate_day: { date: day.date, start: new Date(day.start).toISOString(), end: new Date(day.end).toISOString() },
       model: model && {
         ...(adjustedModels > 0 && { minute_adjusted_models: adjustedModels }),
@@ -249,7 +269,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
       disclaimer: 'Uncertified estimate for information only. Not a recommendation to trade; never used for orders.',
     };
     if (!result.model) return res.status(502).json({ ...result, error: missingDay
-      ? 'Incomplete station coverage for today’s high. No estimate.'
+      ? covered ? 'Waiting for a fresh MinuteTemp reading and high for this station day.' : 'Incomplete station coverage for today’s high. No estimate.'
       : now >= day.end ? 'The climate day has ended.' : 'Not enough weather data to estimate odds' });
     return res.status(200).json(result);
   } catch {

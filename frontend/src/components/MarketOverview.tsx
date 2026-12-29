@@ -42,10 +42,10 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
   const trackedMarkets = useMemo(() => tracked.filter(m=>!isQuarterMarket(m)), [tracked]);
   // Subscribe by station even if the main market page skipped a city. Share
   // the normal refresh cache. Never overwrite a tracked quote to hide drift.
-  const stationEvents = ownerBoard ? minuteCities.map(key => localDay(CITIES[key], Date.now()).event) : [];
-  const oddsFor = useWeatherOddsMany([...stationEvents, ...trackedMarkets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker)]);
+  const stationDays = ownerBoard ? minuteCities.map(key => localDay(CITIES[key], Date.now())) : [];
+  const oddsFor = useWeatherOddsMany([...stationDays.map(s => s.event), ...trackedMarkets.filter(m => marketStatus(m) === 'Open').map(m => m.ticker)]);
   const trackedIds = new Set(trackedMarkets.map(m => m.ticker));
-  const stationChecks = stationEvents.map(event => {
+  const stationChecks = stationDays.map(({event, city, day}) => {
     const odds = oddsFor(event), data = odds?.data;
     const status = odds?.loading ? 'checking' : !data || odds?.error ? 'unavailable'
       : data.partition === 'conflict' || data.model.minute_high_conflict || data.model.public_high_conflict ? 'conflict'
@@ -53,7 +53,8 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
       : data.partition !== 'clear' || data.minute_board?.markets?.length !== 6 ? 'unverified'
       : !(Date.now() - Date.parse(data.quotes_fetched_at) < 90000) ? 'stale'
       : '6 brackets';
-    return {event, status, rows:data?.minute_board?.markets};
+    return {event, status, rows:data?.minute_board?.markets, code:city.station, day:day.date,
+      reading:odds?.station?.day === day.date ? odds.station : null};
   });
   const extra = stationChecks.flatMap(({event,status,rows}) => {
     if (status !== '6 brackets' || !Array.isArray(rows)) return [];
@@ -126,7 +127,7 @@ export function MarketOverview({ markets: tracked, opportunities = [], likelyWin
     </div>
     {!likelyOnly && <WeatherPicks items={weatherItems} boards={boards} horizon={horizon} onHorizon={next=>{
       setWindowChoice(next); setSelected(null); setLimit(9);
-    }} review={review} stations={(category === 'All' || category === 'Weather') && !query.trim() ? stationChecks : []}/>}
+    }} review={review} stations={category === 'All' || category === 'Weather' ? stationChecks : []}/>}
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
       <label className="relative block min-w-0 sm:max-w-sm sm:flex-1"><span className="sr-only">Search markets</span><Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-zinc-500" /><input value={query} onChange={e => { setWindowChoice(null); setQuery(e.target.value); setLimit(9); }} placeholder="Search a city, team or market" className="min-h-11 w-full rounded-xl border border-zinc-800 bg-[#10171a] pl-10 pr-3 text-sm outline-none focus:border-emerald-400" /></label>
       <div aria-label="Market categories" className="flex flex-wrap gap-1.5">{categories.map(c => <button type="button" key={c} aria-pressed={category === c} onClick={() => { setWindowChoice(null); setCategory(c); setLimit(9); }} className={`min-h-11 rounded-xl px-3 text-sm transition-colors ${category === c ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}>{c}</button>)}</div>
