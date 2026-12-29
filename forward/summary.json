@@ -2,30 +2,30 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-29T11:55:05.796Z",
+  "updated": "2026-12-29T12:55:05.930Z",
   "btc": {
-    "recorded": 253,
+    "recorded": 254,
     "pending": 1,
-    "settled": 252,
+    "settled": 253,
     "missed": 23,
     "scores": {
       "prior": {
-        "accuracy": 0.777778,
-        "brier": 0.149935,
-        "logLoss": 0.46845,
+        "accuracy": 0.778656,
+        "brier": 0.149566,
+        "logLoss": 0.467672,
         "paper": {
-          "trades": 167,
+          "trades": 168,
           "wins": 15,
-          "net": 1.78,
-          "netWithHalfCentSlippage": 0.945,
-          "supported": 121,
-          "observed": 166
+          "net": 1.65,
+          "netWithHalfCentSlippage": 0.81,
+          "supported": 122,
+          "observed": 167
         }
       },
       "raw": {
-        "accuracy": 0.785714,
-        "brier": 0.140839,
-        "logLoss": 0.44122,
+        "accuracy": 0.786561,
+        "brier": 0.140463,
+        "logLoss": 0.440426,
         "paper": {
           "trades": 58,
           "wins": 5,
@@ -36,9 +36,9 @@
         }
       },
       "blend": {
-        "accuracy": 0.81746,
-        "brier": 0.130657,
-        "logLoss": 0.41194,
+        "accuracy": 0.818182,
+        "brier": 0.130223,
+        "logLoss": 0.410928,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -49,9 +49,9 @@
         }
       },
       "priorBlend": {
-        "accuracy": 0.81746,
-        "brier": 0.131822,
-        "logLoss": 0.415093,
+        "accuracy": 0.818182,
+        "brier": 0.131393,
+        "logLoss": 0.414107,
         "paper": {
           "trades": 0,
           "wins": 0,
@@ -62,9 +62,9 @@
         }
       },
       "market": {
-        "accuracy": 0.805556,
-        "brier": 0.129858,
-        "logLoss": 0.411743,
+        "accuracy": 0.806324,
+        "brier": 0.129392,
+        "logLoss": 0.410576,
         "paper": null
       }
     }
@@ -151,27 +151,27 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 299,
-      "settled": 290,
+      "recorded": 300,
+      "settled": 291,
       "pending": 9,
       "missed": 23,
       "scores": {
         "prior": {
-          "accuracy": 0.734483,
-          "brier": 0.17319,
-          "logLoss": 0.521913,
+          "accuracy": 0.735395,
+          "brier": 0.17279,
+          "logLoss": 0.521053,
           "paper": {
-            "trades": 178,
+            "trades": 179,
             "wins": 22,
-            "net": 1.81,
-            "netWithHalfCentSlippage": 0.92,
-            "supported": 130,
-            "observed": 178,
-            "yesTrades": 167,
+            "net": 1.68,
+            "netWithHalfCentSlippage": 0.785,
+            "supported": 131,
+            "observed": 179,
+            "yesTrades": 168,
             "noTrades": 11,
-            "outlay": 21.08,
-            "roi": 0.043643,
-            "winRate": 0.123596,
+            "outlay": 21.215,
+            "roi": 0.037002,
+            "winRate": 0.122905,
             "maxDrawdown": 4.155,
             "curve": [
               -0.71,
@@ -185,14 +185,14 @@
               2.07,
               1.01,
               0.465,
-              0.92
+              0.785
             ]
           }
         },
         "raw": {
-          "accuracy": 0.737931,
-          "brier": 0.171647,
-          "logLoss": 0.529326,
+          "accuracy": 0.738832,
+          "brier": 0.171214,
+          "logLoss": 0.528333,
           "paper": {
             "trades": 66,
             "wins": 9,
@@ -223,9 +223,9 @@
           }
         },
         "winner": {
-          "accuracy": 0.724138,
-          "brier": 0.168857,
-          "logLoss": 0.515896,
+          "accuracy": 0.725086,
+          "brier": 0.168471,
+          "logLoss": 0.515056,
           "paper": {
             "trades": 57,
             "wins": 19,
@@ -258,27 +258,27 @@
       }
     },
     "btc": {
-      "recorded": 251,
-      "settled": 250,
+      "recorded": 252,
+      "settled": 251,
       "pending": 1,
       "missed": 23,
       "scores": {
         "prior": {
-          "accuracy": 0.776,
-          "brier": 0.15038,
-          "logLoss": 0.469422,
+          "accuracy": 0.776892,
+          "brier": 0.150006,
+          "logLoss": 0.468633,
           "paper": {
-            "trades": 166,
+            "trades": 167,
             "wins": 15,
-            "net": 1.84,
-            "netWithHalfCentSlippage": 1.01,
-            "supported": 121,
-            "observed": 166,
-            "yesTrades": 166,
+            "net": 1.71,
+            "netWithHalfCentSlippage": 0.875,
+            "supported": 122,
+            "observed": 167,
+            "yesTrades": 167,
             "noTrades": 0,
-            "outlay": 13.99,
-            "roi": 0.072194,
-            "winRate": 0.090361,
+            "outlay": 14.125,
+            "roi": 0.061947,
+            "winRate": 0.08982,
             "maxDrawdown": 3.14,
             "curve": [
               -0.71,
@@ -292,14 +292,14 @@
               1.96,
               0.545,
               0.555,
-              1.01
+              0.875
             ]
           }
         },
         "raw": {
-          "accuracy": 0.784,
-          "brier": 0.141002,
-          "logLoss": 0.441536,
+          "accuracy": 0.784861,
+          "brier": 0.140622,
+          "logLoss": 0.440734,
           "paper": {
             "trades": 57,
             "wins": 5,
@@ -330,9 +330,9 @@
           }
         },
         "winner": {
-          "accuracy": 0.776,
-          "brier": 0.15038,
-          "logLoss": 0.469422,
+          "accuracy": 0.776892,
+          "brier": 0.150006,
+          "logLoss": 0.468633,
           "paper": {
             "trades": 39,
             "wins": 15,
