@@ -10,7 +10,7 @@ const mean = (rows, fn) => rows.length ? round(rows.reduce((sum, r) => sum + fn(
 
 // Reconstruct the December 29 single-bracket screen independently of today's
 // UI. Use only information available before settlement to select a side.
-function historicalSide(p, bid, ask) {
+function historicalSide(p, bid, ask, favoriteOnly = false) {
   const midpoint = (bid + ask) / 2
   if (ask - bid > .03000001 || Math.abs(p - midpoint) >= .25 - 1e-10) return null
   function edge(chance, price) {
@@ -19,6 +19,13 @@ function historicalSide(p, bid, ask) {
     return round(chance - ticks / 10000 - cents / 100 - .005)
   }
   const yes = edge(p, ask), no = edge(1 - p, 1 - bid)
+  // PR 63 challenger. Select the model favorite first and test that
+  // side at its own ask. Do not switch back to a cheaper underdog.
+  if (favoriteOnly) {
+    if (p > .5) return midpoint > .1 && yes >= .03 ? 'yes' : null
+    if (p < .5) return midpoint < .9 && no >= .03 ? 'no' : null
+    return null
+  }
   if (Math.max(yes, no) < .03) return null
   if (yes >= no) return midpoint <= .1 ? null : 'yes'
   return midpoint >= .9 ? null : 'no'
@@ -66,6 +73,12 @@ export function weatherLossAudit(archive) {
       raw: historicalSide(probs.raw, yesBid, yesAsk),
     } }
   }).sort((a,b) => Date.parse(a.asOf) - Date.parse(b.asOf))
+  const favoriteRows = rows.map(row => ({
+    ...row, sides: {
+      prior: historicalSide(row.probs.prior, row.yesBid, row.yesAsk, true),
+      raw: historicalSide(row.probs.raw, row.yesBid, row.yesAsk, true),
+    },
+  }))
   return {
     status: 'RETROSPECTIVE ONLY', promotionAllowed: false,
     stationDays: seen.size, decisionDates: new Set(rows.map(r => r.asOf.slice(0,10))).size,
@@ -75,11 +88,16 @@ export function weatherLossAudit(archive) {
       'One preselected bracket per station day, one hour before the climate day. Archived public forecasts only. No live MinuteTemp, full ladder, account data or verified fills.',
       'Prior uses the 12 UTC cycle, revised uses 18 UTC and station calibration. Exact release times are unknown. differentCloseTimes counts historical listings closing one hour after the climate day instead of one minute before its end.',
       'Single-bracket day-ahead screen. At most 3¢ spread, under 25 points disagreement, no bet against a 90% favorite and at least 3¢ estimated net.',
+      'Favorite-only replay applies the same screen to the side over 50%. Ties pass. This archive cannot simulate ranking across an entire live board.',
       'Paper trades use one contract at the side ask, a 7% quadratic fee rounded up to cents and 0.5¢ slippage. The midpoint is a forecast benchmark only.',
       'Lower Brier and log loss are better. Positive Brier deltas are worse than midpoint. Calibration error uses weighted absolute gaps in YES probability deciles.',
       'Exploratory intervals resample paired three-day blocks. Retrospective results cannot validate a live strategy.',
     ],
     market: score(rows, 'market'), prior: score(rows, 'prior'), revised: score(rows, 'raw'),
+    favoriteOnly: {
+      prior: score(favoriteRows, 'prior').paper,
+      revised: score(favoriteRows, 'raw').paper,
+    },
   }
 }
 

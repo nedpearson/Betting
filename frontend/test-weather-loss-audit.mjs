@@ -43,3 +43,16 @@ test('reject duplicate station days, invalid labels, mismatched clocks and malfo
   assert.throws(() => weatherLossAudit([{...ny,yesAsk:'0.51'}]), /Invalid historical price/)
   assert.throws(() => weatherLossAudit([{...ny,features:{...ny.features,run:ny.close}}]), /Invalid weather cutoff/)
 })
+
+test('requiring a modeled favorite still loses after costs on both historical samples',()=>{
+  const report=weatherLossAudit(sample.weather)
+  const {prior,revised}=report.favoriteOnly
+  assert.deepEqual([prior.trades,prior.wins,prior.netUsd],[45,21,-4.095])
+  assert.deepEqual([revised.trades,revised.wins,revised.netUsd],[52,23,-3.47])
+  for (const result of [prior,revised]) {
+    assert.ok(result.meanWinProbability > result.meanBreakEven)
+    assert.ok(result.winRate < result.meanBreakEven)
+    assert.ok(result.netBeforeCostsUsd < 0)
+  }
+  assert.equal(report.promotionAllowed,false)
+})
