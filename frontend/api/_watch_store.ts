@@ -1,5 +1,6 @@
 import { provider } from './_access.js';
 import { paperStore } from './_paper_watch.js';
+import { minuteStore } from './_minute_store.js';
 import { subscription, validEndpoint } from './_watch_device.js';
 
 export async function storeWatch(op: string, args: Record<string, unknown> = {}) {
@@ -12,6 +13,7 @@ export async function storeWatch(op: string, args: Record<string, unknown> = {})
 export async function watchOwner(req: any, res: any) {
   try {
     const op = req.query.watch;
+    if (op === 'minute-paper' && req.method === 'GET') return res.status(200).json(await minuteStore('status'));
     if (op === 'status' && req.method === 'GET') return res.status(200).json(await storeWatch(op));
     if (op === 'paper' && req.method === 'GET') return res.status(200).json(await paperStore('paper'));
     if (req.method !== 'POST') return res.status(405).json({ error: 'Unsupported method' });

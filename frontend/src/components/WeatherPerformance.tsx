@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchForwardSummary, money, weatherEvidence, type Summary } from './forwardScores';
+import { MinutePaperStatus } from './MinutePaperStatus';
 
 export function WeatherPerformance() {
   const [revision, setRevision] = useState(0);
@@ -19,6 +20,7 @@ export function WeatherPerformance() {
   const data = result && result!=='loading' ? result : null;
   const scores = data && weatherEvidence(data), winner = scores?.winner;
   return <div className="space-y-1 text-sm text-slate-300">
+    <MinutePaperStatus/>
     <button type="button" className="min-h-11 text-sky-200 underline" disabled={result==='loading'}
       onClick={()=>setRevision(n=>n+1)}>{result==='loading' ? 'Checking paper results…' : 'Check paper results'}</button>
     {revision>0 && result!=='loading' && <div role="status">

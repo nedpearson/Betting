@@ -5,7 +5,7 @@ import test from 'node:test'
 const hook = registerHooks({resolve(s, context, next) {
   return next(s === './weatherOdds.js' ? './weatherOdds.ts' : s, context)
 }})
-const {minuteHighCheck, minuteRanks} = await import('./src/minuteEvidence.ts').finally(()=>hook.deregister())
+const {displayTemperature, minuteReading, minuteHighCheck, minuteRanks} = await import('./src/minuteEvidence.ts').finally(()=>hook.deregister())
 const day='2026-07-20', retrieved='2026-07-21T07:45:00Z', now=Date.parse(retrieved)
 const report={date:day,type:'cli',max_f:64,issued:'2026-07-21T05:00:00Z'}
 const obs={time:retrieved,high_f:64.6,day,day_mode:'nws_climate_day'}
@@ -14,6 +14,33 @@ const feed={station:'KLAX',state:'personal_research',retrieved,observation:obs,r
 const row={model:'nws_gridpoint',mae_f:1.25,bias_f:0,matched_days:8,provider_days:28,conflicting_rows:2}
 const audit={station:feed.station,status:'RETROSPECTIVE_NOT_CERTIFIED',noaa_station:'USW00023174',start:'2026-06-21',end:day,
   independent_observation_days:11,models:[row,{...row,model:'icon_global',mae_f:0.95,matched_days:9}]}
+
+test('a fresh point remains visible without a daily summary but can never certify a high',()=>{
+  const bare={time:retrieved,temperature_f:0,station_id:'KLAX'}
+  for(const change of [{},{day,high_f:null},{high_f:64},{day,high_f:-1}]) {
+    const snapshot={...feed,observation:{...bare,...change}}
+    assert.deepEqual(minuteReading(snapshot,'lax',now),{day,time:retrieved,temperature_f:0})
+    assert.equal(minuteHighCheck(snapshot,'lax',now),null)
+  }
+  for(const change of [{station_id:'KMDW'},{station:'KMDW'},{day:'2026-07-21'},{day_mode:'utc'},
+      {time:'2026-07-21T07:46:00Z'},{time:'2026-07-21T07:24:00Z'},{time:'2026-07-21T07:44:00'},{temperature_f:null}]) {
+    assert.equal(minuteReading({...feed,observation:{...bare,...change}},'lax',now),null)
+  }
+})
+
+test('the panel labels the freshest valid temperature and falls back to REST on a stale or absent stream',()=>{
+  const time='2026-07-21T07:43:00Z', snapshot={...feed,observation:{day,time,temperature_f:61}}
+  const live={time:retrieved,station_id:'KLAX',temperature_f:62}
+  for(const stream of [null,{...live,station_id:'KMDW'},{...live,time:'2026-07-21T07:42:00Z'},
+    {...live,time:'2026-07-21T07:46:00Z'},{...live,time:'2026-07-21T07:44:00'}]) {
+    assert.deepEqual(displayTemperature(snapshot,stream,'lax',now),{source:'REST',time,temperature_f:61})
+  }
+  assert.deepEqual(displayTemperature(snapshot,live,'lax',now),{source:'Stream',time:retrieved,temperature_f:62})
+  assert.equal(displayTemperature(snapshot,live,'lax',now+360000).source,'REST')
+  assert.equal(displayTemperature(snapshot,live,'lax',now+601000),null)
+  assert.equal(displayTemperature(null,live,'lax',now).source,'Stream')
+  assert.equal(displayTemperature(null,null,'lax',now),null)
+})
 
 test('high comparison uses local standard time through summer and rejects future or cross-day data',()=>{
   assert.deepEqual(minuteHighCheck(feed,'lax',now),{high:64.6,rounded:65,source:'CLI',report:64})

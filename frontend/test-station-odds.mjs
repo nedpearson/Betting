@@ -112,6 +112,24 @@ test('a fresh private daily high works independently and never reaches a public 
 
 const readings = () => [page(row(175),row(115),row(55))];
 const high = {day:'2026-12-20',time:iso(175),temperature_f:46,high_f:48};
+for (const complete of [true,false]) test('temperature alone is owner telemetry with '+(complete?'complete':'missing')+' public coverage', async t => {
+  const point = {...high,high_f:null};
+  const state = await fixture(t, complete ? readings() : [], point);
+  state.brackets = completeLadder();
+  const {code,body} = await state.run(true,true);
+  assert.equal(code,complete ? 200 : 502);
+  assert.deepEqual(body.minute_station,point);
+  assert.equal(body.minute_board,undefined);
+  assert.ok(body.minute_hold);
+  assert.ok(body.contracts.every(c => !c.pick && !Object.hasOwn(c,'without_minutetemp_yes')));
+  if (complete) assert.equal(body.model.readings,'NWS');
+  else assert.equal(body.model,null);
+  for (const args of [[false,true],[true,false]]) {
+    const other = (await state.run(...args)).body;
+    assert.equal(other.minute_station,undefined);
+    assert.deepEqual(body.model?.dist,other.model?.dist);
+  }
+});
 test('private impact compares each exact YES bracket to the same public snapshot, preserving zero', async t => {
   const state = await fixture(t,readings(),high);
   state.brackets = [{ticker:event+'-B47.5',floor_strike:47,cap_strike:48},{}];

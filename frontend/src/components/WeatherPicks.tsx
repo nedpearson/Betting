@@ -25,7 +25,7 @@ function StationReadings({stations}: {stations: StationCheck[]}) {
           <strong className="text-slate-100">{label}</strong>
           {reading ? <p className="flex flex-wrap gap-x-3 gap-y-0.5">
             <span>Now <b className="text-teal-200">{reading.temperature_f.toFixed(1)}°F</b></span>
-            <span>High <b className="text-white">{reading.high_f.toFixed(1)}°F</b></span>
+            <span>High <b className="text-white">{reading.high_f === null ? 'unavailable' : reading.high_f.toFixed(1)+'°F'}</b></span>
           </p> : <p className="text-slate-400">{status==='checking'?'Checking…':'No fresh reading'}</p>}
           <p className="text-slate-400"><time dateTime={day}>{date}</time>
             {reading && <> · <time dateTime={reading.time}>{agoLabel(Date.parse(reading.time))}</time></>}</p>

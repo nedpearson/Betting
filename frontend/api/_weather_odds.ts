@@ -2,7 +2,7 @@
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
 import { CITIES, OPEN_METEO_MODELS, minuteCities, cityForTicker, climateDay, localDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
 import { ladder } from './_weatherLadder.mjs';
-import { minuteHighEvidence } from '../src/minuteEvidence.js';
+import { minuteHighEvidence, minuteReading } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
 import { normalizeContract } from './_terminal.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
@@ -163,15 +163,14 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // Only the contract-day branch below can send observations into pricing.
     const live = covered && mt.v ? minuteHighEvidence(mt.v, city.key, now) : null;
     const reading = mt.v?.observation;
-    const station = live && Number.isFinite(reading?.temperature_f) ? {
-      day: reading.day, time: reading.time, temperature_f: reading.temperature_f, high_f: live.summary.high,
-    } : undefined;
+    const point = covered && mt.v ? minuteReading(mt.v, city.key, now) : null;
+    const station = point && { ...point, high_f: live?.summary.high ?? null };
     const stationInfo = {
       event, retrieved: new Date(now).toISOString(),
       city: { key: city.key, name: city.name, station: city.station },
       ...(station && { minute_station: station }),
     };
-    const evidence = inProgress && station ? live : null;
+    const evidence = inProgress && point && live ? live : null;
     const scores = covered ? stationScores(mt.v, city, now) : null;
     const sources = { kalshi: k.ok, nws_observations: nws_coverage.status === 'complete', nws_hourly: hourly.ok, open_meteo: om.ok,
       minutetemp: !!station || !!scores?.scores.length };

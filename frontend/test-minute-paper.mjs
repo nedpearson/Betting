@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {randomBytes} from 'node:crypto';
+import {localDay,CITIES} from './src/weatherOdds.ts';
+
+const hook=registerHooks({resolve(specifier,context,next){
+  try { return next(specifier,context); }
+  catch (e) {
+    if (e.code==='ERR_MODULE_NOT_FOUND' && specifier.endsWith('.js')) return next(specifier.slice(0,-3)+'.ts',context);
+    throw e;
+  }
+}});
+const {minuteScan}=await import('./api/_minute_paper.ts');
+const {default:worker}=await import('./api/watch.ts');
+hook.deregister();
+const now=Date.parse('2026-12-30T04:00:15Z'), time=new Date(now).toISOString();
+const today=localDay(CITIES.chi,now), next=localDay(CITIES.chi,today.day.end);
+const book={observedAt:time,yes:{size:1,ask:.45},no:{size:1,ask:.57}};
+function sample(plan=today) {
+  const current=plan===today;
+  return {
+    event:plan.event,city:{station:'KMDW'},climate_day:{date:plan.day.date},terms_verified:true,
+    minute_station:{day:today.day.date,time,temperature_f:45,high_f:46},quotes_fetched_at:time,
+    minute_board:current?{}:null,
+    model:{forecast:{},...(current?{current:{time,source:'minuteTemp'},readings:'minuteTemp'}:{minute_adjusted_models:2})},
+    contracts:Array.from({length:6},(_,i)=>({ticker:plan.event+'-B'+(45+2*i)+'.5',
+      status:'active',yes_ask:.45,yes_bid:.43,no_bid:.55,no_ask:.57,market_yes:.44,model_yes:.59,conflict:false,
+      close_time:new Date(plan.day.end-60000).toISOString()})),
+  };
+}
+const run=(data,depth=book,clock=()=>now)=>minuteScan('chi','oidc',async()=>data,async()=>depth,clock);
+
+test('three independent simulated lots require fresh post-decision depth and pay rounded fees plus slippage',async()=>{
+  const data=sample();
+  const scan=await run(data);
+  assert.equal(scan.state,'OK');
+  assert.deepEqual(scan.tickets.map(t=>[t.name,t.side,t.priceTicks,t.feeTicks]),[
+    ['minute','YES',4500,200],['market','NO',5700,200],['gap','YES',4500,200]]);
+  assert.equal(scan.tickets[0].ticker,today.event+'-B45.5');
+  assert.equal(scan.tickets[2].priceTicks+scan.tickets[2].feeTicks+50,4750);
+  data.contracts.forEach(c=>c.model_yes=.5049);
+  assert.equal((await run(data)).tickets.length,2);
+  data.contracts.forEach(c=>c.model_yes=.505);
+  assert.equal((await run(data)).tickets.length,3);
+  for (const bad of [null,{...book,observedAt:new Date(now-1000).toISOString()},
+    {...book,yes:{ask:.45,size:.9},no:{ask:.58,size:2}}]) assert.equal((await run(data,bad)).state,'NO_DEPTH');
+});
+test('no ticket on stale stations, missing highs, disagreement, invalid terms or quote expiry',async()=>{
+  for (const change of [
+    d=>delete d.minute_station, d=>d.minute_station.high_f=null, d=>d.minute_station.day=next.day.date,
+    d=>d.minute_station.time=new Date(now-1200000).toISOString(),d=>d.model.public_high_conflict=true,
+    d=>d.minute_hold='conflict',d=>d.terms_verified=false,d=>d.contracts.pop(),d=>d.model.current.source='NWS',
+    d=>d.city.station='KORD',d=>d.quotes_fetched_at=new Date(now-15000).toISOString(),
+    d=>d.contracts.forEach(c=>c.conflict=true),
+  ]) {const d=sample();change(d);assert.deepEqual((await run(d)).tickets,[]);}
+  const data=sample(); data.minute_station.high_f=null;
+  assert.deepEqual(await run(data),{state:'NO_HIGH',observedAt:time,tickets:[]});
+});
+test('late-day fallback checks measured history for tomorrow without importing an observed high',async()=>{
+  const d=sample(), other=sample(next);
+  d.contracts.forEach(c=>c.yes_bid=0);
+  const scan=()=>minuteScan('chi','oidc',async event=>event===today.event?d:other,async()=>book,()=>now);
+  assert.equal((await scan()).tickets[0].ticker,next.event+'-B45.5');
+  other.model.running_high={hi:46}; assert.equal((await scan()).state,'HOLD');
+  delete other.model.running_high;other.model.minute_adjusted_models=0;
+  assert.equal((await scan()).state,'HOLD');
+  delete d.minute_station;assert.equal((await scan()).state,'NO_FEED');
+});
+test('worker rejects invalid or replayed minute nonces and never enters portfolio or paid paths',async t=>{
+  const old={...process.env}; t.after(()=>{process.env=old;});
+  const nonce=randomBytes(32).toString('hex');
+  Object.assign(process.env,{VERCEL_ENV:'production',BOI_AUTH_URL:'https://fixture.supabase.co',
+    BOI_AUTH_PUBLISHABLE_KEY:'fixture',BOI_MEMBER_GATE:randomBytes(32).toString('hex')});
+  const ops=[];let used=false,unexpected=false;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if (url==='https://fixture.supabase.co/rest/v1/rpc/boi_minute_paper'){
+      const {op,args}=JSON.parse(init.body);ops.push(op);
+      if(op==='begin' && !used && args.token===nonce){used=true;return Response.json({runId:'one',city:'nyc',pending:[]});}
+      if(op==='save'){
+        assert.deepEqual(args,{runId:'one',state:'NO_FEED',observedAt:null,tickets:[],results:[]});
+        return Response.json({ok:true});
+      }
+      return Response.json({error:'denied'});
+    }
+    if ((init?.method??'GET')!=='GET' || !/^https:\/\/(api.weather.gov\/|api.open-meteo.com\/|external-api.kalshi.com\/trade-api\/v2\/markets\?)/.test(url)) unexpected=true;
+    return new Response(null,{status:503});
+  });
+  const post=async(body,host='betting.bridgebox.ai')=>{
+    let status; await worker({method:'POST',headers:{host},body},{setHeader(){},
+      status(n){status=n;return this;},json(d){assert.deepEqual(d,{ok:status===200});}});return status;
+  };
+  assert.equal(await post({minuteToken:'x'}),403);
+  assert.equal(await post({minuteToken:nonce,token:nonce}),403);
+  assert.equal(await post({minuteToken:nonce},'preview.invalid'),403);
+  assert.deepEqual(ops,[]);
+  assert.equal(await post({minuteToken:nonce}),200);
+  assert.equal(await post({minuteToken:nonce}),403);
+  assert.deepEqual(ops,['begin','save','begin']);assert.equal(unexpected,false);
+});

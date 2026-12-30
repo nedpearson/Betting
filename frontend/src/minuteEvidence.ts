@@ -22,18 +22,44 @@ function validSnapshot(snapshot: any, city: string, now: number) {
     && Number.isFinite(now) && time <= now && now - time <= 10 * 60000 && climateDate(city, time) === climateDate(city, now);
 }
 
-// Compare the latest available same-day station report to the observed high.
-// Rounding is a sensitivity check, never a settlement or a correction to the source.
-export function minuteHighEvidence(snapshot: any, city: string, now: number) {
+function currentObservation(snapshot: any, city: string, now: number) {
   if (!validSnapshot(snapshot, city, now)) return null;
   const day = climateDate(city, now), obs = snapshot.observation;
   const observed = instant(obs?.time), fetched = instant(snapshot.retrieved);
-  if (obs?.day !== day || (obs.day_mode && obs.day_mode !== 'nws_climate_day') ||
+  if (!obs || (obs.day != null && obs.day !== day) || (obs.day_mode && obs.day_mode !== 'nws_climate_day') ||
       (obs.station != null && obs.station !== snapshot.station) ||
       (obs.station_id != null && obs.station_id !== snapshot.station) ||
-      !Number.isFinite(obs.high_f) || (obs.temperature_f !== undefined && (!Number.isFinite(obs.temperature_f) || obs.temperature_f > obs.high_f)) ||
       !(observed <= fetched) || now - observed > (city === 'nyc' ? 90 : 20) * 60000 ||
       climateDate(city, observed) !== day) return null;
+  return obs;
+}
+
+// Display only. The timestamp identifies the station day even when the provider
+// has not supplied its daily summary. Never infer a high from a point reading.
+export function minuteReading(snapshot: any, city: string, now: number) {
+  const obs = currentObservation(snapshot, city, now);
+  if (!Number.isFinite(obs?.temperature_f)) return null;
+  return { day: climateDate(city, now), time: obs.time, temperature_f: obs.temperature_f };
+}
+
+export function displayTemperature(snapshot: any, live: any, city: string, now: number) {
+  const rest = minuteReading(snapshot, city, now);
+  const t = instant(live?.time);
+  if (Object.hasOwn(CITIES, city) && CITIES[city].station === live?.station_id && Number.isFinite(live?.temperature_f) &&
+      t <= now && now - t <= (city === 'nyc' ? 90 : 5) * 60000 &&
+      climateDate(city, t) === climateDate(city, now) && (!rest || t >= instant(rest.time))) {
+    return { source: 'Stream', time: live.time, temperature_f: live.temperature_f };
+  }
+  return rest && { source: 'REST', time: rest.time, temperature_f: rest.temperature_f };
+}
+
+// Compare the latest available same-day station report to the observed high.
+// Rounding is a sensitivity check, never a settlement or a correction to the source.
+export function minuteHighEvidence(snapshot: any, city: string, now: number) {
+  const obs = currentObservation(snapshot, city, now);
+  if (!obs?.day || !Number.isFinite(obs.high_f) ||
+      (obs.temperature_f !== undefined && (!Number.isFinite(obs.temperature_f) || obs.temperature_f > obs.high_f))) return null;
+  const day = obs.day, fetched = instant(snapshot.retrieved);
   const reports = (Array.isArray(snapshot.reports) ? snapshot.reports : [])
     .filter((r: any) => r?.date === day && ['cli', 'dsm'].includes(r.type));
   const wrongStation = reports.some((r: any) => r.station && r.station !== snapshot.station);

@@ -6,7 +6,7 @@ import { guardWeatherSnapshot } from './weatherGuard';
 import { screenWeather } from './pickQuality';
 import { cityForTicker, localDay, minuteCities } from './weatherOdds';
 
-export type MinuteStation = { day: string; time: string; temperature_f: number; high_f: number };
+export type MinuteStation = { day: string; time: string; temperature_f: number; high_f: number | null };
 type Entry = { station?: MinuteStation; data: any | null; error: string | null; at: number; listeners: Set<() => void>; timer: ReturnType<typeof setInterval> | null; inflight: boolean };
 const entries = new Map<string, Entry>();
 export const REFRESH_MS = 15000;
@@ -72,8 +72,9 @@ if (typeof document !== 'undefined') {
 }
 
 function currentStation(ticker: string, reading?: MinuteStation) {
-  if (!reading || !Number.isFinite(reading.temperature_f) || !Number.isFinite(reading.high_f) ||
-      reading.high_f < reading.temperature_f || typeof reading.time !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(reading.time)) return null;
+  if (!reading || !Number.isFinite(reading.temperature_f) ||
+      (reading.high_f !== null && (!Number.isFinite(reading.high_f) || reading.high_f < reading.temperature_f)) ||
+      typeof reading.time !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(reading.time)) return null;
   const city = cityForTicker(ticker);
   if (!city) return null;
   const now = Date.now(), time = Date.parse(reading.time), { day } = localDay(city, now);
