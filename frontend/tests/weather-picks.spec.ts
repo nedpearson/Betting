@@ -260,6 +260,28 @@ test('My Bets shows the held NO forecast and after-fee result without a sell bid
   expect(owner.requests.filter(r=>r.method!=='GET')).toEqual([])
 })
 
+test('My Bets withdraws settlement totals when the depth route closes a still-quoted contract', async ({page})=>{
+  const {retrieved,posts}=await board(page,{chicago:true,polling:true})
+  let closed=false
+  await page.route('**/api/markets**',route=>{
+    const params=new URL(route.request().url()).searchParams
+    if (params.get('view')!=='weather_exit') return route.fallback()
+    return route.fulfill({status:closed ? 409 : 503,json:{}})
+  })
+  const estimate=await myBets(page,retrieved,[holding('B43.5','NO','6.50','0.14','0.25')])
+  const table=liveTable(page)
+  // A failed book by itself does not invalidate the independent forecast.
+  await expect(table.locator('tfoot')).toContainText('+$1.20')
+  await expect(estimate('B43.5')).toBeVisible()
+  closed=true
+  await page.clock.fastForward(16000)
+  await expect(table.locator('tbody')).toContainText('Trading closed')
+  await expect(table.locator('tbody td:nth-child(4)')).toContainText('Awaiting settlement')
+  await expect(table.locator('tfoot')).not.toContainText('$')
+  await expect(estimate('B43.5')).toHaveCount(0)
+  expect(posts).toEqual([])
+})
+
 test('My Bets prices both held sides across bid levels, subtracts sale fees and refreshes depth', async ({page})=>{
   const {retrieved,posts} = await board(page,{chicago:true,polling:true})
   const no = holding('B45.5','NO','8.20','0.12'), yes = holding('B47.5','YES','1.70','0.10')

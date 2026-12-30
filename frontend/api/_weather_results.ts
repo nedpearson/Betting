@@ -37,6 +37,7 @@ function asInt(value: bigint) {
 export async function settledWeather(read: (url:string) => Promise<any>) {
   const cursors = new Set<string>(), seen = new Set<string>();
   let positions = 0, positive = 0, negative = 0, flat = 0, pnl = 0n, fees = 0n;
+  let gains = 0n, losses = 0n, best = 0n, worst = 0n, feeFlips = 0;
   let first: string | null = null, last: string | null = null;
   let cursor = '';
   // Page limits count events. A single event can include many brackets.
@@ -74,9 +75,18 @@ export async function settledWeather(read: (url:string) => Promise<any>) {
       if (!group) continue;
       if (!group.count || group.pnl !== 0n || group.fees !== 0n) return invalid();
       const value = amounts(row);
-      if (value.pnl > value.fees) positive++;
-      else if (value.pnl < value.fees) negative++;
-      else flat++;
+      // Count one payout per verified city-day, including all its brackets.
+      const net = value.pnl - value.fees;
+      if (net > 0n) {
+        positive++;
+        gains += net;
+        if (net > best) best = net;
+      } else if (net < 0n) {
+        negative++;
+        losses -= net;
+        if (-net > worst) worst = -net;
+      } else flat++;
+      if (value.pnl > 0n && net <= 0n) feeFlips++;
       if (!first || group.date < first) first = group.date;
       if (!last || group.date > last) last = group.date;
     }
@@ -84,8 +94,12 @@ export async function settledWeather(read: (url:string) => Promise<any>) {
     // malformed cursor, loop, upstream error or local budget as completion.
     cursor = data.cursor === undefined ? '' : data.cursor;
     if (typeof cursor !== 'string' || cursor.trim() !== cursor || cursors.has(cursor)) return invalid();
-    if (!cursor) return { positions, positive, negative, flat, first, last,
-      realizedMicros:asInt(pnl), feesMicros:asInt(fees), netMicros:asInt(pnl-fees), checkedAt:new Date().toISOString() };
+    if (!cursor) {
+      if (gains - losses !== pnl - fees) return invalid();
+      return { positions, positive, negative, flat, first, last,
+        realizedMicros:asInt(pnl), feesMicros:asInt(fees), netMicros:asInt(pnl-fees), checkedAt:new Date().toISOString(),
+        payoffs:{gains:asInt(gains),losses:asInt(losses),best:asInt(best),worst:asInt(worst),feeFlips} };
+    }
     if (!data.event_positions.length) return invalid();
     cursors.add(cursor);
   }
@@ -94,7 +108,9 @@ export async function settledWeather(read: (url:string) => Promise<any>) {
 
 export async function weatherResults(req: any, res: any) {
   if (req.method !== 'GET') return res.status(405).json({ok:false});
-  if (req.query?.results !== 'weather' || Object.keys(req.query).length !== 1) return res.status(400).json({ok:false});
+  const detailed = req.query?.results === 'weather-payoffs';
+  if ((!detailed && req.query?.results !== 'weather') || Object.keys(req.query).length !== 1)
+    return res.status(400).json({ok:false});
   try {
     // Ignore browser-provided credential overrides. Never follow a signed
     // redirect or cache the exchange response.
@@ -107,7 +123,9 @@ export async function weatherResults(req: any, res: any) {
       if (response.status !== 200) return invalid();
       return response.json();
     });
-    return res.status(200).json(report);
+    // Installed clients prior to this release expect precisely ten fields.
+    const {payoffs, ...summary} = report;
+    return res.status(200).json(detailed ? report : summary);
   } catch {
     return res.status(503).json({ok:false});
   }

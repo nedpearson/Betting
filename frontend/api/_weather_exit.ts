@@ -202,7 +202,9 @@ export async function positionExit(req: any, res: any) {
     if (now - Math.min(listing.at, parent.at, depth.at) >= 5000) throw Error('Stale market');
     const book = exitBook(ticker, m.close_time, depth, event, standard);
     if ([m, nested].some(row => uncertainWaiver(row, now))) book.feeRate = null;
-    return res.status(200).json(book);
+    // Holdings may be absent from the catalog. Preserve the verified contract
+    // window so a short market stays informational in My Bets.
+    return res.status(200).json({ ...book, open_time:m.open_time });
   } catch {
     return res.status(502).json({ error: 'Could not verify an active market and fresh Kalshi bids.' });
   }

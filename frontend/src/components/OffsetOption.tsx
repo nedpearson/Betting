@@ -1,18 +1,21 @@
 import type { PortfolioHolding } from './usePortfolioHoldings';
 import { portfolioCount, portfolioMoney, resultCents, settlementResult } from './portfolioDisplay';
 import { agoLabel } from '../weatherOddsStore';
-import { researchWeather } from './PositionExitGuide';
+import { isQuarterHolding, researchWeather } from './PositionExitGuide';
 
 const cents = (price:number) => Number((100 * price).toFixed(2)) + '¢';
 
 export function OffsetOption({holding:h,compact=false}:{holding:PortfolioHolding;compact?:boolean}) {
   const { bet, offset, settlement, exit } = h;
-  if (researchWeather(h)) {
+  const short = isQuarterHolding(h);
+  if (short || researchWeather(h)) {
     if (offset.type === 'blocked') return compact ? null :
       <p className="mt-2 text-xs text-zinc-400">Bid depth unavailable · {offset.reason}</p>;
     return <div className="mt-2 text-xs leading-relaxed text-zinc-300">
+      {short && <p>15-minute contract · Prices only · Checked {agoLabel(offset.at,h.now)}</p>}
       <p>Bid depth · {portfolioCount(offset.quantity)} {offset.side} contracts · Lowest bid {cents(offset.sellLimit)}</p>
       {(offset.remaining > 0 || !compact) && <p>{cents(offset.avgSell)} avg · {portfolioMoney(offset.fee)} estimated fee · {portfolioMoney(offset.proceeds)} net proceeds</p>}
+      {short && offset.pnl !== null && <p>Estimated P&amp;L at bids {settlementResult(offset.pnl)}</p>}
       {offset.remaining > 0 && <p>No bid for the remaining {portfolioCount(offset.remaining)} contracts.</p>}
     </div>;
   }

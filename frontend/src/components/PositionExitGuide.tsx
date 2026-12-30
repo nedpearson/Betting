@@ -1,5 +1,6 @@
 import { cityForTicker, climateDay, localDay } from '../weatherOdds';
 import { weatherApproved } from '../weatherGuard';
+import { isQuarterMarket } from '../pickPriority';
 import { isWeatherTicker } from '../weatheredge';
 import type { priceExit } from '../weatherExit';
 import { portfolioCount, portfolioMoney } from './portfolioDisplay';
@@ -34,6 +35,12 @@ function destination({ bet, market, row, odds }: PortfolioHolding) {
 
 export function holdingMarketUrl(holding: PortfolioHolding): string | null {
   return destination(holding)?.url ?? null;
+}
+
+// A 15-minute ticker is enough even before the market list or book loads.
+// Either verified window can also identify a contract with an unmarked ticker.
+export function isQuarterHolding({bet,market,book}:PortfolioHolding) {
+  return isQuarterMarket(bet) || (!!market && isQuarterMarket(market)) || (!!book && isQuarterMarket(book));
 }
 
 // A fresh book verifies liquidity, not the forecast used for advice. Apply

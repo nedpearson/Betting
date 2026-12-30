@@ -458,6 +458,29 @@ test('top gaps require a complete owner-only ladder with verified terms for this
   assert.ok(conflict.contracts.every(c=>!Object.hasOwn(c,'without_minutetemp_yes')));
 });
 
+test('a conflicting series or payout on any bracket invalidates paper pricing without losing station telemetry', async t => {
+  const state=await fixture(t,[],high);
+  for(const patch of [
+    {series_ticker:'KXHIGHNY'}, {notional_value_dollars:'2.0000'}, {notional_value_dollars:true},
+    {notional_value_dollars:'1.00',notional_value:99}, {notional_value_dollars:'1.0001'},
+  ]){
+    state.brackets=completeLadder();
+    Object.assign(state.brackets[4],patch);
+    const {body}=await state.run(true,true);
+    assert.equal(body.terms_verified,false,JSON.stringify(patch));
+    assert.equal(body.minute_hold,body.terms_hold);
+    assert.equal(body.minute_board,undefined);
+    assert.equal(body.minute_station.high_f,high.high_f);
+    assert.equal((await state.run(false,true)).body.terms_verified,false);
+    state.now+=16000;
+  }
+  state.brackets=completeLadder().map((m,i)=>({...m,series_ticker:i?'KXHIGHCHI':null,
+    notional_value_dollars:[null,1,'1','1.0','1.00','1.0000'][i],notional_value:i?100:null}));
+  const {body}=await state.run(true,true);
+  assert.equal(body.terms_verified,true);
+  assert.equal(body.minute_board.markets.length,6);
+});
+
 test('a verified station can report without quotes, with no odds or private data in public mode', async t => {
   const state = await fixture(t,readings(),high);
   state.brackets = [];

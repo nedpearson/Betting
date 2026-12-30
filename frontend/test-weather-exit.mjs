@@ -44,6 +44,24 @@ test('only fresh short depth permits a liquidity HOLD without a sale result',()=
   }
 });
 
+test('the bid P&L and liquidity comparison require the same verified close as the holding',()=>{
+  const position = {...h,closeTime:new Date(book.close_time),close_time:'2026-06-22T09:01:00-05:00'};
+  assert.equal(priceExit(position,book,now).pnl,1.7985);
+  for (const depth of [book,{...book,no:[[.64,1]]},{...book,no:[]}]) {
+    for (const patch of [{closeTime:new Date(at(60001))},{closeTime:new Date(NaN)},
+      {close_time:at(60001)},{close_time:at(60000).slice(0,-1)}]) {
+      const sale=priceExit({...position,...patch},depth,now);
+      assert.deepEqual(sale,{pnl:null,reason:'Check closing time'});
+      assert.equal(compareExit(position,sale,hold),null);
+    }
+    for (const patch of [{fetched_at:at(0).slice(0,-1)}, {close_time:at(60000).slice(0,-1)}]) {
+      const sale=priceExit(h,{...depth,...patch},now);
+      assert.equal(sale.pnl,null);
+      assert.equal(compareExit(h,sale,hold),null);
+    }
+  }
+});
+
 test('stale, locked, malformed or mismatched books and unverifiable account data cannot suggest a sale',()=>{
   for (const bad of [{ticker:'other'}, {close_time:at(0)}, {fetched_at:at(-25000)}, {fetched_at:at(6000)},
     {feeRate:null},{feeRate:-1},{yes:[[.36,20]]},{no:[[.63,20],[.64,7]]},{no:[[.64,0]]},

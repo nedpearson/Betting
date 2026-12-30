@@ -1,10 +1,11 @@
 import { holdingBasis, type SettlementInput } from './holdingMath.ts';
 
 export type ExitBook = {
-  ticker: string; fetched_at: string; close_time: string; feeRate: number | null;
+  ticker: string; fetched_at: string; open_time?: string; close_time: string; feeRate: number | null;
   yes: [number, number][]; no: [number, number][];
   group?: { event: string; outcomes: string[] };
 };
+export type ExitHolding = SettlementInput & { ticker: string; closeTime?: Date | null; close_time?: string | null };
 
 export type ReviewInput = { ticker: string; side: 'YES' | 'NO'; win: number; netBid: number | null };
 
@@ -19,7 +20,9 @@ function valid(levels: ExitBook['yes']) {
     fixed(row[0], 10000) && row[0] < 1 && fixed(row[1], 100) && (!i || row[0] < levels[i-1][0]));
 }
 
-export function priceExit(h: SettlementInput & { ticker: string }, book: ExitBook | null | undefined,
+const instant = (value: string) => typeof value === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+
+export function priceExit(h: ExitHolding, book: ExitBook | null | undefined,
   now: number, closed = false, resting = false): Exit {
   const pending = (reason: string) => ({ reason, pnl: null });
   if (closed) return pending('Trading closed');
@@ -28,8 +31,11 @@ export function priceExit(h: SettlementInput & { ticker: string }, book: ExitBoo
   if (resting) return pending('Check open order');
   if (book === undefined) return pending('Checking bids…');
   if (!book || book.ticker !== h.ticker) return pending('Bids unavailable');
-  const at = Date.parse(book.fetched_at);
-  if (!(at <= now + 5000 && now - at < 25000 && Date.parse(book.close_time) > now)) return pending('Check live bids');
+  const at = instant(book.fetched_at), closes = instant(book.close_time);
+  if (!(at <= now + 5000 && now - at < 25000 && closes > now)) return pending('Check live bids');
+  // Verify identity before returning even partial depth or a no-bid comparison.
+  if ((h.closeTime != null && (!(h.closeTime instanceof Date) || h.closeTime.getTime() !== closes)) ||
+      (h.close_time != null && instant(h.close_time) !== closes)) return pending('Check closing time');
   if (!valid(book.yes) || !valid(book.no) || (book.yes.length && book.no.length &&
       Math.round((book.yes[0][0] + book.no[0][0]) * 10000) >= 10000)) return pending('Check live bids');
   const bids = h.side === 'Yes' ? book.yes : book.no;
