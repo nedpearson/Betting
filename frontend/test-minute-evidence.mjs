@@ -5,7 +5,7 @@ import test from 'node:test'
 const hook = registerHooks({resolve(s, context, next) {
   return next(s === './weatherOdds.js' ? './weatherOdds.ts' : s, context)
 }})
-const {displayTemperature, minuteReading, minuteHighCheck, minuteRanks} = await import('./src/minuteEvidence.ts').finally(()=>hook.deregister())
+const {displayTemperature, minuteReading, minuteHighCheck, minuteRanks, minuteRolloverAt} = await import('./src/minuteEvidence.ts').finally(()=>hook.deregister())
 const day='2026-07-20', retrieved='2026-07-21T07:45:00Z', now=Date.parse(retrieved)
 const report={date:day,type:'cli',max_f:64,issued:'2026-07-21T05:00:00Z'}
 const obs={time:retrieved,high_f:64.6,day,day_mode:'nws_climate_day'}
@@ -14,6 +14,29 @@ const feed={station:'KLAX',state:'personal_research',retrieved,observation:obs,r
 const row={model:'nws_gridpoint',mae_f:1.25,bias_f:0,matched_days:8,provider_days:28,conflicting_rows:2}
 const audit={station:feed.station,status:'RETROSPECTIVE_NOT_CERTIFIED',noaa_station:'USW00023174',start:'2026-06-21',end:day,
   independent_observation_days:11,models:[row,{...row,model:'icon_global',mae_f:0.95,matched_days:9}]}
+
+test('KNYC can report across standard midnight without carrying a reading or high into today',()=>{
+  for(const month of ['12','07']){
+    const current='2026-'+month+'-30', prior='2026-'+month+'-29'
+    const time=current+'T04:51:00Z', retrieved=current+'T05:25:00Z', at=Date.parse(retrieved)
+    const observation={time,day:current,day_mode:'nws_climate_day',temperature_f:40,high_f:null}
+    const snapshot={...feed,station:'KNYC',retrieved,observation}
+    for(const day of [prior,current]){
+      const d={...snapshot,observation:{...observation,day,high_f:55}}
+      assert.equal(minuteRolloverAt(d,'nyc',at),time)
+      assert.equal(minuteReading(d,'nyc',at),null)
+      assert.equal(minuteHighCheck(d,'nyc',at),null)
+      assert.equal(displayTemperature(d,null,'nyc',at),null)
+    }
+    for(const change of [{time:current+'T03:55:00Z'},{time:current+'T05:00:00Z'},{time:current+'T04:51:00'},
+      {station:'KLAX'},{station_id:'KMIA'},{day:'2026-06-20'},{day_mode:'utc'},{temperature_f:null},{time:null}]){
+      assert.equal(minuteRolloverAt({...snapshot,observation:{...observation,...change}},'nyc',at),null)
+    }
+    for(const change of [{station:'KMIA'},{retrieved:current+'T05:14:59Z'},{retrieved:current+'T05:26:00Z'},{state:'bad'}])
+      assert.equal(minuteRolloverAt({...snapshot,...change},'nyc',at),null)
+    assert.equal(minuteRolloverAt({...snapshot,station:'KMIA'},'mia',at),null)
+  }
+})
 
 test('a fresh point remains visible without a daily summary but can never certify a high',()=>{
   const bare={time:retrieved,temperature_f:0,station_id:'KLAX'}

@@ -22,6 +22,20 @@ function validSnapshot(snapshot: any, city: string, now: number) {
     && Number.isFinite(now) && time <= now && now - time <= 10 * 60000 && climateDate(city, time) === climateDate(city, now);
 }
 
+// The bridge rolls the summary date at local standard midnight. A late report
+// can still belong to yesterday. Export its time only, never a price input.
+export function minuteRolloverAt(snapshot: any, city: string, now: number): string | null {
+  if (!validSnapshot(snapshot, city, now)) return null;
+  const obs = snapshot.observation;
+  const time = instant(obs?.time);
+  if (!Number.isFinite(obs?.temperature_f) || obs.day_mode !== 'nws_climate_day' ||
+      (obs.station != null && obs.station !== snapshot.station) ||
+      (obs.station_id != null && obs.station_id !== snapshot.station) ||
+      !(time <= instant(snapshot.retrieved)) || now - time >= (city === 'nyc' ? 90 : 20) * 60000) return null;
+  const today = climateDate(city, now), reported = climateDate(city, time);
+  return reported !== today && (obs.day === today || obs.day === reported) ? obs.time : null;
+}
+
 function currentObservation(snapshot: any, city: string, now: number) {
   if (!validSnapshot(snapshot, city, now)) return null;
   const day = climateDate(city, now), obs = snapshot.observation;

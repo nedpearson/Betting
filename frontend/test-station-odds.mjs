@@ -112,6 +112,19 @@ test('a fresh private daily high works independently and never reaches a public 
 
 const readings = () => [page(row(175),row(115),row(55))];
 const high = {day:'2026-12-20',time:iso(175),temperature_f:46,high_f:48};
+test('midnight heartbeat is private and cannot stand in for weather pricing inputs', async t=>{
+  const state=await fixture(t,[],{...high,time:iso(-3),day_mode:'nws_climate_day'});
+  state.now=start+5*minute;
+  state.snapshot.retrieved=iso(5);
+  const {code,body}=await state.run(true,true);
+  assert.equal(code,502);
+  assert.equal(body.minute_rollover_at,iso(-3));
+  assert.equal(body.minute_station,undefined);
+  assert.equal(body.minute_board,undefined);
+  assert.equal(body.model,null);
+  assert.equal(body.sources.minutetemp,false);
+  for(const args of [[true,false],[false,true]]) assert.equal((await state.run(...args)).body.minute_rollover_at,undefined);
+});
 for (const complete of [true,false]) test('temperature alone is owner telemetry with '+(complete?'complete':'missing')+' public coverage', async t => {
   const point = {...high,high_f:null};
   const state = await fixture(t, complete ? readings() : [], point);

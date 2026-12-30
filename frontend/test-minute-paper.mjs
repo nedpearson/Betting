@@ -31,6 +31,37 @@ function sample(plan=today) {
 }
 const run=(data,depth=book,clock=()=>now)=>minuteScan('chi','oidc',async()=>data,async()=>depth,clock);
 
+test('KNYC rollover reports the source timestamp without touching the book and resumes on today’s high',async t=>{
+  const time='2026-12-30T04:51:00Z', stamp='2026-12-30T05:25:00Z';
+  const at=Date.parse(stamp), ny=localDay(CITIES.nyc,at);
+  const status={event:ny.event,city:{station:'KNYC'},minute_rollover_at:time};
+  const never=async()=>assert.fail('unexpected order book');
+  const probe=(patch,when=at)=>minuteScan('nyc','test',async()=>({...status,...patch}),never,()=>when);
+  assert.deepEqual(await probe({}),{state:'HOLD',observedAt:time,tickets:[]});
+  for(const patch of [{event:'KXHIGHNY-26DEC29'},{city:{station:'KLAX'}},{minute_rollover_at:stamp},
+    {minute_rollover_at:time.slice(0,-1)},{minute_rollover_at:'2026-12-30T03:51:00Z'}])
+    assert.deepEqual(await probe(patch),{state:'NO_FEED',observedAt:null,tickets:[]});
+  assert.equal((await probe({},Date.parse(time)+5400000)).state,'NO_FEED');
+
+  // Exercise the actual odds, bridge and collector through a missing Kalshi book.
+  t.mock.method(Date,'now',()=>at);
+  t.mock.method(globalThis,'fetch',async url=>url.startsWith('https://weatheredge.bridgebox.ai/') ?
+    Response.json({state:'personal_research',station:'KNYC',models:[],errors:[],retrieved:stamp,
+      observation:{day:ny.day.date,day_mode:'nws_climate_day',time,temperature_f:40,high_f:null}}) :
+    new Response(null,{status:503}));
+  assert.deepEqual(await minuteScan('nyc','test',undefined,never),{state:'HOLD',observedAt:time,tickets:[]});
+  const d=sample();
+  Object.assign(d,{event:ny.event,city:status.city,climate_day:{date:ny.day.date},quotes_fetched_at:stamp,
+    minute_station:{day:ny.day.date,time:stamp,temperature_f:40,high_f:null}});
+  d.model.current.time=stamp;
+  d.contracts.forEach(c=>{c.ticker=c.ticker.replace(today.event,ny.event);c.close_time=new Date(ny.day.end-60000).toISOString()});
+  assert.equal((await probe(d)).state,'NO_HIGH');
+  d.minute_station.high_f=40;
+  const scan=await minuteScan('nyc','test',async()=>d,async()=>({...book,observedAt:stamp}),()=>at);
+  assert.equal(scan.state,'OK');
+  assert.equal(scan.tickets.length,3);
+});
+
 test('three independent simulated lots require fresh post-decision depth and pay rounded fees plus slippage',async()=>{
   const data=sample();
   const scan=await run(data);

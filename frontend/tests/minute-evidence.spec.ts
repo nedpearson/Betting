@@ -3,6 +3,47 @@ import {privateOwnerFixture} from './private-owner-fixture'
 import {openMoreSection} from './navigation'
 
 test.use({serviceWorkers:'block'})
+test('paper stations separate rollover health, new-day readings and missed checks',async({page})=>{
+  await privateOwnerFixture(page)
+  const now=Date.parse('2026-12-30T05:04:00Z')
+  await page.clock.install({time:now})
+  const at=(minutes:number)=>new Date(now+minutes*60_000).toISOString()
+  const ny={city:'nyc',scans:10,state:'HOLD',checkedAt:at(-1),observedAt:at(-13)}
+  let stations=[
+    ny,
+    {...ny,city:'mia',observedAt:at(-21)}, // Miami expires in 20 minutes.
+    {...ny,city:'chi',state:'NO_FEED'},
+    {...ny,city:'lax'}, // Same timestamp is still today's in Los Angeles.
+  ]
+  await page.route('**/api/portfolio?watch=minute-paper',route=>route.fulfill({json:{paperOnly:true,stations,bots:[]}}))
+  await page.goto('/')
+  const panel=page.locator('details').filter({has:page.locator('summary').getByText('MinuteTemp paper test')})
+  const summary=panel.locator('summary')
+  await expect(summary).toContainText('1/4 fresh feeds · 1 awaiting today’s first reading · 1 on market hold')
+  await summary.click()
+  const station=(code:string)=>panel.locator('p').filter({hasText:code})
+  await expect(station('KNYC')).toContainText('Reporting · Waiting for today’s first reading')
+  await expect(station('KMIA')).toContainText('No fresh feed')
+  await expect(station('KMDW')).toContainText('No fresh feed')
+  await expect(station('KLAX')).toContainText('Fresh · On hold')
+
+  stations=[
+    {...ny,state:'OK',checkedAt:at(0),observedAt:at(-1)},
+    {...ny,city:'mia',checkedAt:at(-5)}, // Checked before Miami's climate day started.
+    {...ny,city:'chi',checkedAt:at(2)},
+    {...ny,city:'lax',state:'ERROR',checkedAt:at(0)},
+  ]
+  await page.clock.fastForward(61_000)
+  await expect(summary).toContainText('1/4 fresh feeds · 2 delayed')
+  await expect(station('KNYC')).toContainText('Fresh · Checked')
+  await expect(station('KMDW')).toContainText('Check time unavailable')
+  await expect(station('KLAX')).toContainText('Check failed')
+  stations=[{...ny,checkedAt:at(0)}]
+  await page.clock.fastForward(61_000)
+  await expect(summary).toContainText('0/4 fresh feeds · Collector delayed')
+  await expect(station('KNYC')).toContainText('Delayed')
+})
+
 test('private high warning, model errors and disconnect respect the selected station',async({page,isMobile})=>{
   await privateOwnerFixture(page)
   const retrieved='2026-11-30T19:01:00Z',day='2026-11-30'
