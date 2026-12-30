@@ -2,7 +2,7 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2026-12-30T04:55:05.842Z",
+  "updated": "2026-12-30T05:00:06.492Z",
   "btc": {
     "recorded": 270,
     "pending": 1,
@@ -70,8 +70,8 @@
     }
   },
   "weather": {
-    "recorded": 50,
-    "pending": 6,
+    "recorded": 51,
+    "pending": 7,
     "settled": 44,
     "missed": 0,
     "scores": {
@@ -151,9 +151,9 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 318,
+      "recorded": 319,
       "settled": 311,
-      "pending": 7,
+      "pending": 8,
       "missed": 23,
       "scores": {
         "prior": {
@@ -371,9 +371,9 @@
       }
     },
     "weather": {
-      "recorded": 50,
+      "recorded": 51,
       "settled": 44,
-      "pending": 6,
+      "pending": 7,
       "missed": 0,
       "scores": {
         "prior": {
@@ -702,9 +702,9 @@
         }
       },
       "chi": {
-        "recorded": 12,
+        "recorded": 13,
         "settled": 11,
-        "pending": 1,
+        "pending": 2,
         "missed": 0,
         "scores": {
           "prior": {
