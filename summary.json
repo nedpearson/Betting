@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "90290125b10632342de2b4e7cce404d7d801f055d1c2837a0c6aa61c6ef0ac1e",
+  "head": "bc487daa53d0c9c86600b0774c9de1d424d2dca2bc94ec9507bc720d9ccf0930",
   "missed": [],
   "gaps": [
     {
@@ -1399,13 +1399,39 @@
       "id": "2026-12-29T03:17:00.000Z/aus",
       "stage": "settlement",
       "reason": "external-api.kalshi.com HTTP 429"
+    },
+    {
+      "id": "2026-12-30T20:17:00.000Z/nyc",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-30T20:17:00.000Z/chi",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-30T20:17:00.000Z/mia",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-30T20:17:00.000Z/lax",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-30T20:17:00.000Z/den",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
+    },
+    {
+      "id": "2026-12-30T20:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "api.open-meteo.com HTTP 429"
     }
   ],
   "pending": [
-    "2026-12-29T03:17:00.000Z/mia",
-    "2026-12-29T03:17:00.000Z/lax",
-    "2026-12-29T03:17:00.000Z/den",
-    "2026-12-29T03:17:00.000Z/aus",
     "2026-12-30T03:17:00.000Z/nyc",
     "2026-12-30T16:17:00.000Z/lax"
   ],
@@ -1565,22 +1591,22 @@
       "midpointBrier": null
     },
     "e57fef4075608900522f5887cfdbae922480cf2cc62942da117846959cb7f3cf/3UTC/mia": {
-      "settled": 4,
-      "allForecastBrier": 0.13760701585591686,
+      "settled": 5,
+      "allForecastBrier": 0.12636542602281514,
       "paired": 1,
       "modelBrier": 0.18342205045727758,
       "midpointBrier": 0.12096249999999997
     },
     "e57fef4075608900522f5887cfdbae922480cf2cc62942da117846959cb7f3cf/3UTC/lax": {
-      "settled": 4,
-      "allForecastBrier": 0.10576163827101424,
+      "settled": 5,
+      "allForecastBrier": 0.10841391463084253,
       "paired": 0,
       "modelBrier": null,
       "midpointBrier": null
     },
     "e57fef4075608900522f5887cfdbae922480cf2cc62942da117846959cb7f3cf/3UTC/den": {
-      "settled": 4,
-      "allForecastBrier": 0.17517740768021411,
+      "settled": 5,
+      "allForecastBrier": 0.16804821565117772,
       "paired": 0,
       "modelBrier": null,
       "midpointBrier": null
@@ -1614,8 +1640,8 @@
       "midpointBrier": null
     },
     "e57fef4075608900522f5887cfdbae922480cf2cc62942da117846959cb7f3cf/3UTC/aus": {
-      "settled": 3,
-      "allForecastBrier": 0.14184217456609238,
+      "settled": 4,
+      "allForecastBrier": 0.13581158336643817,
       "paired": 0,
       "modelBrier": null,
       "midpointBrier": null
@@ -4278,6 +4304,174 @@
           "ticker": "KXHIGHCHI-26DEC29-T47",
           "y": 0,
           "modelError": 0.018330345040202478,
+          "midpointError": null
+        }
+      ]
+    },
+    {
+      "id": "2026-12-29T03:17:00.000Z/mia",
+      "high": 62,
+      "scores": [
+        {
+          "ticker": "KXHIGHMIA-26DEC29-T66",
+          "y": 1,
+          "modelError": -0.6045567371243417,
+          "midpointError": -0.655
+        },
+        {
+          "ticker": "KXHIGHMIA-26DEC29-B66.5",
+          "y": 0,
+          "modelError": 0.26699309946653993,
+          "midpointError": 0.485
+        },
+        {
+          "ticker": "KXHIGHMIA-26DEC29-B68.5",
+          "y": 0,
+          "modelError": 0.20262720954700986,
+          "midpointError": 0.12499999999999994
+        },
+        {
+          "ticker": "KXHIGHMIA-26DEC29-B70.5",
+          "y": 0,
+          "modelError": 0.09800529360945465,
+          "midpointError": 0.050000000000000044
+        },
+        {
+          "ticker": "KXHIGHMIA-26DEC29-B72.5",
+          "y": 0,
+          "modelError": 0.030201380073148654,
+          "midpointError": 0.025000000000000022
+        },
+        {
+          "ticker": "KXHIGHMIA-26DEC29-T73",
+          "y": 0,
+          "modelError": 0.006729754428188572,
+          "midpointError": null
+        }
+      ]
+    },
+    {
+      "id": "2026-12-29T03:17:00.000Z/lax",
+      "high": 62,
+      "scores": [
+        {
+          "ticker": "KXHIGHLAX-26DEC29-T62",
+          "y": 0,
+          "modelError": 0.30742422576179734,
+          "midpointError": 0.050000000000000044
+        },
+        {
+          "ticker": "KXHIGHLAX-26DEC29-B62.5",
+          "y": 1,
+          "modelError": -0.7378614519691045,
+          "midpointError": -0.4
+        },
+        {
+          "ticker": "KXHIGHLAX-26DEC29-B64.5",
+          "y": 0,
+          "modelError": 0.23379281895919168,
+          "midpointError": 0.325
+        },
+        {
+          "ticker": "KXHIGHLAX-26DEC29-B66.5",
+          "y": 0,
+          "modelError": 0.13388113806148028,
+          "midpointError": 0.03500000000000003
+        },
+        {
+          "ticker": "KXHIGHLAX-26DEC29-B68.5",
+          "y": 0,
+          "modelError": 0.04921542595576811,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHLAX-26DEC29-T69",
+          "y": 0,
+          "modelError": 0.013547843230866996,
+          "midpointError": null
+        }
+      ]
+    },
+    {
+      "id": "2026-12-29T03:17:00.000Z/den",
+      "high": 44,
+      "scores": [
+        {
+          "ticker": "KXHIGHDEN-26DEC29-T42",
+          "y": 0,
+          "modelError": 0.3559924897776085,
+          "midpointError": 0.06500000000000006
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC29-B42.5",
+          "y": 0,
+          "modelError": 0.2256793354148779,
+          "midpointError": 0.235
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC29-B44.5",
+          "y": 1,
+          "modelError": -0.7989177495738937,
+          "midpointError": -0.54
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC29-B46.5",
+          "y": 0,
+          "modelError": 0.12983185368507744,
+          "midpointError": 0.22999999999999998
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC29-B48.5",
+          "y": 0,
+          "modelError": 0.06074198919989682,
+          "midpointError": 0.025000000000000022
+        },
+        {
+          "ticker": "KXHIGHDEN-26DEC29-T49",
+          "y": 0,
+          "modelError": 0.026672081496433075,
+          "midpointError": null
+        }
+      ]
+    },
+    {
+      "id": "2026-12-29T03:17:00.000Z/aus",
+      "high": 58,
+      "scores": [
+        {
+          "ticker": "KXHIGHAUS-26DEC29-T58",
+          "y": 0,
+          "modelError": 0.2507304880547169,
+          "midpointError": 0.015000000000000013
+        },
+        {
+          "ticker": "KXHIGHAUS-26DEC29-B58.5",
+          "y": 1,
+          "modelError": -0.7414839900834487,
+          "midpointError": -0.735
+        },
+        {
+          "ticker": "KXHIGHAUS-26DEC29-B60.5",
+          "y": 0,
+          "modelError": 0.2545440513186924,
+          "midpointError": 0.5950000000000001
+        },
+        {
+          "ticker": "KXHIGHAUS-26DEC29-B62.5",
+          "y": 0,
+          "modelError": 0.15750325869688686,
+          "midpointError": 0.10500000000000004
+        },
+        {
+          "ticker": "KXHIGHAUS-26DEC29-B64.5",
+          "y": 0,
+          "modelError": 0.061231058916180414,
+          "midpointError": null
+        },
+        {
+          "ticker": "KXHIGHAUS-26DEC29-T65",
+          "y": 0,
+          "modelError": 0.017475133096972018,
           "midpointError": null
         }
       ]
