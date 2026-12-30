@@ -37,13 +37,15 @@ begin
     assert boi_private.minute_feed_reason(station,'ERROR',boundary,boundary,null,boundary)='collector';
   end loop;
 
-  insert into boi_private.config(singleton,owner_id,gate_hash)
-    values(true,gen_random_uuid(),encode(sha256(convert_to(gate,'UTF8')),'hex'));
-  insert into boi_private.minute_paper_watch(singleton,enabled) values(true,true);
-  insert into boi_private.weather_exit_device(subscription) values('{"endpoint":"https://example.invalid/test"}');
+  insert into boi_private.config(singleton,owner_email,owner_id,gate_hash)
+    values(true,'test@example.invalid',gen_random_uuid(),encode(sha256(convert_to(gate,'UTF8')),'hex'));
+  update boi_private.minute_paper_watch set enabled=true where singleton;
+  assert found;
+  insert into boi_private.weather_exit_device(endpoint,subscription)
+    values('https://example.invalid/test','{"endpoint":"https://example.invalid/test"}');
   insert into boi_private.weather_exit_vapid(singleton,keys) values(true,'{"mock":true}');
-  insert into boi_private.minute_paper_station(city,state,checked_at,observed_at)
-    values('nyc','NO_FEED',t,null),('chi','NO_DEPTH',t,t),('mia','OK',t,t),('lax','NO_QUOTES',t,t);
+  insert into boi_private.minute_paper_station(city,state,checked_at,observed_at,scans)
+    values('nyc','NO_FEED',t,null,1),('chi','NO_DEPTH',t,t,1),('mia','OK',t,t,1),('lax','NO_QUOTES',t,t,1);
   perform boi_private.minute_feed_tick();
   perform boi_private.minute_feed_tick();
   assert (select count(*)=1 and bool_and(city='nyc' and kind='missing' and attempts=1)
@@ -106,5 +108,12 @@ begin
   assert not exists(select 1 from boi_private.minute_feed_state where down);
   receipt:=jsonb_build_object('claim',job->>'claim','delivered',1,'failed',0);
   assert public.boi_minute_feed_notice(gate,'complete',receipt)->>'error'='denied';
+
+  -- A single manual delivery test must never be sent or retried by the monitor.
+  insert into boi_private.minute_feed_notice(city,kind,emitted_at,issued_at,attempts)
+    values('all','test',t,t-interval '45 seconds',1);
+  perform boi_private.minute_feed_tick();
+  assert (select attempts=1 and challenge is null from boi_private.minute_feed_notice where kind='test');
+  assert (select count(*)=2 from net.test_posts);
 end $test$;
 rollback;

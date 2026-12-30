@@ -10,7 +10,7 @@ insert into boi_private.minute_feed_state(city) values ('nyc'),('chi'),('mia'),(
 create table boi_private.minute_feed_notice (
   id bigint generated always as identity primary key,
   city text not null references boi_private.minute_feed_state(city),
-  kind text not null check (kind in ('missing','stale','collector','recovered')),
+  kind text not null check (kind in ('missing','stale','collector','recovered') or (kind='test' and city='all')),
   emitted_at timestamptz not null, last_good timestamptz,
   attempts integer not null default 0, issued_at timestamptz, challenge bytea, claim uuid,
   delivered_at timestamptz, accepted integer, failed integer,
@@ -79,7 +79,7 @@ begin
     end if;
     if r.down<>(issue is not null) then
       update boi_private.minute_feed_notice set superseded=true,challenge=null,claim=null
-        where city=r.city and not superseded and delivered_at is null;
+        where city=r.city and kind<>'test' and not superseded and delivered_at is null;
       insert into boi_private.minute_feed_notice(city,kind,emitted_at,last_good)
         values(r.city,coalesce(issue,'recovered'),t,good);
     end if;
@@ -88,9 +88,9 @@ begin
     end if;
   end loop;
 
-  -- Retry only unacknowledged events, never send a stale or superseded notice.
+  -- Private operator tests are explicitly issued once, never by the scheduler.
   for r in select id from boi_private.minute_feed_notice
-      where not superseded and delivered_at is null and emitted_at>t-interval '4 minutes'
+      where kind<>'test' and not superseded and delivered_at is null and emitted_at>t-interval '4 minutes'
         and attempts<5 and (issued_at is null or issued_at<t-interval '35 seconds') for update loop
     token:=encode(extensions.gen_random_bytes(32),'hex');
     update boi_private.minute_feed_notice set challenge=sha256(convert_to(token,'UTF8')),

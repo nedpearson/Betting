@@ -46,6 +46,21 @@ test('three independent simulated lots require fresh post-decision depth and pay
   for (const bad of [null,{...book,observedAt:new Date(now-1000).toISOString()},
     {...book,yes:{ask:.45,size:.9},no:{ask:.58,size:2}}]) assert.equal((await run(data,bad)).state,'NO_DEPTH');
 });
+test('match the model to the same observation instant regardless of station timestamp formatting',async()=>{
+  for(const stamp of ['2026-12-30T04:00:15Z','2026-12-30T04:00:15+00:00','2026-12-29T22:00:15-06:00']){
+    const d=sample();
+    d.minute_station.time=stamp;
+    const scan=await run(d);
+    assert.equal(scan.state,'OK');
+    assert.equal(scan.tickets.length,3);
+    assert.equal(scan.observedAt,stamp);
+  }
+  for(const stamp of [new Date(now-1).toISOString(),'invalid',undefined]){
+    const d=sample();
+    d.model.current.time=stamp;
+    assert.deepEqual(await run(d),{state:'HOLD',observedAt:time,tickets:[]});
+  }
+});
 test('no ticket on stale stations, missing highs, disagreement, invalid terms or quote expiry',async()=>{
   for (const change of [
     d=>delete d.minute_station, d=>d.minute_station.high_f=null, d=>d.minute_station.day=next.day.date,

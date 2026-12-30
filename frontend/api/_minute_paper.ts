@@ -42,7 +42,8 @@ function choose(data:any, plan:Plan, now:number, ahead:boolean) {
       !Array.isArray(data.contracts) || data.contracts.length!==6) return null;
   if (ahead ? !(now<plan.day.start && model.minute_adjusted_models>0 && !model.current && !model.running_high)
     : !(data.minute_board && model.readings==='minuteTemp' && model.current?.source==='minuteTemp' &&
-      model.current.time===data.minute_station?.time && !model.minute_high_conflict && !model.public_high_conflict)) return null;
+      Date.parse(model.current.time)===Date.parse(data.minute_station?.time) &&
+      !model.minute_high_conflict && !model.public_high_conflict)) return null;
   // Select before seeing depth. Use a common bracket, nearest a 50/50 book,
   // so the benchmark and model are evaluated against the same settlement.
   return data.contracts.filter((c:any)=>twoSided(c) && c.conflict===false &&
