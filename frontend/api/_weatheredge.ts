@@ -17,6 +17,18 @@ export function validWeather(data:any,action:string,station:string){
  if(action==='audit')return data.status==='RETROSPECTIVE_NOT_CERTIFIED'&&Array.isArray(data.models)&&Number.isFinite(data.independent_observation_days);
  return data.state==='personal_research'&&Array.isArray(data.models)&&Array.isArray(data.errors)&&typeof data.retrieved==='string'&&Number.isFinite(Date.parse(data.retrieved));
 }
+
+// The bridge and the consumer have different clocks. For small positive clock
+// skew, use the actual local receipt as the latest possible fetch time. Do not
+// shift any observation, forecast, report or older snapshot to a newer time.
+function atReceipt(data:any) {
+ const received=Date.now();
+ const source=typeof data.retrieved==='string' && /(?:Z|[+-]\d\d:\d\d)$/.test(data.retrieved)
+   ? Date.parse(data.retrieved) : NaN;
+ if (source>received && source-received<=2000)
+   return {...data,bridge_retrieved:data.retrieved,retrieved:new Date(received).toISOString()};
+ return data;
+}
 export async function weatherBridge(req:any,res:any){
  res.setHeader('Cache-Control','private, no-store, max-age=0');
  res.setHeader('Referrer-Policy','no-referrer');
@@ -31,7 +43,7 @@ export async function weatherBridge(req:any,res:any){
   if(!r.ok)return res.status(502).json({error:'Private weather service unavailable'});
   const d=await r.json();
   if(!validWeather(d,q.action,q.station))return res.status(502).json({error:'Private weather response not verified'});
-  return res.status(200).json(d);
+  return res.status(200).json(q.action==='snapshot'?atReceipt(d):d);
  }catch{return res.status(502).json({error:'Private weather service unavailable'});}
 }
 
@@ -76,6 +88,6 @@ export async function minuteTempSnapshot(req:any,city:string):Promise<any|null>{
   const r=await fetch(BASE+'/api/minutetemp?'+new URLSearchParams({city,action:'snapshot'}),{headers:{Accept:'application/json','x-vercel-trusted-oidc-idp-token':token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
   if(!r.ok)return null;
   const d=await r.json();
-  return validWeather(d,'snapshot',station)?d:null;
+  return validWeather(d,'snapshot',station)?atReceipt(d):null;
  }catch{return null}
 }

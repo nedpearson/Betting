@@ -487,3 +487,20 @@ test('a new observation after midnight replaces the previous station day without
   assert.equal(body.model.current.f,46);
   assert.ok(body.model.running_high.hi < 50);
 });
+
+test('subsecond bridge clock skew accepts an older point without backdating future observations or reports',async t=>{
+  const state=await fixture(t,[],high);
+  state.snapshot={retrieved:new Date(state.now+600).toISOString(),
+    reports:[{type:'cli',date:high.day,issued:new Date(state.now+200).toISOString(),max_f:55}]};
+  const first=(await state.run(true,true)).body;
+  assert.equal(first.minute_station.time,high.time);
+  assert.equal(first.model.readings,'minuteTemp');
+  assert.equal(first.model.running_high.report,null);
+  state.now+=16000;
+  state.snapshot={retrieved:new Date(state.now+600).toISOString(),
+    observation:{...high,time:new Date(state.now+200).toISOString()}};
+  assert.equal((await state.run(true,true)).body.minute_station,undefined);
+  state.now+=16000;
+  state.snapshot={retrieved:new Date(state.now+2500).toISOString()};
+  assert.equal((await state.run(true,true)).body.minute_station,undefined);
+});
