@@ -14,7 +14,7 @@ export function usePortfolioHoldings(account: PortfolioSummary | null, markets: 
   useTick(5000);
   const now = Date.now();
   const positions = account?.positions.filter(p => portfolioNumber(p.contracts) !== 0).map(position => {
-    const bet = holdingDisplay(position, markets);
+    const bet = { ...holdingDisplay(position, markets), close_time: position.close_time };
     const market = markets.find(m => m.ticker === bet.ticker);
     const closed = holdingClosed(bet.status, bet.closeTime?.toISOString(), now);
     return { bet, market, closed };
@@ -26,7 +26,11 @@ export function usePortfolioHoldings(account: PortfolioSummary | null, markets: 
     const weather = isWeatherTicker(ticker) || /weather|climate/i.test(market?.category || '');
     const odds = closed ? null : oddsFor(ticker, market);
     const data = odds?.data;
-    const snapshot = holdingSnapshot({ ticker, weather: !!odds, data, error: odds?.error, market, now });
+    // An explicit closure from the depth route overrides a still-open forecast.
+    // Missing depth alone does not invalidate the settlement estimate.
+    const quoted = books.get(ticker);
+    const snapshot = holdingSnapshot({ ticker, weather: !!odds, data, error: odds?.error,
+      market: quoted === 'closed' && !closed ? { ticker, status:'closed' } : market, now });
     const forecast = data && (snapshot.state === 'quoted' || snapshot.state === 'unavailable')
       ? heldWeather(ticker, data, now) : null;
     const settlement = odds ? heldSettlement({ ...bet, verifiedAt: account.verified_at },
@@ -35,7 +39,6 @@ export function usePortfolioHoldings(account: PortfolioSummary | null, markets: 
     const source = forecast?.source === 'Day-ahead'
       ? (minuteHistoryCount(data) ? 'MinuteTemp history' : 'Public forecast')
       : forecast?.source ?? (settlement ? 'Validated forecast' : null);
-    const quoted = books.get(ticker);
     const ended = closed || quoted === 'closed' || ['closed','pending_settlement'].includes(snapshot.state);
     const book = quoted === 'closed' ? null : quoted;
     const uncertain = !Array.isArray(account.resting_orders) || account.resting_orders_complete === false ||

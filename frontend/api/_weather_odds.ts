@@ -217,7 +217,16 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     // or public-only forecast must pass the same station/date/strike checks.
     let termsVerified = false;
     let termsHold = 'Waiting for six open contracts with matching settlement terms.';
-    if (now < day.end - 60000 && raw.every((m: any) => m.status === 'active' && !m.result && !m.settlement_ts &&
+    // Listings can omit these fields. Reject explicit contradictions before
+    // recording a simulated $1 contract that paperSettlement cannot resolve.
+    if (raw.some((m: any) => {
+      const dollars = m.notional_value_dollars;
+      return (m.series_ticker != null && m.series_ticker !== city.series) ||
+        (m.notional_value != null && m.notional_value !== 100) ||
+        (dollars != null && dollars !== 1 && !(typeof dollars === 'string' && /^1(?:\.0{1,4})?$/.test(dollars)));
+    })) {
+      termsHold = 'Contract series or $1 payout mismatch.';
+    } else if (now < day.end - 60000 && raw.every((m: any) => m.status === 'active' && !m.result && !m.settlement_ts &&
           !m.expiration_value && Date.parse(m.open_time) <= now)) {
       try {
         ladder(localDay(city, day.start), k.v?.feed);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {randomBytes} from 'node:crypto';
-import {localDay,CITIES} from './src/weatherOdds.ts';
+import {localDay,CITIES,priceWeatherContract} from './src/weatherOdds.ts';
 
 const hook=registerHooks({resolve(specifier,context,next){
   try { return next(specifier,context); }
@@ -45,6 +45,23 @@ test('three independent simulated lots require fresh post-decision depth and pay
   assert.equal((await run(data)).tickets.length,3);
   for (const bad of [null,{...book,observedAt:new Date(now-1000).toISOString()},
     {...book,yes:{ask:.45,size:.9},no:{ask:.58,size:2}}]) assert.equal((await run(data,bad)).state,'NO_DEPTH');
+});
+test('the gap bot vetoes the exact 90% favorite but accepts half a tick inside on either side',async()=>{
+  for(const [bid,ask,model,expected] of [
+    [8600,9400,.78,null], [8600,9401,.78,null], [8600,9399,.78,'NO'],
+    [600,1400,.22,null], [599,1400,.22,null], [601,1400,.22,'YES'],
+  ]){
+    const d=sample();
+    const price=ticks=>(ticks/10000).toFixed(4);
+    // Use the real quote conversion: (0.86 + 0.94) / 2 is just below 0.90 in JS.
+    d.contracts=d.contracts.map(c=>({...c,...priceWeatherContract({
+      ticker:c.ticker,yes_bid:price(bid),yes_ask:price(ask),
+      no_bid:price(10000-ask),no_ask:price(10000-bid),
+    },model,{peakPassed:true})}));
+    const scan=await run(d,{observedAt:time,yes:{size:1,ask:ask/10000},no:{size:1,ask:(10000-bid)/10000}});
+    assert.deepEqual(scan.tickets.filter(t=>t.name!=='gap').map(t=>t.name),['minute','market']);
+    assert.equal(scan.tickets.find(t=>t.name==='gap')?.side??null,expected,`${bid}/${ask}`);
+  }
 });
 test('match the model to the same observation instant regardless of station timestamp formatting',async()=>{
   for(const stamp of ['2026-12-30T04:00:15Z','2026-12-30T04:00:15+00:00','2026-12-29T22:00:15-06:00']){

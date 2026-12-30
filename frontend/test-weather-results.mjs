@@ -65,10 +65,34 @@ test('settled results are owner-only and have no write or watch mode',async t=>{
   const {reads,invoke}=request(t,[]);
   assert.equal((await invoke(null)).status,401);
   assert.equal((await invoke('client')).status,403);
+  assert.equal((await invoke('client',{results:'weather-payoffs'})).status,403);
+  assert.equal((await invoke('owner',{results:'weather-payoffs'},'POST')).status,405);
   assert.equal((await invoke('owner',{results:'weather',watch:'paper'})).status,400);
   assert.equal((await invoke('owner',{results:'weather',cursor:'override'})).status,400);
   assert.equal((await invoke('owner',undefined,'POST')).status,405);
   assert.equal(reads.length,0);
+});
+
+test('payoffs use net city-days across pages, never gross wins or individual winning brackets',async t=>{
+  const {invoke,reads}=request(t,[first,last]);
+  const {status,data}=await invoke('owner',{results:'weather-payoffs'});
+  assert.equal(status,200);
+  assert.equal(reads.length,2);
+  assert.deepEqual(data.payoffs,{gains:4000000,losses:1,best:4000000,worst:1,feeFlips:2});
+  assert.equal(data.netMicros,data.payoffs.gains-data.payoffs.losses);
+  assert.equal(JSON.stringify(data).includes('KXHIGH'),false);
+});
+
+test('multiple winning days can still lose money, with flat and missing samples kept distinct',async()=>{
+  const rows=[[ny,'3.50','0.50'],[chi,'4.50','0.50'],[mia,'-9.00','1.00']];
+  const r=await settledWeather(async()=>({
+    event_positions:rows.map(([t,p,f])=>event(t,p,f)),
+    market_positions:rows.map(([t,p,f])=>market(t+'-T50',p,f)),
+  }));
+  assert.deepEqual([r.positive,r.negative,r.flat,r.netMicros],[2,1,0,-3000000]);
+  assert.deepEqual(r.payoffs,{gains:7000000,losses:10000000,best:4000000,worst:10000000,feeFlips:0});
+  const empty=await settledWeather(async()=>({market_positions:[],event_positions:[]}));
+  assert.deepEqual(empty.payoffs,{gains:0,losses:0,best:0,worst:0,feeFlips:0});
 });
 
 test('sum each city-day once across pages, including fully exited positions, with fees deducted once',async t=>{
@@ -127,10 +151,11 @@ test('manual checks only, forget the report and discard in-flight results on acc
   const report=await settledWeather(async()=>last);
   let delayed, calls=0;
   const fetch=async(url,opts)=>{
-    assert.equal(url,'/api/portfolio?results=weather');
+    assert.equal(url,'/api/portfolio?results=weather-payoffs');
     assert.equal(opts.cache,'no-store');
     if(++calls===2) await new Promise(resolve=>delayed=resolve);
-    return Response.json(calls===3 ? {...report,netMicros:0} : report);
+    return Response.json(calls===3 ? {...report,netMicros:0} :
+      calls===4 ? {...report,payoffs:{...report.payoffs,gains:0}} : report);
   };
   const tree=runInNewContext(compiled.outputFiles[0].text+'\nui.WeatherResults()', {window,updates,fetch,AbortController});
   const click=tree.props.children[0].props.children[1].props.onClick;
@@ -144,6 +169,8 @@ test('manual checks only, forget the report and discard in-flight results on acc
   delayed();
   await pending;
   assert.deepEqual(updates.slice(-2),[null,'idle']);
+  await click();
+  assert.deepEqual(updates.slice(-2),[null,'failed']);
   await click();
   assert.deepEqual(updates.slice(-2),[null,'failed']);
   window.cleanup();

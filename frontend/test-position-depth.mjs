@@ -42,7 +42,7 @@ test('price only the requested binary market, with fresh bids in held-side dolla
   const s=setup(t);
   const [a,b]=await Promise.all([s.request(),s.request()]);
   assert.equal(a.code,200);
-  assert.deepEqual(a.body,{ticker,close_time:market.close_time,fetched_at:new Date(s.now).toISOString(),
+  assert.deepEqual(a.body,{ticker,open_time:market.open_time,close_time:market.close_time,fetched_at:new Date(s.now).toISOString(),
     yes:[[.33,2.50],[.283,10.45]],no:[[.62,1.23]],feeRate:.07});
   assert.deepEqual(a.body,b.body);
   assert.equal(s.calls.length,4);

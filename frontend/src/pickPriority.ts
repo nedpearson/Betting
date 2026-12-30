@@ -1,7 +1,7 @@
 import type { Market } from './types';
 
 // Identify the original contract window, never just the time left on the clock.
-export function isQuarterMarket(market: Market) {
+export function isQuarterMarket(market: Pick<Market, 'ticker' | 'open_time' | 'close_time'>) {
   return /^[A-Z0-9_]+15M(?:-|$)/i.test(market.ticker) ||
     Date.parse(market.close_time || '') - Date.parse(market.open_time || '') === 900_000;
 }

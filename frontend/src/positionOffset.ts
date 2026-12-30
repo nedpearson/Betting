@@ -1,7 +1,5 @@
-import type { SettlementInput } from './holdingMath.ts';
-import { priceExit, type ExitBook } from './weatherExit.ts';
+import { priceExit, type ExitBook, type ExitHolding } from './weatherExit.ts';
 
-type Holding = SettlementInput & { ticker: string; closeTime?: Date | null; close_time?: string | null };
 export type PositionOffset = { type: 'blocked'; reason: string } | {
   type: 'offer'; quantity: number; remaining: number;
   side: 'YES' | 'NO'; opposite: 'YES' | 'NO';
@@ -10,20 +8,14 @@ export type PositionOffset = { type: 'blocked'; reason: string } | {
   fee: number; proceeds: number; pnl: number | null; at: number;
 };
 
-const zoned = (value: string) => typeof value === 'string' && /(Z|[+-]\d\d:\d\d)$/.test(value);
-
 // A sale and a purchase of the opposite side use the same depth. Quote
 // alternatives for that quantity once, never two independently fillable orders.
-export function positionOffset(h: Holding, book: ExitBook | null | undefined,
+export function positionOffset(h: ExitHolding, book: ExitBook | null | undefined,
   now: number, closed = false, resting = false): PositionOffset {
   const full = priceExit(h, book, now, closed, resting);
   if (!('proceeds' in full) && !full.available) return { type: 'blocked', reason: full.reason };
-  if (!book || !h.ticker?.trim() || h.contracts == null || !zoned(book.fetched_at) || !zoned(book.close_time))
+  if (!book || !h.ticker?.trim() || h.contracts == null)
     return { type: 'blocked', reason: 'Check live bids' };
-  const closes = Date.parse(book.close_time);
-  if ((h.closeTime != null && (!(h.closeTime instanceof Date) || h.closeTime.getTime() !== closes)) ||
-      (h.close_time != null && (!zoned(h.close_time) || Date.parse(h.close_time) !== closes)))
-    return { type: 'blocked', reason: 'Check closing time' };
 
   const quantity = 'proceeds' in full ? h.contracts : full.available!;
   // priceExit already verified the original holding. For a partial book,

@@ -63,8 +63,10 @@ function simulate(c:any, depth:any) {
     const priceTicks=Math.round(ask*10000);
     const feeTicks=100*Math.ceil(7*priceTicks*(10000-priceTicks)/1e8);
     const cost=priceTicks+feeTicks+50;
+    // Match weatherConflict's tolerance at the inclusive 90% cutoff. A
+    // midpoint can land one floating-point step below its exact decimal value.
     if (cost>=10000 || (name==='gap' && (prob*10000-cost<300-1e-8 ||
-      (yes ? c.market_yes<=.1 : c.market_yes>=.9)))) continue;
+      (yes ? c.market_yes<=.1+1e-10 : c.market_yes>=.9-1e-10)))) continue;
     tickets.push({name,ticker:c.ticker,side,priceTicks,feeTicks,prob,closeAt:c.close_time});
   }
   return tickets;

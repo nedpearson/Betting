@@ -5,7 +5,7 @@ import { positionRisk } from '../portfolioRisk';
 import type { ScenarioRange } from '../portfolioScenarios';
 import type { PortfolioSummary } from '../types';
 import { agoLabel } from '../weatherOddsStore';
-import { holdingMarketUrl, researchWeather } from './PositionExitGuide';
+import { holdingMarketUrl, isQuarterHolding, researchWeather } from './PositionExitGuide';
 import { portfolioCount as count, portfolioMoney, resultCents, settlementResult } from './portfolioDisplay';
 import type { PortfolioHolding } from './usePortfolioHoldings';
 
@@ -43,7 +43,7 @@ export function PortfolioPlan({holdings,account,labels,monitor}:Props) {
     Portfolio plan paused. Refresh My Bets for a complete, recent account snapshot with matching sizes, costs and fees.
   </div>;
   const {before,after,atLimits,steps,boundsOnly} = plan;
-  const research = holdings.some(researchWeather);
+  const research = holdings.some(h=>isQuarterHolding(h) || researchWeather(h));
   const exits = steps.filter(s => s.sale).length;
   const showLimits = (['worst','best','bestIfPendingLose'] as const).some(key =>
     after[key] != null && resultCents(after[key]) !== resultCents(atLimits[key]));
