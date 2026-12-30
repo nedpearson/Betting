@@ -10,9 +10,9 @@ const ticker = 'KXHIGHCHI-27JAN01-B30.5';
 const compiled = await build({
   entryPoints:['api/watch.ts'], platform:'node',format:'esm',write:false,bundle:true,
   plugins:[{name:'offline',setup(b){
-    b.onResolve({filter:/_watch_(feed|push)\.js$/}, ({path}) => ({path,namespace:'fixtures'}));
+    b.onResolve({filter:/(_watch_(feed|push)|_minute_push)\.js$/}, ({path}) => ({path,namespace:'fixtures'}));
     b.onLoad({filter:/.*/,namespace:'fixtures'}, () => ({contents:
-      'export const sendTestAlert = () => false, liveSignals = () => globalThis.feed(), notify = () => globalThis.push(), createKeys = () => ({});'}));
+      'export const sendMinuteAlert = (...args) => globalThis.minutePush(...args), sendTestAlert = () => false, liveSignals = () => globalThis.feed(), notify = () => globalThis.push(), createKeys = () => ({});'}));
   }}]
 });
 const { default:worker } = await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].text).toString('base64'));
@@ -96,4 +96,33 @@ test('require a fresh production challenge, publish before one authorized confir
     assert.equal(await run(),200);
     assert.deepEqual(calls,['begin','feed','save']);
   }
+});
+
+test('a single-use feed nonce only delivers the stored feed notice and never runs portfolio logic',async t=>{
+  const old={...process.env};
+  t.after(()=>{process.env=old;delete global.minutePush;});
+  Object.assign(process.env,{BOI_AUTH_URL:'https://fixture.supabase.co',BOI_AUTH_PUBLISHABLE_KEY:'test',
+    BOI_MEMBER_GATE:randomBytes(32).toString('hex'),VERCEL_ENV:'production'});
+  const feedToken=randomBytes(32).toString('hex'), sent=[], calls=[];
+  const event={id:1,city:'nyc',kind:'missing',at:new Date().toISOString(),lastGood:null};
+  let used=false;
+  global.minutePush=(...payload)=>{sent.push(payload);return {delivered:1,failed:0};};
+  t.mock.method(global,'fetch',async (url,init)=>{
+    assert.equal(url,'https://fixture.supabase.co/rest/v1/rpc/boi_minute_feed_notice');
+    const {op,args}=JSON.parse(init.body); calls.push(op);
+    if(op==='begin' && !used && args.token===feedToken){
+      used=true;return Response.json({claim:'server',event,devices:[{}],keys:{}});
+    }
+    if(op==='complete'){
+      assert.deepEqual(args,{claim:'server',delivered:1,failed:0});return Response.json({ok:true});
+    }
+    return Response.json({error:'denied'});
+  });
+  assert.equal(await run({body:{feedToken,token:key}}),403);
+  assert.equal(await run({body:{feedToken,city:'chi'}}),403);
+  assert.equal(await run({body:{feedToken},headers:{host:'example.invalid'}}),403);
+  assert.equal(await run({body:{feedToken}}),200);
+  assert.equal(await run({body:{feedToken}}),403);
+  assert.deepEqual(sent,[[event,[{}],{}]]);
+  assert.deepEqual(calls,['begin','complete','begin']);
 });

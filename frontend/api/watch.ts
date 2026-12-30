@@ -5,6 +5,7 @@ import { changes, reviewRows, reviewBody } from './_watch_rules.js';
 import { storeWatch } from './_watch_store.js';
 import { createKeys, notify } from './_watch_push.js';
 import { minuteWorker } from './_minute_paper.js';
+import { feedAlertWorker } from './_minute_alert.js';
 
 export const config = { maxDuration: 60 };
 
@@ -13,6 +14,7 @@ export const config = { maxDuration: 60 };
 export default async function watch(req:any, res:any) {
   res.setHeader('Cache-Control','private, no-store');
   if (req.method !== 'POST') return res.status(405).json({ok:false});
+  if (req.body && Object.hasOwn(req.body,'feedToken')) return feedAlertWorker(req,res);
   // Independent scheduler and nonce. This path never enters the account watcher.
   if (req.body && Object.hasOwn(req.body,'minuteToken')) return minuteWorker(req,res);
   const token = req.body?.token;
