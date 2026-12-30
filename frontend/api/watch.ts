@@ -4,6 +4,7 @@ import { liveSignals } from './_watch_feed.js';
 import { changes, reviewRows, reviewBody } from './_watch_rules.js';
 import { storeWatch } from './_watch_store.js';
 import { createKeys, notify } from './_watch_push.js';
+import { minuteWorker } from './_minute_paper.js';
 
 export const config = { maxDuration: 60 };
 
@@ -12,6 +13,8 @@ export const config = { maxDuration: 60 };
 export default async function watch(req:any, res:any) {
   res.setHeader('Cache-Control','private, no-store');
   if (req.method !== 'POST') return res.status(405).json({ok:false});
+  // Independent scheduler and nonce. This path never enters the account watcher.
+  if (req.body && Object.hasOwn(req.body,'minuteToken')) return minuteWorker(req,res);
   const token = req.body?.token;
   if (process.env.VERCEL_ENV !== 'production' || req.headers?.host !== 'betting.bridgebox.ai' ||
       typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) return res.status(403).json({ok:false});

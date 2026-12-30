@@ -46,7 +46,7 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
   const reading = station && <section aria-label="MinuteTemp observation" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl border border-teal-400/30 bg-teal-400/5 px-3 py-2.5 text-sm tabular-nums">
     <strong className="text-teal-200">MinuteTemp · {cityForTicker(ticker)?.station} · {station.day}</strong>
     <span className="text-white">Now <b>{deg(station.temperature_f)}</b></span>
-    <span className="text-white">High <b>{deg(station.high_f)}</b></span>
+    <span className="text-white">High <b>{station.high_f === null ? 'unavailable' : deg(station.high_f)}</b></span>
     <span className="text-xs text-slate-300">Observed {agoLabel(Date.parse(station.time))}</span>
   </section>;
   if (error && !data) return <section aria-label="Weather estimates" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">{reading}<p>Weather estimate unavailable. {error}</p></section>;
@@ -76,7 +76,7 @@ export function WeatherOddsCard({ ticker, market, highlights }: { ticker: string
     {error && <p role="alert" className="text-xs font-semibold text-amber-300">Refresh failed ({error}). Showing the estimate from {new Date(data.retrieved).toLocaleTimeString()}.</p>}
     {reading}
     {future ? <p className="text-sm text-slate-300">
-      {station ? 'Today’s high is excluded. ' : history ? 'No fresh station reading. ' : ''}
+      {station ? station.high_f === null ? 'Today’s temperature is excluded. ' : 'Today’s high is excluded. ' : history ? 'No fresh station reading. ' : ''}
       Observations for {data.climate_day.date} start {new Date(data.climate_day.start).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short'})}.
     </p>
       : !privateStation ? <p className="text-xs text-slate-300">MinuteTemp does not cover this station. This estimate uses public observations and forecasts.</p>
