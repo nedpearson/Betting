@@ -2,7 +2,7 @@
 // plus the private minuteTemp bridge; no Kalshi credentials, no order routing.
 import { CITIES, OPEN_METEO_MODELS, minuteCities, cityForTicker, climateDay, localDay, highDistribution, parseNwsObservations, peakPassed, priceContracts, priceWeatherContract, yesProbability, type City } from '../src/weatherOdds.js';
 import { ladder } from './_weatherLadder.mjs';
-import { minuteHighEvidence, minuteReading } from '../src/minuteEvidence.js';
+import { minuteHighEvidence, minuteReading, minuteRolloverAt } from '../src/minuteEvidence.js';
 import { stationDay } from '../src/stationDay.mjs';
 import { normalizeContract } from './_terminal.js';
 import { minuteTempSnapshot } from './_weatheredge.js';
@@ -165,10 +165,12 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     const reading = mt.v?.observation;
     const point = covered && mt.v ? minuteReading(mt.v, city.key, now) : null;
     const station = point && { ...point, high_f: live?.summary.high ?? null };
+    const rollover = covered && inProgress && !point ? minuteRolloverAt(mt.v, city.key, now) : null;
     const stationInfo = {
       event, retrieved: new Date(now).toISOString(),
       city: { key: city.key, name: city.name, station: city.station },
       ...(station && { minute_station: station }),
+      ...(rollover && { minute_rollover_at: rollover }),
     };
     const evidence = inProgress && point && live ? live : null;
     const scores = covered ? stationScores(mt.v, city, now) : null;
@@ -238,6 +240,7 @@ export async function weatherOdds(req: any, res: any, privateFeed = true) {
     }
     const minuteHold = !termsVerified ? termsHold
       : !inProgress ? 'The station day has not started.'
+      : rollover ? 'Station reporting. Waiting for the first reading of the new climate day.'
       : !high || model?.readings !== 'minuteTemp' || model.current?.source !== 'minuteTemp' ? 'Waiting for a fresh MinuteTemp high and temperature.'
       : evidence?.wrongStation ? 'A report belongs to another station.'
       : publicHighConflict || disagreement || model.running?.report !== high.report ? 'High readings disagree between station sources.'

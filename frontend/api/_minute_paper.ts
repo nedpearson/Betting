@@ -79,6 +79,16 @@ export async function minuteScan(city:typeof minuteCities[number], token:unknown
   const point=data?.minute_station, now=clock();
   let observedAt:string|null=null;
   const skip=(state:State):Scan=>({state,observedAt,tickets:[]});
+  // This validated report arrived after the date changed. It can advance
+  // the outage clock, but never a high, a model run, a quote or a fill.
+  const rollover = data?.minute_rollover_at;
+  if (!point && data?.event===today.event && data.city?.station===today.city.station &&
+      now>=today.day.start && now<today.day.end && typeof rollover==='string' &&
+      /(?:Z|[+-]\d\d:\d\d)$/.test(rollover) && Date.parse(rollover)<today.day.start &&
+      recent(Date.parse(rollover),now,observationTTL(today))) {
+    observedAt=rollover;
+    return skip('HOLD');
+  }
   if (data?.event!==plan.event || data.city?.station!==plan.city.station ||
       !Number.isFinite(point?.temperature_f) || point.day!==plan.day.date ||
       !recent(Date.parse(point.time),now,observationTTL(plan)) || Date.parse(point.time)<plan.day.start ||
