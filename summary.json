@@ -3,7 +3,7 @@
   "actionable": false,
   "model": "Public inputs only. Open-Meteo run vintage unverified. No MinuteTemp.",
   "baseline": "Descriptive only. Mean binary Brier per complete event versus paired top-of-book midpoint. No fills or returns.",
-  "head": "0f67e0ff3b436cebeb64a4f617c2ed5a0d9604dd212dc3fca5da946c152ec057",
+  "head": "3d9eff2657f5d9e1cb1e05b27b429e23e1087347444a4051ea6614b773967f07",
   "missed": [],
   "gaps": [
     {
@@ -1560,6 +1560,45 @@
         "KXHIGHAUS-26DEC31-B79.5",
         "KXHIGHAUS-26DEC31-T80"
       ]
+    },
+    {
+      "id": "2027-01-01T03:17:00.000Z/nyc",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHNY-27JAN01-T42",
+        "KXHIGHNY-27JAN01-B48.5",
+        "KXHIGHNY-27JAN01-T49"
+      ]
+    },
+    {
+      "id": "2027-01-01T03:17:00.000Z/chi",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHCHI-27JAN01-B49.5",
+        "KXHIGHCHI-27JAN01-T50"
+      ]
+    },
+    {
+      "id": "2027-01-01T03:17:00.000Z/mia",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHMIA-27JAN01-T70",
+        "KXHIGHMIA-27JAN01-B70.5",
+        "KXHIGHMIA-27JAN01-B74.5"
+      ]
+    },
+    {
+      "id": "2027-01-01T03:17:00.000Z/lax",
+      "stage": "paired liquidity",
+      "missing": [
+        "KXHIGHLAX-27JAN01-T61",
+        "KXHIGHLAX-27JAN01-T68"
+      ]
+    },
+    {
+      "id": "2027-01-01T03:17:00.000Z/aus",
+      "stage": "capture",
+      "reason": "external-api.kalshi.com HTTP 429"
     }
   ],
   "pending": [
@@ -1572,7 +1611,12 @@
     "2026-12-31T16:17:00.000Z/nyc",
     "2026-12-31T20:17:00.000Z/chi",
     "2026-12-31T20:17:00.000Z/lax",
-    "2026-12-31T20:17:00.000Z/aus"
+    "2026-12-31T20:17:00.000Z/aus",
+    "2027-01-01T03:17:00.000Z/nyc",
+    "2027-01-01T03:17:00.000Z/chi",
+    "2027-01-01T03:17:00.000Z/mia",
+    "2027-01-01T03:17:00.000Z/lax",
+    "2027-01-01T03:17:00.000Z/den"
   ],
   "groups": {
     "604649ecad179a30dff8af8d10de708e32f5a1e255d1ad1023c8da4d9eb90b18/pilot/lax": {
