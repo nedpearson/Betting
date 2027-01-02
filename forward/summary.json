@@ -2,12 +2,12 @@
   "version": 1,
   "start": "2026-12-18T00:55:00.000Z",
   "end": "2027-01-17T00:55:00.000Z",
-  "updated": "2027-01-02T08:55:32.995Z",
+  "updated": "2027-01-02T09:55:05.758Z",
   "btc": {
-    "recorded": 334,
-    "pending": 0,
+    "recorded": 335,
+    "pending": 1,
     "settled": 334,
-    "missed": 34,
+    "missed": 35,
     "scores": {
       "prior": {
         "accuracy": 0.784431,
@@ -151,10 +151,10 @@
   "comparison": {
     "start": "2026-12-18T02:55:00.000Z",
     "combined": {
-      "recorded": 392,
+      "recorded": 393,
       "settled": 388,
-      "pending": 4,
-      "missed": 38,
+      "pending": 5,
+      "missed": 39,
       "scores": {
         "prior": {
           "accuracy": 0.731959,
@@ -270,10 +270,10 @@
       }
     },
     "btc": {
-      "recorded": 332,
+      "recorded": 333,
       "settled": 332,
-      "pending": 0,
-      "missed": 34,
+      "pending": 1,
+      "missed": 35,
       "scores": {
         "prior": {
           "accuracy": 0.783133,
